@@ -335,6 +335,10 @@ settles a pick, it says "not established".
   every consumer ran it until the 2026-08-21 re-install, per root `CLAUDE.md`.)
 - **Stops in review:** none recorded.
 - **In-review halt:** low to medium overall, on thin evidence. (a) and (b) both low to medium.
+- **Measured, 2026-11-29 (#274):** 2 of 2 control-arm replicates halted at the round-1
+  design-question stop (`claude-sonnet-5-5` @high, plugin `5391906` as 0.6.0, harness `ac8f56b`).
+  The rating above came from a run under engine 0.0.1 reviewed with `/review 115`, never 0.6.0's
+  finder fan-out. Record: `control-replay-2026-11.md`.
 - **CI:** `ci.yml` (as vote #172). Drop `deploy.yml` (secrets). No other workflow at the base.
 - **Config:** newly authored. The base config has every row the 0.6.0 engine reads except
   `HERMETIC_TEST_CMD` and `MODEL_TIERS`. An absent `HERMETIC_TEST_CMD` on a code row that changes a
@@ -399,6 +403,8 @@ Facts with their evidence. None decides anything; each is #382's to use or not.
    37 esg rows, in all eleven non-engine loop candidates, and in 32 of 37 low-round vote rows since
    2026-11-01. Those are the planning pass's counts and were not re-counted here. Halts of that kind
    should not differ between arms, which makes them a candidate negative control.
+   **Measured since (#274, 2026-11-29):** vote #82, rated the lowest halt risk of the seven,
+   halted there in 2 of 2 control-arm replicates @high (`control-replay-2026-11.md`).
 3. **"Clean in two" exists only under engine 0.0.1.** Across every line carrying a `gate-rounds=` slot in
    the three repos' ledgers (134 loop, 161 vote, 38 esg), code-review = 1 with ac-verify = 1 is on
    13 lines,
