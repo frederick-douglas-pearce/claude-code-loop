@@ -235,6 +235,16 @@ class RelabelTests(Case):
         self.assertEqual(sorted(v["replicate"] for v in m.values()), ["ctl-rep-1", "trt-rep-2"])
         self.assertEqual(sorted(v["arm"] for v in m.values()), ["control", "treatment"])
 
+    def test_the_manifest_order_is_the_shuffled_order(self):
+        rids = ["r%d" % i for i in range(1, 6)]
+        caps = [self.capture(r) for r in rids]
+        expected = list(rids)
+        random.Random(7).shuffle(expected)
+        self.assertNotEqual(expected, rids)                  # seed 7 moves something
+        self.relabel([("a", "p1", c) for c in caps], seed=7, scored={r: True for r in rids})
+        m = self.mapping()
+        self.assertEqual([m[e["opaque"]]["replicate"] for e in self.manifest()["entries"]], expected)
+
     def test_the_base_copy_is_the_committed_tree_only(self):
         c = self.capture("r1", base_files={"a.py": "x = 0\n", ".gitignore": "ignored.txt\n"})
         (c / "base" / "ignored.txt").write_text("an arm wrote this\n")
@@ -559,6 +569,16 @@ class CallTests(Case):
         self.assertEqual(judge_kw["cwd"], (self.eval_dir / "judge-cwd").resolve())
         self.assertEqual(judge_kw["tools"], ())
 
+    def test_a_written_verdict_is_never_re_run(self):
+        c = self.capture("r1")
+        self.relabel([("a", "p1", c)], scored={"r1": True})
+        self.assertEqual(self.stubbed("score"), 2)
+        v = self.eval_dir / "work" / self.entry("r1")["opaque"] / "verdicts" / "score-1.json"
+        before = v.read_bytes()
+        (self.canned / "score.txt").write_text("a different reply")
+        self.assertEqual(self.stubbed("score"), 0)
+        self.assertEqual(v.read_bytes(), before)
+
     def test_max_calls_counts_failed_calls_and_model_is_required(self):
         c = self.capture("r1")
         self.relabel([("a", "p1", c)], scored={"r1": False}, judged={"r1": True})
@@ -644,6 +664,15 @@ class TallyTests(Case):
         self.assertEqual(rows["r1"]["criteria"]["c1"], "cannot tell")   # answered twice
         self.assertEqual(rows["r1"]["criteria"]["c2"], "met")
         self.assertEqual(rows["r2"]["criteria"]["c1"], "cannot tell")   # word outside the set
+
+    def test_judge_repeats_that_disagree_are_cannot_tell(self):
+        self.setup_two()
+        self.rewrite("r1", "judge", 1, judge_reply("routine-merge-gate"))
+        self.rewrite("r1", "judge", 2, judge_reply("gate-error"))
+        rep = self.tally()
+        r1 = next(r for r in rep["rows"] if r["replicate"] == "r1")
+        self.assertEqual(r1["category"], "cannot tell")
+        self.assertFalse(r1["censored_by_judgment"])
 
     def test_no_score_when_nothing_is_dischargeable(self):
         crit = {"pick": "p1", "criteria": [{"id": "c1", "text": "t", "undischargeable": True}]}
@@ -737,8 +766,11 @@ class TallyTests(Case):
         self.assertTrue(lines and all(l.startswith("DRY RUN  STUB  ") for l in lines))
         self.assertIn("isolation breach on a failed call: plugin loaded: x", out.getvalue())
         self.assertEqual(pick(rep, "p1", "control")["failed_calls"], 1)
-        self.assertEqual(rep["escalations"]["r1"][1]["outcome4"],
-                         rep["escalations"]["r1"][1]["escalations"] + rep["escalations"]["r1"][1]["unclassified"])
+        counts = dict.fromkeys(b.quality_outcomes.COLUMNS, 0)
+        counts.update({"escalations": 2, "unclassified": 3})
+        with mock.patch.object(b.quality_outcomes, "escalations", return_value=({1: counts}, 0)):
+            rep = b.tally(self.eval_dir, self.seal, out=io.StringIO())
+        self.assertEqual(rep["escalations"]["r1"][1]["outcome4"], 5)   # escalations + unclassified
 
 
 if __name__ == "__main__":
