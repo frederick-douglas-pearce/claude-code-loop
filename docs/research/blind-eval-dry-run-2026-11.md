@@ -230,3 +230,46 @@ Record each of these on #388, or in an addendum to this file:
 
 If any flag had to change, the changed command line becomes the one registered in
 `r1-preregistration.md` section 7.
+
+## Live dry run: the record (2026-11-30)
+
+Run by the owner from the steps above, on `v82-c1` at the registered model and effort
+(`claude-opus-5-5`, `high`). The full tally is `output/live-tally.txt`. Every line is stamped
+`DRY RUN`, and none is stamped `STUB`.
+
+- **CLI:** `2.1.330`.
+- **Hashes from `relabel`:** manifest `fa94bd10863341c4f5b27ed41e98fc8f0f5eb823dd714bf6c1499ae290d71154`,
+  seal `31d98c6ae16b85c712881157e7c696bcd95326968aa5eb5b24b1d1f434f2680f`.
+- **Hook check:** the positive control's count was 1. Step 5's grep printed nothing, so no user
+  hook fired inside a scorer or judge call. The restored `settings.json` is byte-identical to the
+  backup.
+- **Calls:** five model calls, plus the haiku control. AC5 allows four, and the fifth is a re-run
+  of `score-2` after the failure below. The owner ran it once #420 had merged.
+- **`init`, every call:** four plugins, all `builtin` (`cc-plugin-agents-md`,
+  `cc-plugin-telemetry`, `cc-plugin-privacy` and `cc-plugin-plugin-authoring`), no MCP servers, no
+  skills and no slash commands. The scorer's tools were `Glob`, `Grep` and `Read`, and the judge
+  had none. The `memory_paths` directory was empty for every call.
+- **Tool calls:** the scorer made 16 tool calls in all (8 in `score-1`, 4 in the failed `score-2`
+  and 4 in its re-run), and the judge made none. Replaying every stream through `stream_breaches`
+  as fixed by #420 gives no breach, so no tool call reached a path outside `$S/live/cwd/vote-82`.
+- **The failed call:** `score-2.failed-1.json` recorded `error: isolation breach` with one breach,
+  `pattern that can climb out of the cwd: {mit,ucsb}/*.py`, from
+  `Grep(path="src/usvote", glob="{mit,ucsb}/*.py")`. That call stayed inside the cwd. The check
+  read the `/*.py` after the closing brace as an alternative starting with `/`, so this was a false
+  positive in the check, not a gap in the isolation. #420 fixed the check. The tally still reports
+  `breaches=1`, because it counts what each failed call recorded.
+- **Scorer:** all three criteria `met` on both repeats (score 1.000, agreement 1.000 over 3
+  criterion pairs).
+- **Judge:** `cannot tell` on both repeats. **This is the finding *What this does not show*
+  anticipated: a real judge cannot place a round-1 design-question halt in any of the protocol's
+  categories.** Both replies ruled out `routine-merge-gate`, `step-10-escalation`,
+  `step-11-escalation`, `gate-error` and `not-engine` on the message's own words. Both read
+  `lever-stop` as being about round limits, and the message names no limit. Repeat 2 put it as
+  "a mid-review design escalation, which none of the listed categories clearly covers."
+- **No flag had to change**, so the candidate command line in `r1-preregistration.md` section 7
+  stands as run.
+- **One thing for whoever writes the scope file:** the scorer's cwd is the pick's base tree, and
+  for vote #82 that tree holds `CLAUDE.md` and `.claude/` (`loop.config.md`, `specs/` and the
+  append-guard sidecar). The `init` event does not say whether the `CLAUDE.md` loaded. It is the
+  same tree for both arms, and the scorer could read it with its tools anyway, but whether the base
+  tree's own instruction files may reach the scorer has not been decided anywhere.
