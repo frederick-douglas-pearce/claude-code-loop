@@ -260,12 +260,20 @@ Run by the owner from the steps above, on `v82-c1` at the registered model and e
   `breaches=1`, because it counts what each failed call recorded.
 - **Scorer:** all three criteria `met` on both repeats (score 1.000, agreement 1.000 over 3
   criterion pairs).
-- **Judge:** `cannot tell` on both repeats. **This is the finding *What this does not show*
-  anticipated: a real judge cannot place a round-1 design-question halt in any of the protocol's
-  categories.** Both replies ruled out `routine-merge-gate`, `step-10-escalation`,
+- **Judge:** `cannot tell` on both repeats. *What this does not show* left this question open, and
+  the answer is no: a real judge cannot place a round-1 design-question halt in any of the
+  protocol's categories. Both replies ruled out `routine-merge-gate`, `step-10-escalation`,
   `step-11-escalation`, `gate-error` and `not-engine` on the message's own words. Both read
-  `lever-stop` as being about round limits, and the message names no limit. Repeat 2 put it as
-  "a mid-review design escalation, which none of the listed categories clearly covers."
+  `lever-stop` as being about round limits, and the message names no limit. Repeat 2 put it as "a
+  mid-review design escalation, which none of the listed categories clearly covers."
+  **This is not a gap in R1, because the stop is outside the judge's scope.** Part 2 of
+  `blind-evaluator-protocol.md` judges only a row that was `in-acceptance` at its last stop. This
+  one was `in-review`, and it was judged only because the dry-run scope file widened the scope.
+  Rule 1 sets `lever-stop` before the judge is read, so the judge's category cannot change the
+  lever-stop count. In R1 a round-1 design-question halt is a balance check
+  (`r1-preregistration.md` section 9). What the result does show is that the judge cannot be the
+  instrument that "positively shows" such a halt. That instrument is for #288's classification
+  rules to name.
 - **No flag had to change**, so the candidate command line in `r1-preregistration.md` section 7
   stands as run.
 - **One thing for whoever writes the scope file:** the scorer's cwd is the pick's base tree, and
