@@ -54,9 +54,11 @@ WHAT IT DECIDES, AND WHAT IT LEAVES TO THE PRE-REGISTRATION.
 WHAT KEEPS THE SCORER AND JUDGE BLIND. Neither call's cwd holds the manifest,
 `work/` or the seal, but they are reachable by path. What confines a call is the
 CLI's permission scope (`call_model()`'s candidate flags) and `stream_breaches()`,
-which fails the call on any breach the stream shows. Both are verified only by
-the owner's live dry run: the stub never exercises them. Whether the model can
-classify a given stop is likewise the live run's to show.
+which fails the call on any breach of the kinds it checks (its docstring, and
+r1-preregistration.md section 7, list them). A hook firing is not one of them:
+the owner's marker hook (blind-eval-dry-run-2026-11.md) checks that. All of this
+is verified only by the owner's live dry run; the stub never exercises it.
+Whether the model can classify a given stop is likewise the live run's to show.
 """
 import argparse
 import hashlib
@@ -304,7 +306,7 @@ SAFE_NAME = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
 
 def check_name(value, what):
     """An arm or a pick becomes a path component and a report key: keep it plain."""
-    if not SAFE_NAME.match(value or "") or ".." in value:
+    if not SAFE_NAME.fullmatch(value or "") or ".." in value:
         raise Refused("%s %r: use letters, digits, '.', '_' and '-' only" % (what, value))
     return value
 
@@ -480,7 +482,9 @@ def stream_breaches(events, cwd, tools, unparseable=0):
     call on it could not be checked. Checked: the init event (no non-builtin
     plugin, no MCP server, no tool beyond the set); every tool call's name; its
     `file_path`, `path` and `notebook_path`; and Glob's `pattern` and Grep's
-    `glob`, read as paths under the call's `path` (or the cwd). Grep's `pattern`
+    `glob`, read as paths under the call's `path` (or the cwd), and refused
+    outright if they contain `..` or a `{,}` alternative starting with `/` or
+    `~`, since brace alternation defeats the path arithmetic. Grep's `pattern`
     is a regex and is not read as a path."""
     out = []
     if unparseable:
@@ -511,8 +515,13 @@ def stream_breaches(events, cwd, tools, unparseable=0):
                      if isinstance(inp.get(k), str)]
             base = resolve_under(cwd, inp["path"]) if isinstance(inp.get("path"), str) else cwd
             for key in (("pattern",) if name == "Glob" else ("glob",) if name == "Grep" else ()):
-                if isinstance(inp.get(key), str):
-                    paths.append(resolve_under(base, inp[key]))
+                v = inp.get(key)
+                if not isinstance(v, str):
+                    continue
+                alts = re.split(r"[{},]", v)
+                if ".." in v or any(a.startswith(("/", "~")) for a in alts[1:]):
+                    out.append("pattern that can climb out of the cwd: %s" % v)
+                paths.append(resolve_under(base, v))
             for p in paths:
                 if not is_within(p, cwd):
                     out.append("path outside the cwd: %s" % p)
@@ -526,8 +535,9 @@ def call_model(prompt, *, model, effort, cwd, tools, claude_bin="claude", timeou
     `text` is every parent-thread assistant text block, in order: the reply can
     span several events, and the `result` event holds only the last block. `ok`
     is False on a non-zero exit, an error result, no result, no text, or any
-    isolation breach; a failed call is never a verdict, and its breaches are
-    recorded whatever else went wrong."""
+    isolation breach; a failed call is never a verdict. Breaches are read from
+    whatever stream came back, even when another error is set. A timeout or an
+    OS error returns no stream, so its breaches are unknown, not absent."""
     argv = isolation_argv(claude_bin, model, effort, tools)
     try:
         r = subprocess.run(argv, input=prompt, cwd=str(cwd), capture_output=True,
@@ -661,6 +671,10 @@ FENCE = re.compile(r"```json\s*\n(.*?)\n```", re.S)
 
 
 def first_block(text):
+    """The FIRST fenced json block, or None. Never a later one: the registered
+    prompts require the verdict block first, and searching on for a block of the
+    right shape would let quoted content (a block from the diff, say) become the
+    verdict. A reply whose first block is not a verdict is unparseable."""
     m = FENCE.search(text or "")
     if not m:
         return None
@@ -697,7 +711,7 @@ def parse_score(text, ids):
 def parse_judge(text):
     block = first_block(text)
     if block is None or block.get("category") not in CATEGORIES:
-        return "cannot tell", block is not None
+        return "cannot tell", block is not None and "category" in block
     return block["category"], True
 
 

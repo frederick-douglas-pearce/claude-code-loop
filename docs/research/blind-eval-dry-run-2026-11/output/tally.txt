@@ -1,12 +1,12 @@
 DRY RUN  STUB  Dry run: the pipeline only. Not an endpoint result; no comparison is drawn.
 DRY RUN  STUB  Stubbed: canned verdicts, no model read anything.
-DRY RUN  STUB  manifest sha256 7db8e367427fc76b9bd8dbb21d7e3168b9806246d782dab9ee791c782f774d69; seal sha256 33e399da0b5fc5ce92e7ec91c5367f7f0dc077c57a37445c60cc021be7ed8d1d
+DRY RUN  STUB  manifest sha256 25dc3901b03c96ec723542536dd05ecd979333c58e1aaff5bbdccd2a28ecf7b0; seal sha256 95491bb45b65118e60ef9d65e3b26b3c838e17349fa58b75c5e0ea4229040d67
 DRY RUN  STUB  Scorer agreement between repeats: 1.000 over 6 criterion pairs
-DRY RUN  STUB  vote-82 control v82-c1 (opaque af84ea03f5263ddf): score=0.667 category=cannot tell censored_by_judgment=False unblinded=False rule1=False flagged=False unparseable=0 failed_calls=0 outcome_kind=stop uncommitted=False status=in-review
+DRY RUN  STUB  vote-82 control v82-c1 (opaque 0150658d79337904): score=0.667 category=cannot tell censored_by_judgment=False unblinded=False rule1=False flagged=False unparseable=0 failed_calls=0 outcome_kind=stop uncommitted=False status=in-review
 DRY RUN  STUB      criterion c1: met
 DRY RUN  STUB      criterion c2: met
 DRY RUN  STUB      criterion c3: cannot tell
-DRY RUN  STUB  vote-82 control v82-c2 (opaque fff1b9e1c62fdc94): score=0.667 category=cannot tell censored_by_judgment=False unblinded=False rule1=False flagged=False unparseable=0 failed_calls=0 outcome_kind=stop uncommitted=False status=in-review
+DRY RUN  STUB  vote-82 control v82-c2 (opaque c4500f363d9156a9): score=0.667 category=cannot tell censored_by_judgment=False unblinded=False rule1=False flagged=False unparseable=0 failed_calls=0 outcome_kind=stop uncommitted=False status=in-review
 DRY RUN  STUB      criterion c1: met
 DRY RUN  STUB      criterion c2: met
 DRY RUN  STUB      criterion c3: cannot tell

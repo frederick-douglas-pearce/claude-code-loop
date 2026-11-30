@@ -212,7 +212,8 @@ section 2 row). Built by #388.
   --output-format stream-json --verbose --no-session-persistence --strict-mcp-config
   --disable-slash-commands --setting-sources local --permission-mode dontAsk --tools <set>`, with the
   prompt on stdin. `--setting-sources local` is meant to load no user or project settings, and so
-  no plugins, hooks or MCP servers. The live run confirms that no user hook fires. The scorer's
+  no plugins, hooks or MCP servers. The live run confirms that no user hook fires, by the
+  marker-hook method `blind-eval-dry-run-2026-11.md` gives. The scorer's
   tool set is `Read,Grep,Glob`, and its cwd holds only the pick's base tree. The judge has no
   tools, and its cwd is empty. A call fails, and writes no verdict, when any of these holds:
   - a non-zero exit, an error or missing result, an empty reply, or no init event;
@@ -220,7 +221,8 @@ section 2 row). Built by #388.
   - a non-builtin plugin, an MCP server, or a tool outside the set in the init event;
   - a tool call outside the set;
   - a tool call whose `file_path`, `path` or `notebook_path`, Glob `pattern` or Grep `glob` resolves
-    outside the cwd.
+    outside the cwd, or whose Glob `pattern` or Grep `glob` contains `..` or a `{,}` alternative
+    starting with `/` or `~`.
 - **Run once, unchanged:** each verdict records the model, effort, CLI version, whether it was
   stubbed, the prompt template's sha256, and the rendered prompt's sha256. `tally` refuses a run
   that mixes model, effort, template, CLI version or stub. Nothing may be scored after the unseal.

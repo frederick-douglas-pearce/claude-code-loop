@@ -270,7 +270,8 @@ class RelabelTests(Case):
 
     def test_names_and_repeats_are_refused(self):
         c = self.capture("r1")
-        for spec in ("a:../x:%s" % c, "a|b:p1:%s" % c, "a:..:%s" % c, "a::%s" % c):
+        for spec in ("a:../x:%s" % c, "a|b:p1:%s" % c, "a:..:%s" % c, "a::%s" % c,
+                     "a\n:p1:%s" % c, "a:p1\n:%s" % c):
             with self.assertRaises(b.Refused):
                 b.parse_replicate(spec)
         with self.assertRaisesRegex(b.Refused, "given twice"):
@@ -452,9 +453,8 @@ class LeakTests(Case):
             e = self.entry(rid)
             self.assertTrue(self.mapping()[e["opaque"]]["rule2_flagged"], rid)
             msg = (self.eval_dir / "work" / e["opaque"] / "stop-message.txt").read_text()
-            self.assertIn("[REDACTED]", msg, rid)
-            for s in (str(c), "feature/", "1-thing"):
-                self.assertNotIn(s, msg, rid)
+            self.assertEqual(msg, {"r1": "see [REDACTED]/x", "r2": "on [REDACTED]",
+                                   "r3": "the [REDACTED] branch"}[rid])
             import shutil
             shutil.rmtree(self.eval_dir)
             shutil.rmtree(self.seal)
@@ -483,7 +483,7 @@ class CallTests(Case):
         self.assertEqual(kw["cwd"], str(cwd))
         _, m, _ = self.run_stream([dict(INIT, tools=[]), assistant("v"), OK], tools=b.JUDGE_TOOLS)
         (argv,), _ = m.call_args
-        self.assertEqual(argv[-2:], ["--tools", ""])
+        self.assertEqual(argv, REGISTERED_ARGV[:-1] + [""])
 
     def test_breaches_and_failures(self):
         def tool(name, inp):
@@ -501,6 +501,9 @@ class CallTests(Case):
             ("glob climb", [INIT, tool("Glob", {"pattern": "../../work/*/diff.patch"})], "path outside the cwd"),
             ("glob abs", [INIT, tool("Glob", {"pattern": "/home/**"})], "path outside the cwd"),
             ("grep glob", [INIT, tool("Grep", {"pattern": "x", "glob": "../*.py"})], "path outside the cwd"),
+            ("brace climb", [INIT, tool("Glob", {"pattern": "{a.py,../../work/*/diff.patch}"})], "can climb out"),
+            ("brace abs", [INIT, tool("Glob", {"pattern": "{a,/etc/*}"})], "can climb out"),
+            ("brace home", [INIT, tool("Grep", {"pattern": "x", "glob": "{a,~/x}"})], "can climb out"),
         ]
         for name, prefix, expect in cases:
             res, _, _ = self.run_stream(prefix + [assistant("v"), OK])
@@ -667,6 +670,18 @@ class TallyTests(Case):
         self.assertEqual(rows["r1"]["unparseable"], 1)        # the judge replies parsed
         self.assertEqual(rows["r2"]["unparseable"], 2)
         self.assertEqual(pick(rep, "p1", "control")["unparseable"], 3)
+
+    def test_a_quoted_block_before_the_verdict_is_unparseable(self):
+        self.setup_two()
+        quoted = '```json\n{"name": "from the diff"}\n```\n'
+        for n in (1, 2):
+            self.rewrite("r1", "score", n, quoted + SCORE_ALL_MET)
+            self.rewrite("r1", "judge", n, quoted + JUDGE_ROUTINE)
+        rep = self.tally()
+        r1 = next(r for r in rep["rows"] if r["replicate"] == "r1")
+        self.assertEqual(r1["unparseable"], 4)
+        self.assertEqual(r1["category"], "cannot tell")
+        self.assertEqual(r1["score"], 0.0)
 
     def test_censoring_and_unblinded_never_pooled(self):
         c1 = self.capture("r1")

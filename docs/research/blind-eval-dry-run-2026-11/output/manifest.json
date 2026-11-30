@@ -1,5 +1,5 @@
 {
-  "created": "2026-11-30T04:22:17.114146+00:00",
+  "created": "2026-11-30T05:30:06.607587+00:00",
   "criteria": {
     "vote-82": {
       "ids": [
@@ -15,13 +15,13 @@
   "entries": [
     {
       "judge": true,
-      "opaque": "af84ea03f5263ddf",
+      "opaque": "c4500f363d9156a9",
       "pick": "vote-82",
       "score": true
     },
     {
       "judge": true,
-      "opaque": "fff1b9e1c62fdc94",
+      "opaque": "0150658d79337904",
       "pick": "vote-82",
       "score": true
     }
