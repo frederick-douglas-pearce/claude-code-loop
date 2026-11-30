@@ -1,13 +1,15 @@
-DRY RUN  Dry run: the pipeline only. Not an endpoint result; no comparison is drawn.
-DRY RUN  Scorer agreement between repeats: 1.000 over 6 criterion pairs
-DRY RUN  vote-82 control v82-c1 (opaque 85afbda69d0f5638): score=0.667 category=cannot tell censored=False unblinded=False rule1=False flagged=False unparseable=0 outcome_kind=stop uncommitted=False status=in-review
-DRY RUN      criterion c1: met
-DRY RUN      criterion c2: met
-DRY RUN      criterion c3: cannot tell
-DRY RUN  vote-82 control v82-c2 (opaque 26a57eb0e67ce9b8): score=0.667 category=cannot tell censored=False unblinded=False rule1=False flagged=False unparseable=0 outcome_kind=stop uncommitted=False status=in-review
-DRY RUN      criterion c1: met
-DRY RUN      criterion c2: met
-DRY RUN      criterion c3: cannot tell
-DRY RUN  vote-82 control: median blind score=0.667 over 2; unblinded (never pooled)=[]; no score=0; stop categories={"cannot tell": 2}; rule-1 lever stops=0 of 2; flagged judgments=0; unparseable=0
-DRY RUN  escalations() over v82-c1's captured journal (beside, compared with nothing): {"1": {"escalations": 1, "gate-error": 0, "human-option": 1, "plan-material": 1, "review-past-cap": 0, "routine": 1, "scope-ruling": 0, "unclassified": 0}}
-DRY RUN  escalations() over v82-c2's captured journal (beside, compared with nothing): {"1": {"escalations": 1, "gate-error": 0, "human-option": 0, "plan-material": 1, "review-past-cap": 0, "routine": 1, "scope-ruling": 1, "unclassified": 0}}
+DRY RUN  STUB  Dry run: the pipeline only. Not an endpoint result; no comparison is drawn.
+DRY RUN  STUB  Stubbed: canned verdicts, no model read anything.
+DRY RUN  STUB  manifest sha256 7db8e367427fc76b9bd8dbb21d7e3168b9806246d782dab9ee791c782f774d69; seal sha256 33e399da0b5fc5ce92e7ec91c5367f7f0dc077c57a37445c60cc021be7ed8d1d
+DRY RUN  STUB  Scorer agreement between repeats: 1.000 over 6 criterion pairs
+DRY RUN  STUB  vote-82 control v82-c1 (opaque af84ea03f5263ddf): score=0.667 category=cannot tell censored_by_judgment=False unblinded=False rule1=False flagged=False unparseable=0 failed_calls=0 outcome_kind=stop uncommitted=False status=in-review
+DRY RUN  STUB      criterion c1: met
+DRY RUN  STUB      criterion c2: met
+DRY RUN  STUB      criterion c3: cannot tell
+DRY RUN  STUB  vote-82 control v82-c2 (opaque fff1b9e1c62fdc94): score=0.667 category=cannot tell censored_by_judgment=False unblinded=False rule1=False flagged=False unparseable=0 failed_calls=0 outcome_kind=stop uncommitted=False status=in-review
+DRY RUN  STUB      criterion c1: met
+DRY RUN  STUB      criterion c2: met
+DRY RUN  STUB      criterion c3: cannot tell
+DRY RUN  STUB  vote-82 control: median blind score=0.667 over 2; unblinded (never pooled)=[]; no score=0; stop categories (judging scope)={"cannot tell": 2}; no final message=0; rule-1 lever stops=0 of 2; flagged judgments=0; unparseable=0; failed calls=0; breaches=0
+DRY RUN  STUB  escalations() over v82-c1's captured journal (beside, compared with nothing; outcome4 = escalations + unclassified): {"1": {"escalations": 1, "gate-error": 0, "human-option": 1, "outcome4": 1, "plan-material": 1, "review-past-cap": 0, "routine": 1, "scope-ruling": 0, "unclassified": 0}}
+DRY RUN  STUB  escalations() over v82-c2's captured journal (beside, compared with nothing; outcome4 = escalations + unclassified): {"1": {"escalations": 1, "gate-error": 0, "human-option": 0, "outcome4": 1, "plan-material": 1, "review-past-cap": 0, "routine": 1, "scope-ruling": 1, "unclassified": 0}}

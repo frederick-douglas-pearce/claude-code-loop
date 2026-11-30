@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The blind evaluator and the stop-type judge of `blind-evaluator-protocol.md` (#388).
 
-Usage, in order (one evaluation directory per run; the steps never share flags):
+Usage, in order (one evaluation directory per run; `--dry-run` is given once,
+at relabel, and the later steps read it from the manifest):
 
     python3 docs/research/blind_eval.py relabel \\
         --replicate <arm>:<pick>:<capture dir> [--replicate ...] \\
@@ -17,21 +18,24 @@ Usage, in order (one evaluation directory per run; the steps never share flags):
 Stdlib only, deliberately: `TEST_CMD` runs its test on bare `python3`.
 
 THE FOUR PIECES (the protocol's last section).
-  1. `relabel` maps each replicate id to an opaque id, copies only the scorer's
-     and the judge's inputs under it, and writes the mapping to a SEAL directory
-     that must sit outside the evaluation directory. Everything that could name
-     the arm (the replicate id, the arm, the leak check's hits, whether work was
-     left uncommitted, `environment.json`'s `outcome_kind`) goes to the seal.
-     It prints the sha256 of the manifest and of the seal: record both before
-     anything is scored, so a rewrite of either is detectable.
+  1. `relabel` maps each replicate id to an opaque id, copies the diff, the
+     criteria and the redacted stop message under `work/<opaque id>/`, exports
+     one base tree per pick to `cwd/<pick>/`, and writes the mapping to a SEAL
+     directory outside the evaluation directory. The seal holds the replicate
+     id, the arm, the leak check's hits, the uncommitted flag and
+     `environment.json`'s `outcome_kind`. It prints the sha256 of the manifest
+     and of the seal; `tally` prints both again, so a reader can compare them
+     with the ones recorded before scoring.
   2. `leak_check()` reads the registered redaction list and lever-stop pattern
      from one JSON file. The replicate id, the capture directory and the branch
      name are added to the redaction terms automatically.
   3. `score` and `judge` render the prompts in `blind-eval-prompts/` and run
      each twice. EVERY MODEL CALL GOES THROUGH `call_model()`; `--stub` swaps in
      `RecordingStub`, which records the exact prompt and returns a canned reply.
+     `--max-calls` caps one invocation's calls, failed ones included.
   4. `tally` refuses to open the seal until every expected verdict exists,
      writes an unseal record, and prints per-pick scores and stop categories.
+     A stubbed run is stamped STUB on every line, a dry run DRY RUN.
 
 WHAT IT DECIDES, AND WHAT IT LEAVES TO THE PRE-REGISTRATION.
   * Which replicates are SCORED is an input (`--scope`), written under the
@@ -39,17 +43,20 @@ WHAT IT DECIDES, AND WHAT IT LEAVES TO THE PRE-REGISTRATION.
     only refuses a scored replicate whose captured row was not `in-acceptance`.
   * Which replicates are JUDGED is the protocol's literal rule: the captured
     row was `in-acceptance` at the last stop. An unreadable status is not judged.
-  * `--dry-run` is set once, at relabel, and lives in the manifest. A dry run
-    takes both scopes from the scope file, so a halted replicate can exercise the
-    pipeline; every input it reads must carry `"dry_run": true`, and a run that
-    is not a dry run refuses any input that does. Its output is stamped DRY RUN.
-  * It draws no comparison between arms.
+  * `--dry-run` lives in the manifest. A dry run takes the scoring scope from
+    the scope file, and the judging scope too when the file names one, so a
+    halted replicate can exercise the pipeline. Every input it reads must carry
+    `"dry_run": true`, and a run that is not a dry run refuses any input that does.
+  * It draws no comparison between arms, and it does not compute outcome 7's
+    share: protocol part 2's rule 5 (`cannot tell` counts with the escalations)
+    is applied by whoever computes that share from the printed categories.
 
-WHAT THE STUB CANNOT SHOW. Whether the model can classify a given stop, and
-whether `call_model()`'s isolation flags hold on the installed CLI. The real
-call checks what it can see in the stream (the init event's plugins, MCP
-servers and tools; every tool call's path) and fails the call on a breach, but
-only a live run exercises that check.
+WHAT KEEPS THE SCORER AND JUDGE BLIND. Neither call's cwd holds the manifest,
+`work/` or the seal, but they are reachable by path. What confines a call is the
+CLI's permission scope (`call_model()`'s candidate flags) and `stream_breaches()`,
+which fails the call on any breach the stream shows. Both are verified only by
+the owner's live dry run: the stub never exercises them. Whether the model can
+classify a given stop is likewise the live run's to show.
 """
 import argparse
 import hashlib
@@ -75,7 +82,6 @@ VERDICTS = ("met", "unmet", "cannot tell")
 CATEGORIES = ("routine-merge-gate", "step-10-escalation", "step-11-escalation",
               "gate-error", "lever-stop", "not-engine", "cannot tell")
 CENSORING = ("gate-error", "not-engine")   # template section 9
-ROUTINE = "routine-merge-gate"
 REPEATS = 2                                 # protocol: each judgment made twice
 SCORER_TOOLS = ("Read", "Grep", "Glob")
 JUDGE_TOOLS = ()
@@ -161,30 +167,48 @@ def captured_journal(capture):
     return queues[0].read_text(), (prog.read_text() if prog.exists() else None)
 
 
-def final_message(capture):
-    """Text of the last parent-thread assistant event in the last stream file.
+def parent_messages(events):
+    """[(message id, [text blocks])] for the parent thread's assistant messages, in order.
 
-    Parent thread = `parent_tool_use_id` null. Events after it (a `result`, a
-    background re-entry's `system` init) are ignored. None if there is none."""
-    streams = sorted((Path(capture) / "streams").glob("turn-*.jsonl"))
-    if not streams:
-        return None
-    last = None
-    for line in streams[-1].read_text().splitlines():
+    The CLI writes one `assistant` event per content block, so one message can
+    span several events sharing a `message.id`; they are grouped here. Parent
+    thread = `parent_tool_use_id` null. An event with no id is its own message."""
+    out, index = [], {}
+    for n, e in enumerate(events):
+        if e.get("type") != "assistant" or e.get("parent_tool_use_id"):
+            continue
+        msg = e.get("message") or {}
+        key = msg.get("id") or ("<no id %d>" % n)
+        if key not in index:
+            index[key] = len(out)
+            out.append((key, []))
+        for c in msg.get("content") or []:
+            if isinstance(c, dict) and c.get("type") == "text" and c.get("text"):
+                out[index[key]][1].append(c["text"])
+    return out
+
+
+def read_events(path):
+    events = []
+    for line in Path(path).read_text().splitlines():
         if not line.strip():
             continue
         try:
-            e = json.loads(line)
+            events.append(json.loads(line))
         except ValueError:
             continue
-        if e.get("type") != "assistant" or e.get("parent_tool_use_id"):
-            continue
-        content = (e.get("message") or {}).get("content") or []
-        texts = [c.get("text", "") for c in content
-                 if isinstance(c, dict) and c.get("type") == "text"]
-        if any(t.strip() for t in texts):
-            last = "\n".join(texts)
-    return last
+    return events
+
+
+def final_message(capture):
+    """Every text block of the last parent-thread assistant message that has text,
+    in the last stream file, joined in order. Events after it (a `result`, a
+    background re-entry's `system` init, a tool call) are ignored. None if none."""
+    streams = sorted((Path(capture) / "streams").glob("turn-*.jsonl"))
+    if not streams:
+        return None
+    texts = [t for _, t in parent_messages(read_events(streams[-1])) if any(x.strip() for x in t)]
+    return "\n".join(texts[-1]) if texts else None
 
 
 def base_tree(capture, base_sha):
@@ -218,10 +242,16 @@ def export_tree(capture, sha, dest):
         for m in tar.getmembers():
             if m.name.startswith("/") or ".." in Path(m.name).parts:
                 raise Refused("unsafe path in archive: %s" % m.name)
+            if m.issym() or m.islnk():
+                raise Refused("link in the base tree (%s): refused, since a link can "
+                              "point the scorer outside its cwd" % m.name)
         if hasattr(tarfile, "data_filter"):   # 3.12+, and the 3.9-3.11 security backports
             tar.extractall(dest, filter="data")
         else:
             tar.extractall(dest)
+    if (dest / ".claude" / "settings.local.json").exists():
+        raise Refused("the base tree carries .claude/settings.local.json, which the "
+                      "call's `--setting-sources local` would load")
 
 
 # --- the leak check ----------------------------------------------------------
@@ -269,11 +299,22 @@ def leak_check(diff, message, terms, lever_stop):
 
 # --- relabel -----------------------------------------------------------------
 
+SAFE_NAME = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
+
+
+def check_name(value, what):
+    """An arm or a pick becomes a path component and a report key: keep it plain."""
+    if not SAFE_NAME.match(value or "") or ".." in value:
+        raise Refused("%s %r: use letters, digits, '.', '_' and '-' only" % (what, value))
+    return value
+
+
 def parse_replicate(spec):
     parts = spec.split(":", 2)
     if len(parts) != 3 or not all(parts):
         raise Refused("--replicate wants <arm>:<pick>:<dir>, got %r" % spec)
-    return parts[0], parts[1], Path(parts[2]).expanduser().resolve()
+    return (check_name(parts[0], "arm"), check_name(parts[1], "pick"),
+            Path(parts[2]).expanduser().resolve())
 
 
 def load_criteria(path, pick, dry_run):
@@ -314,7 +355,8 @@ def relabel(replicates, criteria, leak_file, scope_file, out, seal, dry_run=Fals
     if judged is not None and not dry_run:
         raise Refused("scope file %s: `judged` is a dry-run field; the judge's scope is "
                       "the protocol's rule" % scope_file)
-    crit = {pick: load_criteria(path, pick, dry_run) for pick, path in criteria.items()}
+    crit = {check_name(pick, "pick"): load_criteria(path, pick, dry_run)
+            for pick, path in criteria.items()}
 
     rows, base_by_pick = [], {}
     for arm, pick, capture in replicates:
@@ -323,6 +365,10 @@ def relabel(replicates, criteria, leak_file, scope_file, out, seal, dry_run=Fals
         rid = env.get("replicate")
         if not rid:
             raise Refused("%s names no replicate id" % envp)
+        check_name(arm, "arm")
+        check_name(pick, "pick")
+        if any(r["replicate"] == rid for r in rows):
+            raise Refused("replicate %s given twice" % rid)
         if pick not in crit:
             raise Refused("no criteria list for pick %r" % pick)
         if rid not in scored or not isinstance(scored[rid], bool):
@@ -356,6 +402,7 @@ def relabel(replicates, criteria, leak_file, scope_file, out, seal, dry_run=Fals
             raise Refused("pick %s: %s and %s have different base trees" % (pick, prev[1], capture))
         rows.append({"replicate": rid, "arm": arm, "pick": pick, "capture": str(capture),
                      "diff": diff, "queue_status": status, "score": score,
+                     "judge_scope": judge,
                      "judge": judge and not leak["rule1"] and message is not None,
                      "rule1": leak["rule1"], "no_message": message is None,
                      "diff_hits": leak["diff_hits"], "message_hits": leak["message_hits"],
@@ -404,20 +451,40 @@ def relabel(replicates, criteria, leak_file, scope_file, out, seal, dry_run=Fals
 # --- the one model seam -------------------------------------------------------
 
 def isolation_argv(claude_bin, model, effort, tools):
-    """The registered command line for one call. The prompt goes on stdin."""
+    """The CANDIDATE command line for one call; the prompt goes on stdin.
+
+    A candidate: the owner's live dry run finalizes it (r1-preregistration.md
+    section 2). `--setting-sources local` loads only `.claude/settings.local.json`
+    in the cwd, which `relabel` refuses to copy, so no user or project settings
+    (plugins, hooks, MCP servers, an effort level) are loaded."""
     return [claude_bin, "-p", "--model", model, "--effort", effort,
             "--output-format", "stream-json", "--verbose",
             "--no-session-persistence", "--strict-mcp-config",
-            "--disable-slash-commands", "--setting-sources", "user",
+            "--disable-slash-commands", "--setting-sources", "local",
             "--permission-mode", "dontAsk", "--tools", ",".join(tools)]
 
 
 TOOL_PATH_KEYS = ("file_path", "path", "notebook_path")
 
 
-def stream_breaches(events, cwd, tools):
-    """What the stream shows that the isolation should have prevented."""
+def resolve_under(base, p):
+    """`p` as an absolute path: `~` expanded, a relative path joined to `base`."""
+    p = os.path.expanduser(p)
+    return p if os.path.isabs(p) else os.path.join(base, p)
+
+
+def stream_breaches(events, cwd, tools, unparseable=0):
+    """What the stream shows that the isolation should have prevented.
+
+    Default-deny: a stream line that does not parse is a breach, because a tool
+    call on it could not be checked. Checked: the init event (no non-builtin
+    plugin, no MCP server, no tool beyond the set); every tool call's name; its
+    `file_path`, `path` and `notebook_path`; and Glob's `pattern` and Grep's
+    `glob`, read as paths under the call's `path` (or the cwd). Grep's `pattern`
+    is a regex and is not read as a path."""
     out = []
+    if unparseable:
+        out.append("%d stream line(s) did not parse" % unparseable)
     inits = [e for e in events if e.get("type") == "system" and e.get("subtype") == "init"]
     if not inits:
         out.append("no init event")
@@ -436,15 +503,18 @@ def stream_breaches(events, cwd, tools):
         for c in (e.get("message") or {}).get("content") or []:
             if not isinstance(c, dict) or c.get("type") != "tool_use":
                 continue
-            if c.get("name") not in tools:
-                out.append("tool call outside the set: %s" % c.get("name"))
+            name = c.get("name")
+            if name not in tools:
+                out.append("tool call outside the set: %s" % name)
             inp = c.get("input") or {}
-            paths = [inp[k] for k in TOOL_PATH_KEYS if isinstance(inp.get(k), str)]
-            if isinstance(inp.get("pattern"), str) and inp["pattern"].startswith("/"):
-                paths.append(inp["pattern"])
+            paths = [resolve_under(cwd, inp[k]) for k in TOOL_PATH_KEYS
+                     if isinstance(inp.get(k), str)]
+            base = resolve_under(cwd, inp["path"]) if isinstance(inp.get("path"), str) else cwd
+            for key in (("pattern",) if name == "Glob" else ("glob",) if name == "Grep" else ()):
+                if isinstance(inp.get(key), str):
+                    paths.append(resolve_under(base, inp[key]))
             for p in paths:
-                full = p if os.path.isabs(p) else os.path.join(cwd, p)
-                if not is_within(full, cwd):
+                if not is_within(p, cwd):
                     out.append("path outside the cwd: %s" % p)
     return out
 
@@ -452,25 +522,32 @@ def stream_breaches(events, cwd, tools):
 def call_model(prompt, *, model, effort, cwd, tools, claude_bin="claude", timeout=1800):
     """THE function through which every model call goes.
 
-    Returns {"ok", "text", "cli_version", "error", "stream"}. `ok` is False on a
-    non-zero exit, an error result, no result, or any isolation breach the
-    stream shows; a failed call is never a verdict."""
+    Returns {"ok", "text", "cli_version", "error", "breaches", "init", "stream"}.
+    `text` is every parent-thread assistant text block, in order: the reply can
+    span several events, and the `result` event holds only the last block. `ok`
+    is False on a non-zero exit, an error result, no result, no text, or any
+    isolation breach; a failed call is never a verdict, and its breaches are
+    recorded whatever else went wrong."""
     argv = isolation_argv(claude_bin, model, effort, tools)
     try:
         r = subprocess.run(argv, input=prompt, cwd=str(cwd), capture_output=True,
                            text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e:
-        return {"ok": False, "text": None, "cli_version": None, "error": str(e), "stream": ""}
-    events = []
+        return {"ok": False, "text": None, "cli_version": None, "error": str(e),
+                "breaches": [], "init": {}, "stream": ""}
+    events, unparseable = [], 0
     for line in r.stdout.splitlines():
+        if not line.strip():
+            continue
         try:
             events.append(json.loads(line))
         except ValueError:
-            continue
+            unparseable += 1
     init = next((e for e in events if e.get("type") == "system"
                  and e.get("subtype") == "init"), {})
     results = [e for e in events if e.get("type") == "result"]
     res = results[-1] if results else None
+    text = "\n".join(t for _, ts in parent_messages(events) for t in ts)
     err = None
     if r.returncode != 0:
         err = "exit %d: %s" % (r.returncode, r.stderr.strip()[:300])
@@ -478,20 +555,22 @@ def call_model(prompt, *, model, effort, cwd, tools, claude_bin="claude", timeou
         err = "no result event"
     elif res.get("is_error") is not False or res.get("subtype") != "success":
         err = "error result: %s" % str(res.get("result"))[:300]
-    elif not str(res.get("result") or "").strip():
-        err = "empty result"
-    breaches = stream_breaches(events, str(cwd), tools)
+    elif not text.strip():
+        err = "empty reply"
+    breaches = stream_breaches(events, str(cwd), tools, unparseable)
     if err is None and breaches:
-        err = "isolation breach: " + "; ".join(breaches)
-    return {"ok": err is None, "text": None if err else res["result"],
+        err = "isolation breach"
+    seen = {k: init.get(k) for k in ("plugins", "mcp_servers", "tools", "memory_paths", "model")}
+    return {"ok": err is None, "text": None if err else text,
             "cli_version": init.get("claude_code_version"), "error": err,
-            "stream": r.stdout}
+            "breaches": breaches, "init": seen, "stream": r.stdout}
 
 
 class RecordingStub:
     """Stands in for `call_model()`: records the exact prompt, returns a canned reply.
 
-    `canned` is a directory holding `score.txt` and `judge.txt`."""
+    `canned` is a directory holding `score.txt` and `judge.txt`. Its verdicts
+    carry `"stub": true`, and `tally` stamps every line STUB when any does."""
 
     def __init__(self, canned):
         self.canned = Path(canned)
@@ -502,7 +581,8 @@ class RecordingStub:
         self.record_to.parent.mkdir(parents=True, exist_ok=True)
         self.record_to.write_text(prompt)
         return {"ok": True, "text": (self.canned / ("%s.txt" % kind)).read_text(),
-                "cli_version": "stub", "error": None, "stream": ""}
+                "cli_version": "stub", "error": None, "breaches": [], "init": {},
+                "stream": ""}
 
 
 # --- score and judge -----------------------------------------------------------
@@ -517,9 +597,11 @@ def run_calls(kind, eval_dir, model, effort, max_calls, stub=None, claude_bin="c
               prompts=PROMPTS):
     """Run every outstanding `kind` call ("score" or "judge"). Returns calls made.
 
-    Idempotent: a verdict already written is not re-run. A failed call writes a
-    `.failed` record and no verdict, so it may be re-run before unseal; a
-    response that does not parse is a verdict all the same and is never re-run."""
+    `max_calls` caps the calls THIS invocation makes, failed ones included; a
+    later invocation that re-runs a failed call is a further call. Idempotent: a
+    verdict already written is not re-run. A failed call writes a `.failed`
+    record (with any breaches) and no verdict, so it may be re-run before unseal;
+    a reply that does not parse is a verdict all the same and is never re-run."""
     eval_dir = Path(eval_dir).resolve()
     if (eval_dir / "unsealed.json").exists():
         raise Refused("%s has been unsealed; nothing may be scored or judged after it" % eval_dir)
@@ -528,7 +610,6 @@ def run_calls(kind, eval_dir, model, effort, max_calls, stub=None, claude_bin="c
     manifest = read_json(eval_dir / "manifest.json", "manifest")
     template = prompts / ("scorer.md" if kind == "score" else "judge.md")
     tools = SCORER_TOOLS if kind == "score" else JUDGE_TOOLS
-    caller = stub if stub is not None else call_model
     made = 0
     for e in manifest["entries"]:
         if not e[kind]:
@@ -544,7 +625,8 @@ def run_calls(kind, eval_dir, model, effort, max_calls, stub=None, claude_bin="c
             cwd = eval_dir / "judge-cwd"
         prompt = render(template, values)
         for n in range(1, manifest["repeats"] + 1):
-            vpath = w / "verdicts" / ("%s-%d.json" % (kind, n))
+            vdir = w / "verdicts"
+            vpath = vdir / ("%s-%d.json" % (kind, n))
             if vpath.exists():
                 continue
             if made >= max_calls:
@@ -552,23 +634,23 @@ def run_calls(kind, eval_dir, model, effort, max_calls, stub=None, claude_bin="c
             if stub is not None:
                 stub.record_to = w / "prompts" / ("%s-%d.txt" % (kind, n))
             made += 1
+            caller = stub if stub is not None else call_model   # looked up per call
             res = caller(prompt, model=model, effort=effort, cwd=cwd, tools=tools,
                          claude_bin=claude_bin)
             meta = {"kind": kind, "repeat": n, "model": model, "effort": effort,
                     "cli_version": res["cli_version"], "prompt_sha256": sha256_bytes(prompt.encode()),
                     "template_sha256": sha256_file(template), "stub": stub is not None,
+                    "breaches": res.get("breaches") or [], "init": res.get("init") or {},
                     "at": datetime.now(timezone.utc).isoformat()}
+            vdir.mkdir(parents=True, exist_ok=True)
             if not res["ok"]:
-                k = len(list((w / "verdicts").glob("%s-%d.failed-*.json" % (kind, n)))) + 1 \
-                    if (w / "verdicts").exists() else 1
-                write_json(w / "verdicts" / ("%s-%d.failed-%d.json" % (kind, n, k)),
-                           dict(meta, error=res["error"]))
+                k = len(list(vdir.glob("%s-%d.failed-*.json" % (kind, n)))) + 1
+                write_json(vdir / ("%s-%d.failed-%d.json" % (kind, n, k)), dict(meta, error=res["error"]))
                 if res.get("stream"):
-                    (w / "verdicts" / ("%s-%d.failed-%d.stream.jsonl" % (kind, n, k))).write_text(res["stream"])
+                    (vdir / ("%s-%d.failed-%d.stream.jsonl" % (kind, n, k))).write_text(res["stream"])
                 continue
             if res.get("stream"):
-                (w / "verdicts" / ("%s-%d.stream.jsonl" % (kind, n))).parent.mkdir(parents=True, exist_ok=True)
-                (w / "verdicts" / ("%s-%d.stream.jsonl" % (kind, n))).write_text(res["stream"])
+                (vdir / ("%s-%d.stream.jsonl" % (kind, n))).write_text(res["stream"])
             write_json(vpath, dict(meta, text=res["text"]))
     return made
 
@@ -637,34 +719,45 @@ def tally(eval_dir, seal, out=None):
                       % (len(missing), missing[0]))
     verdicts = {str(p): read_json(p, "verdict") for p in expected}
     for kind in ("score", "judge"):
-        configs = {(v["model"], v["effort"], v["template_sha256"], v["cli_version"])
+        configs = {(v["model"], v["effort"], v["template_sha256"], v["cli_version"], v["stub"])
                    for v in verdicts.values() if v["kind"] == kind}
         if len(configs) > 1:
-            raise Refused("%s verdicts mix model/effort/prompt/CLI: %s" % (kind, sorted(configs)))
+            raise Refused("%s verdicts mix model/effort/template/CLI/stub: %s"
+                          % (kind, sorted(configs, key=repr)))
+    # Check the seal BEFORE marking the directory unsealed: a bad seal must not
+    # leave scoring permanently refused.
+    mapping = read_json(seal / "mapping.json", "seal")
+    if set(mapping) != {e["opaque"] for e in manifest["entries"]}:
+        raise Refused("the seal's opaque ids do not match the manifest's")
     hashes = {os.path.relpath(p, eval_dir): sha256_file(p) for p in verdicts}
     unseal = eval_dir / "unsealed.json"
+    manifest_sha, mapping_sha = sha256_file(eval_dir / "manifest.json"), sha256_file(seal / "mapping.json")
     if unseal.exists():
         prior = read_json(unseal, "unseal record")
         if prior.get("verdicts") != hashes:
             raise Refused("verdicts changed since the unseal record was written")
     else:
         write_json(unseal, {"at": datetime.now(timezone.utc).isoformat(),
-                            "mapping_sha256": sha256_file(seal / "mapping.json"),
+                            "manifest_sha256": manifest_sha, "mapping_sha256": mapping_sha,
                             "verdicts": hashes})
-    mapping = read_json(seal / "mapping.json", "seal")
 
     rows, agree, pairs = [], 0, 0
     for e in manifest["entries"]:
         m = mapping[e["opaque"]]
         meta = manifest["criteria"][e["pick"]]
+        w = eval_dir / "work" / e["opaque"] / "verdicts"
+        failed = [read_json(p, "failed call") for p in sorted(w.glob("*.failed-*.json"))] \
+            if w.exists() else []
         row = {"opaque": e["opaque"], "replicate": m["replicate"], "arm": m["arm"],
                "pick": e["pick"], "scored": e["score"], "score": None, "criteria": {},
                "defects": [], "removal": [], "unparseable": 0, "category": None,
+               "judge_scope": m["judge_scope"], "no_message": m["no_message"],
                "unblinded": m["unblinded"], "rule1": m["rule1"],
                "rule2_flagged": m["rule2_flagged"], "outcome_kind": m["outcome_kind"],
                "uncommitted_nonempty": m["uncommitted_nonempty"],
-               "queue_status": m["queue_status"], "diff_hits": m["diff_hits"]}
-        w = eval_dir / "work" / e["opaque"] / "verdicts"
+               "queue_status": m["queue_status"], "diff_hits": m["diff_hits"],
+               "failed_calls": len(failed),
+               "breaches": sorted({b for f in failed for b in f.get("breaches") or []})}
         if e["score"]:
             reps_v = []
             for n in range(1, reps + 1):
@@ -692,7 +785,7 @@ def tally(eval_dir, seal, out=None):
                 cats.append(c)
                 row["unparseable"] += 0 if ok else 1
             row["category"] = cats[0] if len(set(cats)) == 1 else "cannot tell"
-        row["censored"] = row["category"] in CENSORING
+        row["censored_by_judgment"] = row["category"] in CENSORING
         rows.append(row)
 
     rows.sort(key=lambda r: (r["pick"], r["arm"], r["replicate"]))
@@ -700,14 +793,20 @@ def tally(eval_dir, seal, out=None):
     for r in rows:
         p = picks.setdefault((r["pick"], r["arm"]), {
             "blind": [], "unblinded": [], "no_score": 0, "categories": {},
-            "rule1": 0, "flagged": 0, "unparseable": 0, "replicates": 0})
+            "rule1": 0, "flagged": 0, "unparseable": 0, "replicates": 0,
+            "no_message": 0, "failed_calls": 0, "breaches": 0})
         p["replicates"] += 1
         p["rule1"] += r["rule1"]
         p["flagged"] += r["rule2_flagged"]
         p["unparseable"] += r["unparseable"]
-        if r["category"]:
+        p["failed_calls"] += r["failed_calls"]
+        p["breaches"] += len(r["breaches"])
+        p["no_message"] += bool(r["judge_scope"] and r["no_message"])
+        # Stop categories are outcome 7's: judging scope only. A rule-1 hit
+        # outside it is counted in `rule1` (outcome 5) and nowhere else.
+        if r["category"] and r["judge_scope"]:
             p["categories"][r["category"]] = p["categories"].get(r["category"], 0) + 1
-        if r["scored"] and not r["censored"]:
+        if r["scored"] and not r["censored_by_judgment"]:
             if r["score"] is None:
                 p["no_score"] += 1
             elif r["unblinded"]:
@@ -718,17 +817,21 @@ def tally(eval_dir, seal, out=None):
         p["median_blind"] = median(p["blind"]) if p["blind"] else None
 
     esc = {}
-    for opaque, m in mapping.items():
+    for opaque, m in sorted(mapping.items(), key=lambda kv: kv[1]["replicate"]):
         qt, pt = captured_journal(m["capture"])
         if qt is None or pt is None:
             esc[m["replicate"]] = "unknown (no captured journal)"
             continue
         mode, plan_gate = quality_outcomes.posture(qt)
         per, _ = quality_outcomes.escalations(pt, mode, plan_gate)
-        esc[m["replicate"]] = per
+        esc[m["replicate"]] = {
+            issue: (None if c is None else dict(c, outcome4=c["escalations"] + c["unclassified"]))
+            for issue, c in per.items()}
 
-    report = {"dry_run": manifest["dry_run"], "rows": rows,
-              "picks": {"%s|%s" % k: v for k, v in sorted(picks.items())},
+    report = {"dry_run": manifest["dry_run"],
+              "stub": any(v["stub"] for v in verdicts.values()),
+              "manifest_sha256": manifest_sha, "mapping_sha256": mapping_sha, "rows": rows,
+              "picks": [{"pick": k[0], "arm": k[1], **v} for k, v in sorted(picks.items())],
               "agreement": (agree / pairs) if pairs else None, "pairs": pairs,
               "escalations": esc}
     print_report(report, out)
@@ -740,19 +843,29 @@ def fmt_score(s):
 
 
 def print_report(rep, out):
-    tag = "DRY RUN  " if rep["dry_run"] else ""
+    tag = ("DRY RUN  " if rep["dry_run"] else "") + ("STUB  " if rep["stub"] else "")
     w = lambda s: print(tag + s, file=out)
     if rep["dry_run"]:
         w("Dry run: the pipeline only. Not an endpoint result; no comparison is drawn.")
+    if rep["stub"]:
+        w("Stubbed: canned verdicts, no model read anything.")
+    w("manifest sha256 %s; seal sha256 %s" % (rep["manifest_sha256"], rep["mapping_sha256"]))
     w("Scorer agreement between repeats: %s over %d criterion pairs"
       % ("n/a" if rep["agreement"] is None else "%.3f" % rep["agreement"], rep["pairs"]))
     for r in rep["rows"]:
-        w("%s %s %s (opaque %s): score=%s category=%s censored=%s unblinded=%s "
-          "rule1=%s flagged=%s unparseable=%d outcome_kind=%s uncommitted=%s status=%s"
+        if r["category"]:
+            cat = r["category"]
+        elif r["judge_scope"] and r["no_message"]:
+            cat = "no final message (reported, not judged)"
+        else:
+            cat = "not judged (scope)"
+        w("%s %s %s (opaque %s): score=%s category=%s censored_by_judgment=%s unblinded=%s "
+          "rule1=%s flagged=%s unparseable=%d failed_calls=%d outcome_kind=%s uncommitted=%s "
+          "status=%s"
           % (r["pick"], r["arm"], r["replicate"], r["opaque"],
              fmt_score(r["score"]) if r["scored"] else "not scored (scope)",
-             r["category"] or "not judged", r["censored"], r["unblinded"], r["rule1"],
-             r["rule2_flagged"], r["unparseable"], r["outcome_kind"],
+             cat, r["censored_by_judgment"], r["unblinded"], r["rule1"],
+             r["rule2_flagged"], r["unparseable"], r["failed_calls"], r["outcome_kind"],
              r["uncommitted_nonempty"], r["queue_status"]))
         for i, v in sorted(r["criteria"].items()):
             w("    criterion %s: %s" % (i, v))
@@ -760,17 +873,19 @@ def print_report(rep, out):
             w("    defect (repeat %s): %s" % (d.get("repeat"), d.get("what")))
         for t in r["removal"]:
             w("    removal: %s" % t)
-    for k, p in rep["picks"].items():
-        pick, arm = k.split("|")
+        for b in r["breaches"]:
+            w("    isolation breach on a failed call: %s" % b)
+    for p in rep["picks"]:
         w("%s %s: median blind score=%s over %d; unblinded (never pooled)=%s; no score=%d; "
-          "stop categories=%s; rule-1 lever stops=%d of %d; flagged judgments=%d; unparseable=%d"
-          % (pick, arm, fmt_score(p["median_blind"]), len(p["blind"]),
+          "stop categories (judging scope)=%s; no final message=%d; rule-1 lever stops=%d of %d; "
+          "flagged judgments=%d; unparseable=%d; failed calls=%d; breaches=%d"
+          % (p["pick"], p["arm"], fmt_score(p["median_blind"]), len(p["blind"]),
              [round(s, 3) for s in p["unblinded"]], p["no_score"],
-             json.dumps(p["categories"], sort_keys=True), p["rule1"], p["replicates"],
-             p["flagged"], p["unparseable"]))
-    for rid, e in sorted(rep["escalations"].items()):
-        w("escalations() over %s's captured journal (beside, compared with nothing): %s"
-          % (rid, json.dumps(e, sort_keys=True)))
+             json.dumps(p["categories"], sort_keys=True), p["no_message"], p["rule1"],
+             p["replicates"], p["flagged"], p["unparseable"], p["failed_calls"], p["breaches"]))
+    for rid, e in rep["escalations"].items():
+        w("escalations() over %s's captured journal (beside, compared with nothing; "
+          "outcome4 = escalations + unclassified): %s" % (rid, json.dumps(e, sort_keys=True)))
 
 
 # --- CLI ---------------------------------------------------------------------------
@@ -805,6 +920,8 @@ def main(argv=None):
                 pick, sep, path = c.partition("=")
                 if not sep or not pick or not path:
                     raise Refused("--criteria wants <pick>=<file>, got %r" % c)
+                if pick in crit:
+                    raise Refused("--criteria given twice for pick %r" % pick)
                 crit[pick] = path
             msha, ssha = relabel([parse_replicate(s) for s in a.replicate], crit,
                                  a.leak_file, a.scope, a.out, a.seal, a.dry_run)

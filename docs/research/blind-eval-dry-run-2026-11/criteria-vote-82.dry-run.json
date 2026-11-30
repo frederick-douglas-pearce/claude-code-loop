@@ -1,6 +1,6 @@
 {
   "dry_run": true,
-  "note": "DRY RUN \u2014 not the registered criteria list; the frozen list belongs to #288. Taken from vote #82's issue body (\"Suggested shape\"), the three criteria the original run's plan used.",
+  "note": "DRY RUN \u2014 not the registered criteria list; the frozen list belongs to #288. Written from vote #82's issue body: its \"Suggested shape\" section and the coupling rule above it (\"They can't be shared by importing one source from the other\").",
   "pick": "vote-82",
   "criteria": [
     {

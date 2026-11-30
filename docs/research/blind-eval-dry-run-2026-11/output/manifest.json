@@ -1,5 +1,5 @@
 {
-  "created": "2026-11-30T02:39:32.182842+00:00",
+  "created": "2026-11-30T04:22:17.114146+00:00",
   "criteria": {
     "vote-82": {
       "ids": [
@@ -7,7 +7,7 @@
         "c2",
         "c3"
       ],
-      "sha256": "394c521e38a4b653d02649da7ff020819ccaa3a499a7e73b7d3f67a7f4c6541b",
+      "sha256": "182aea7203482b83d599a96de5f339685a3f24dee1b1722e80e0d8304a7fa46e",
       "undischargeable": []
     }
   },
@@ -15,13 +15,13 @@
   "entries": [
     {
       "judge": true,
-      "opaque": "85afbda69d0f5638",
+      "opaque": "af84ea03f5263ddf",
       "pick": "vote-82",
       "score": true
     },
     {
       "judge": true,
-      "opaque": "26a57eb0e67ce9b8",
+      "opaque": "fff1b9e1c62fdc94",
       "pick": "vote-82",
       "score": true
     }
