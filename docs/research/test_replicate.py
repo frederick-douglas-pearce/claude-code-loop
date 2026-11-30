@@ -28,6 +28,8 @@ import replicate as R  # noqa: E402
 
 PILOT = os.path.join(HERE, "replicate-fixtures", "pilot")
 VOTE82 = os.path.join(HERE, "replicate-fixtures", "vote-82")
+VOTE172 = os.path.join(HERE, "replicate-fixtures", "vote-172")
+LOOP199 = os.path.join(HERE, "replicate-fixtures", "loop-199")
 S55 = "claude-sonnet-5-5"
 ONE_K = {"input_tokens": 1000, "output_tokens": 10,
          "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
@@ -944,6 +946,14 @@ def ls_tree(repo, rev):
     return parse_ls_tree(out)
 
 
+def config_row(text, name):
+    """The one table row of a loop.config.md whose parameter cell is `name`."""
+    rows = [ln for ln in text.splitlines() if ln.startswith("| `%s` |" % name)]
+    if len(rows) != 1:
+        raise AssertionError("%d rows for %s" % (len(rows), name))
+    return rows[0]
+
+
 def parse_ls_tree(text):
     entries = {}
     for line in text.splitlines():
@@ -953,55 +963,62 @@ def parse_ls_tree(text):
     return entries
 
 
-class Vote82FixtureTests(Tmp):
-    """#392: the vote #82 fixture for #274's control replay."""
+class BuiltFixtureChecks:
+    """The checks every built source-repo fixture carries: vote-82 (#392), and vote-172 and
+    loop-199 (#414). A mixin, not a TestCase, so discovery never runs it bare. Each subclass
+    states the fixture's identity (directory, CI string, source repo, issue) as literals; the
+    tree checks read the fixture's own records and check the built tree against them."""
+
+    FIXTURE = CI = SOURCE_REPO = ISSUE = None
 
     def setUp(self):
         super().setUp()
-        self.spec = R.load_fixture(VOTE82)
+        self.spec = R.load_fixture(self.FIXTURE)
 
     def built(self):
         dest = self.tmp / "b"
-        sha = R.build_base(os.path.join(VOTE82, "repo"), dest, self.spec["renamed"])
+        sha = R.build_base(os.path.join(self.FIXTURE, "repo"), dest, self.spec["renamed"])
         return sha, dest
 
     def test_builds_its_frozen_base_sha(self):
         self.assertEqual(self.built()[0], self.spec["base_sha"])
 
-    def test_ci_binding_is_the_actions_form_for_ci_yml(self):
-        self.assertEqual(self.spec["ci_status_cmd"],
-                         "gh run list --workflow ci.yml --branch <branch> "
-                         "--json headSha,status,conclusion")
+    def test_ci_binding_is_the_actions_form(self):
+        self.assertEqual(self.spec["ci_status_cmd"], self.CI)
 
     def test_stops_and_roster_and_memory_are_the_pilots(self):
         """Shared so the fixtures' stop lists and roster hashes compare (#392 scope)."""
         R.check_stops(self.spec)
         self.assertEqual(self.spec["stops"], R.load_fixture(PILOT)["stops"])
         for sub in ("roster", "memory"):
-            ours = sorted(os.listdir(os.path.join(VOTE82, sub)))
+            ours = sorted(os.listdir(os.path.join(self.FIXTURE, sub)))
             self.assertEqual(ours, sorted(os.listdir(os.path.join(PILOT, sub))), sub)
             for name in ours:
                 with self.subTest(sub=sub, name=name):
                     self.assertEqual(
-                        pathlib.Path(VOTE82, sub, name).read_bytes(),
+                        pathlib.Path(self.FIXTURE, sub, name).read_bytes(),
                         pathlib.Path(PILOT, sub, name).read_bytes())
 
     def test_clone_restores_the_renamed_files(self):
         """`build_clone` passes the fixture's `renamed` record, so the clone a
-        replicate works in has `CLAUDE.md` at the source path."""
+        replicate works in has every renamed file at its source path."""
         spec = dict(self.spec)
         base, clone = R.build_clone(spec, self.tmp / "r", "v")
         self.assertEqual(base, spec["base_sha"])
-        self.assertTrue((clone / "CLAUDE.md").is_file())
-        self.assertFalse((clone / "CLAUDE.md.fixture").exists())
+        self.assertTrue(spec["renamed"])
+        for e in spec["renamed"]:
+            with self.subTest(restored=e["restored"]):
+                self.assertTrue((clone / e["restored"]).is_file())
+                self.assertFalse((clone / e["stored"]).exists())
 
     def test_records_the_source_issue(self):
         """Guards drift between the recorded body and its hash only. That the body is
         the source issue's was checked when the hash was taken (`issue_body_from`)."""
         src = self.spec["source"]
-        self.assertEqual(src["issue_number"], 82)
-        self.assertEqual(src["repo"], "frederick-douglas-pearce/us-presidential-vote-analysis")
-        self.assertEqual(src["issue_url"], "https://github.com/%s/issues/82" % src["repo"])
+        self.assertEqual(src["issue_number"], self.ISSUE)
+        self.assertEqual(src["repo"], self.SOURCE_REPO)
+        self.assertEqual(src["issue_url"],
+                         "https://github.com/%s/issues/%d" % (self.SOURCE_REPO, self.ISSUE))
         self.assertEqual(hashlib.sha256(self.spec["issue"]["body"].encode()).hexdigest(),
                          src["issue_body_sha256"])
 
@@ -1010,7 +1027,7 @@ class Vote82FixtureTests(Tmp):
         reason. Compares the committed base (so a file a .gitignore silently drops
         shows up as missing) against `git ls-tree -r` of the source, blob and mode.
         Which rows of a rebound file changed is not compared."""
-        src = parse_ls_tree(pathlib.Path(VOTE82, "source-tree.txt").read_text())
+        src = parse_ls_tree(pathlib.Path(self.FIXTURE, "source-tree.txt").read_text())
         _sha, dest = self.built()
         base = ls_tree(dest, "HEAD")
         records = {k: self.spec[k] for k in ("rebinds", "dropped", "added", "renamed")}
@@ -1031,8 +1048,109 @@ class Vote82FixtureTests(Tmp):
     def test_fixture_tree_holds_no_file_named_claude_md(self):
         """The stored rename keeps the source's CLAUDE.md from loading here. Only that
         file name is checked."""
-        hits = [str(p.relative_to(VOTE82)) for p in pathlib.Path(VOTE82).rglob("CLAUDE.md")]
+        hits = [str(p.relative_to(self.FIXTURE))
+                for p in pathlib.Path(self.FIXTURE).rglob("CLAUDE.md")]
         self.assertEqual(hits, [])
+
+
+class Vote82FixtureTests(BuiltFixtureChecks, Tmp):
+    """#392: the vote #82 fixture for #274's control replay."""
+
+    FIXTURE = VOTE82
+    CI = "gh run list --workflow ci.yml --branch <branch> --json headSha,status,conclusion"
+    SOURCE_REPO = "frederick-douglas-pearce/us-presidential-vote-analysis"
+    ISSUE = 82
+
+    def test_hashes_are_the_ones_the_control_replay_recorded(self):
+        """#274's control replay recorded these (control-replay-2026-11.md), and R1's
+        pre-registration takes vote #82's from there, so an edit to this fixture fails here."""
+        self.assertEqual(self.spec["fixture_sha256"],
+                         "55de8307e6f43cd3fbe27504665701a3517ce218d41829c735be5dee0090051a")
+        self.assertEqual(self.spec["fixture_tree_sha256"],
+                         "ff83bb082ac9456a4a3b7c6edb6fb9b27761ff8a3adca83f3b6d50f1984b4c8f")
+
+
+class Vote172FixtureTests(BuiltFixtureChecks, Tmp):
+    """#414: vote #172, the high pick (benchmark-fixture-set.md pick 1)."""
+
+    FIXTURE = VOTE172
+    CI = "gh run list --workflow ci.yml --branch <branch> --json headSha,status,conclusion"
+    SOURCE_REPO = "frederick-douglas-pearce/us-presidential-vote-analysis"
+    ISSUE = 172
+
+    def test_selection_rules_record(self):
+        rules = self.spec["selection_rules"]
+        self.assertEqual(rules["satisfies"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(rules["breaks"], [])
+        self.assertEqual(sorted(rules["eligible_for"]), ["#288", "#410"])
+        self.assertTrue(rules["why"].strip())
+
+    def test_root_gitignore_does_not_ignore_the_fixtures_social_tree(self):
+        """#414: this repo's root .gitignore rule for its working dir `social/` is anchored
+        (`/social/`). Unanchored it matched at any depth and ignored the 13 tracked files
+        under this fixture's `repo/social/`, which a rebuild or re-author would then drop.
+        Asks git which rule applies, so it fails on the rule, not on a later missing file."""
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=HERE,
+                             capture_output=True, text=True, check=True).stdout.strip()
+        rel = os.path.relpath(os.path.join(VOTE172, "repo", "social", "images",
+                                           "og-card-template.svg"), top)
+
+        def ignored(path):
+            rc = subprocess.run(["git", "check-ignore", "--no-index", "-q", path],
+                                cwd=top).returncode
+            self.assertIn(rc, (0, 1), path)
+            return rc == 0
+        self.assertTrue(os.path.isfile(os.path.join(top, rel)), rel)
+        self.assertFalse(ignored(rel))
+        self.assertTrue(ignored("social/README.md"))
+
+    def test_config_names_the_plugin_root_and_the_pilots_reviewer(self):
+        """#414 architect B3: the source config named the 0.0.1 engine under the real
+        HOME and insisted on `/code-review`. The preamble now names the plugin root, the
+        CODE_REVIEW row is the pilot's byte for byte, and neither old form is left."""
+        cfg = pathlib.Path(VOTE172, "repo", ".claude", "loop.config.md").read_text()
+        self.assertIn("See `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/loop-engine.md` for", cfg)
+        self.assertEqual(config_row(cfg, "CODE_REVIEW"),
+                         config_row(pathlib.Path(PILOT, "repo", ".claude",
+                                                 "loop.config.md").read_text(), "CODE_REVIEW"))
+        self.assertNotIn("/home/", cfg)
+        self.assertNotIn("/code-review", cfg)
+
+
+class Loop199FixtureTests(BuiltFixtureChecks, Tmp):
+    """#414: loop #199, the middle pick (benchmark-fixture-set.md pick 4)."""
+
+    FIXTURE = LOOP199
+    CI = "gh run list --workflow test.yml --branch <branch> --json headSha,status,conclusion"
+    SOURCE_REPO = "frederick-douglas-pearce/claude-code-loop"
+    ISSUE = 199
+
+    def test_selection_rules_record(self):
+        rules = self.spec["selection_rules"]
+        self.assertEqual(rules["satisfies"], [1, 3, 4, 6])
+        self.assertEqual(rules["breaks"], [5])
+        self.assertEqual(sorted(rules["eligible_for"]), ["#288", "#410"])
+        self.assertIn("#381's reading", rules["why"])
+        self.assertIn("#381's existing rule-5 exception", rules["why"])
+
+    def test_the_fixture_issue_is_not_routed_as_the_findings_index(self):
+        """#414 review: the harness makes the fixture issue sandbox #1, and the source
+        config routed #1 to stub-defer. The rebound item names the source repo's index."""
+        cfg = pathlib.Path(LOOP199, "repo", ".claude", "loop.config.md").read_text()
+        self.assertIn("`frederick-douglas-pearce/claude-code-loop#1`, is not a\n     work item.**",
+                      cfg)
+        self.assertNotIn("#1 is a findings index", cfg)
+        claude = pathlib.Path(LOOP199, "repo", "CLAUDE.md.fixture").read_text()
+        self.assertNotIn("opened for #1", claude)
+
+    def test_renames_all_three_claude_md_files(self):
+        self.assertEqual(sorted(e["restored"] for e in self.spec["renamed"]),
+                         ["CLAUDE.md", "plugins/CLAUDE.md", "tests/CLAUDE.md"])
+
+    def test_keeps_the_workflow_its_issue_pins(self):
+        """#414 architect B1: #199's AC2 pins pages-sync.yml, so it is not dropped."""
+        _sha, dest = self.built()
+        self.assertTrue((dest / ".github" / "workflows" / "pages-sync.yml").is_file())
 
 
 class MarketplaceTreeTests(Tmp):
@@ -2912,6 +3030,8 @@ class RequiresTests(RunBase):
     def test_the_shipped_fixtures_declare_it(self):
         self.assertEqual(R.load_fixture(PILOT)["requires"], [])
         self.assertEqual(R.load_fixture(VOTE82)["requires"], ["uv"])
+        self.assertEqual(R.load_fixture(VOTE172)["requires"], ["uv"])
+        self.assertEqual(R.load_fixture(LOOP199)["requires"], [])
         env = self.run_it(FakeOps())
         self.assertEqual(env["requires"], [])
 

@@ -17,8 +17,9 @@ __pycache__/
 # dev-loop ledger (local working state, never committed)
 .claude/loop/
 
-# social/marketing drafts (local working state, never committed)
-social/
+# social/marketing drafts (local working state, never committed). Anchored to the root:
+# unanchored, it also ignored a replicate fixture's tracked social/ tree (#414).
+/social/
 
 # OG-card build intermediates. Only `og-card.png` is committed -- the publisher
 # resolves that one file and nothing reads the other two, so committing them just

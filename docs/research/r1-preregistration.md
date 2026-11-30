@@ -193,9 +193,6 @@ round. Its inputs are a section 2 row.
 - **Refuted if:** it is higher by more than that bound.
 - **Selection:** replicates that reached the endpoint. As in outcome 3, the treatment arm's extra
   endpoint replicates went through a dirty round and a fix.
-- **Environment-fixed set.** `benchmark-fixture-set.md` names vote #172 and, unless shown
-  otherwise, esg #211: picks that reach the same kind of step-10 stop in both arms. They are judged
-  like any other and reported apart, as a check on the judge.
 
 ### Blind evaluator and stop-type judge — registered
 
