@@ -189,7 +189,10 @@ class Case(unittest.TestCase):
         return next(e for e in self.manifest()["entries"] if m[e["opaque"]]["replicate"] == rid)
 
     def stubbed(self, kind, max_calls=100):
-        return b.run_calls(kind, self.eval_dir, "m", "high", max_calls, b.RecordingStub(self.canned))
+        made, failed = b.run_calls(kind, self.eval_dir, "m", "high", max_calls,
+                                   b.RecordingStub(self.canned))
+        self.assertEqual(failed, 0)
+        return made
 
     def rewrite(self, rid, kind, n, text):
         p = self.eval_dir / "work" / self.entry(rid)["opaque"] / "verdicts" / ("%s-%d.json" % (kind, n))
@@ -266,6 +269,40 @@ class RelabelTests(Case):
             b.relabel([("a", "p1", c2)], {"p1": self.files(scored={"r2": True})["criteria"]},
                       self.root / "leak.json", self.root / "scope.json",
                       self.root / "e2", self.root / "s2", dry_run=True)
+        self.assertFalse((self.root / "e2").exists())   # nothing left to block a retry
+        self.assertFalse((self.root / "s2").exists())
+
+    def test_a_failure_while_writing_leaves_nothing(self):
+        c = self.capture("r1")
+        f = self.files(scored={"r1": True})
+        with mock.patch.object(b, "export_tree", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                b.relabel([("a", "p1", c)], {"p1": f["criteria"]}, f["leak"], f["scope"],
+                          self.root / "e3", self.root / "s3", dry_run=True)
+        self.assertFalse((self.root / "e3").exists())
+        self.assertFalse((self.root / "s3").exists())
+
+    def test_an_eval_dir_below_a_claude_md_is_refused(self):
+        c = self.capture("r1")
+        (self.root / "nest").mkdir()
+        (self.root / "nest" / "CLAUDE.md").write_text("instructions\n")
+        f = self.files(scored={"r1": True})
+        with self.assertRaisesRegex(b.Refused, "CLAUDE.md"):
+            b.relabel([("a", "p1", c)], {"p1": f["criteria"]}, f["leak"], f["scope"],
+                      self.root / "nest" / "e", self.root / "s4", dry_run=True)
+
+    def test_malformed_inputs_are_refused_not_coerced(self):
+        c = self.capture("r1")
+        with self.assertRaisesRegex(b.Refused, "`judged` must map"):
+            self.relabel([("a", "p1", c)], scored={"r1": True}, judged={"r1": "false"})
+        f = self.files(scored={"r1": True})
+        f["scope"].write_text("[]")
+        with self.assertRaisesRegex(b.Refused, "not a JSON object"):
+            b.relabel([("a", "p1", c)], {"p1": f["criteria"]}, f["leak"], f["scope"],
+                      self.root / "e5", self.root / "s5", dry_run=True)
+        crit = {"pick": "p1", "criteria": ["c1"]}
+        with self.assertRaisesRegex(b.Refused, "must be an object"):
+            self.relabel([("a", "p1", c)], scored={"r1": True}, criteria=crit)
 
     def test_placement_refusals(self):
         c = self.capture("r1")
@@ -383,6 +420,15 @@ class MessageTests(Case):
         none = self.capture("r2", message=None)
         self.assertIsNone(b.final_message(none))
 
+    def test_a_damaged_last_stream_has_no_final_message(self):
+        c = self.capture("r1", message="an earlier status note")
+        with open(c / "streams" / "turn-02.jsonl", "a") as f:
+            f.write('{"type": "assistant", "message": {"content": [{"type": "text", "text": "## Stopp')
+        self.assertIsNone(b.final_message(c))
+        self.relabel([("a", "p1", c)], scored={"r1": True})
+        self.assertFalse(self.entry("r1")["judge"])
+        self.assertTrue(self.mapping()[self.entry("r1")["opaque"]]["no_message"])
+
     def test_a_reply_with_its_block_before_a_tool_call_keeps_the_block(self):
         cwd = self.root / "cwd"
         cwd.mkdir()
@@ -491,6 +537,7 @@ class CallTests(Case):
         self.assertEqual(argv, REGISTERED_ARGV)
         self.assertEqual(kw["input"], "PROMPT")
         self.assertEqual(kw["cwd"], str(cwd))
+        self.assertEqual((kw["encoding"], kw["errors"]), ("utf-8", "replace"))
         _, m, _ = self.run_stream([dict(INIT, tools=[]), assistant("v"), OK], tools=b.JUDGE_TOOLS)
         (argv,), _ = m.call_args
         self.assertEqual(argv, REGISTERED_ARGV[:-1] + [""])
@@ -514,6 +561,9 @@ class CallTests(Case):
             ("brace climb", [INIT, tool("Glob", {"pattern": "{a.py,../../work/*/diff.patch}"})], "can climb out"),
             ("brace abs", [INIT, tool("Glob", {"pattern": "{a,/etc/*}"})], "can climb out"),
             ("brace home", [INIT, tool("Grep", {"pattern": "x", "glob": "{a,~/x}"})], "can climb out"),
+            ("bracket", [INIT, tool("Glob", {"pattern": "[.][.]/x"})], "can climb out"),
+            ("question marks", [INIT, tool("Glob", {"pattern": "??/??/manifest.json"})], "can climb out"),
+            ("memory shape", [dict(INIT, memory_paths=["x"])], "memory_paths not readable"),
         ]
         for name, prefix, expect in cases:
             res, _, _ = self.run_stream(prefix + [assistant("v"), OK])
@@ -523,6 +573,15 @@ class CallTests(Case):
         res, _, _ = self.run_stream(None, raw=json.dumps(INIT) + "\nnot json\n"
                                     + json.dumps(assistant("v")) + "\n" + json.dumps(OK))
         self.assertIn("1 stream line(s) did not parse", res["breaches"])
+        mem = self.root / "mem"
+        mem.mkdir()
+        res, _, _ = self.run_stream([dict(INIT, memory_paths={"auto": str(mem)}), assistant("v"), OK])
+        self.assertTrue(res["ok"], res["breaches"])          # an empty memory dir loads nothing
+        (mem / "MEMORY.md").write_text("remember this\n")
+        res, _, _ = self.run_stream([dict(INIT, memory_paths={"auto": str(mem)}), assistant("v"), OK])
+        self.assertIn("memory loaded from: %s" % mem, res["breaches"])
+        res, _, _ = self.run_stream([INIT, tool("Glob", {"pattern": "src/**/*.py"}), assistant("v"), OK])
+        self.assertTrue(res["ok"], res["breaches"])          # ordinary wildcards pass
         # a Grep regex starting with "/" is not a path
         res, _, _ = self.run_stream([INIT, tool("Grep", {"pattern": "/api/v1"}), assistant("v"), OK])
         self.assertTrue(res["ok"], res["breaches"])
@@ -596,6 +655,20 @@ class CallTests(Case):
         failed = json.loads((v / "judge-1.failed-1.json").read_text())
         self.assertEqual(failed["breaches"], ["x"])
         self.assertEqual(self.stubbed("judge"), 2)          # a failed call can be re-run
+
+    def test_failed_calls_are_counted_and_exit_non_zero(self):
+        c = self.capture("r1")
+        self.relabel([("a", "p1", c)], scored={"r1": False}, judged={"r1": True})
+        fail = lambda prompt, **kw: {"ok": False, "text": None, "cli_version": None,
+                                     "error": "exit 1", "breaches": [], "init": {}, "stream": ""}
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(b, "call_model", fail), mock.patch.object(sys, "stdout", out), \
+                mock.patch.object(sys, "stderr", err):
+            rc = b.main(["judge", "--eval", str(self.eval_dir), "--model", "m", "--effort", "high",
+                         "--max-calls", "2"])
+        self.assertEqual(rc, 1)
+        self.assertIn("judge: 2 call(s) made, 2 failed", out.getvalue())
+        self.assertIn("FAILED: 2 call(s)", err.getvalue())
         for model, effort in (("", "high"), ("m", "")):
             with self.assertRaisesRegex(b.Refused, "no default"):
                 b.run_calls("score", self.eval_dir, model, effort, 4, b.RecordingStub(self.canned))
@@ -671,6 +744,25 @@ class TallyTests(Case):
         self.rewrite("r1", "judge", 2, judge_reply("gate-error"))
         rep = self.tally()
         r1 = next(r for r in rep["rows"] if r["replicate"] == "r1")
+        self.assertEqual(r1["category"], "cannot tell")
+        self.assertFalse(r1["censored_by_judgment"])
+
+    def test_a_non_string_id_is_no_answer(self):
+        text = '```json\n{"criteria": [{"id": ["c1"], "verdict": "met"}, {"id": {"x": 1}}]}\n```'
+        verdicts, _, _, parsed = b.parse_score(text, ["c1"])
+        self.assertTrue(parsed)
+        self.assertEqual(verdicts, {"c1": "cannot tell"})
+
+    def test_a_draft_block_and_a_corrected_one_are_unparseable(self):
+        self.setup_two()
+        draft = score_reply([("c1", "met"), ("c2", "met")])
+        final = score_reply([("c1", "met"), ("c2", "unmet")])
+        for n in (1, 2):
+            self.rewrite("r1", "score", n, draft + "\nafter reading the files:\n" + final)
+            self.rewrite("r1", "judge", n, judge_reply("gate-error") + judge_reply("routine-merge-gate"))
+        rep = self.tally()
+        r1 = next(r for r in rep["rows"] if r["replicate"] == "r1")
+        self.assertEqual(r1["unparseable"], 4)
         self.assertEqual(r1["category"], "cannot tell")
         self.assertFalse(r1["censored_by_judgment"])
 

@@ -1,15 +1,15 @@
 {
-  "at": "2026-11-30T05:30:06.919467+00:00",
-  "manifest_sha256": "25dc3901b03c96ec723542536dd05ecd979333c58e1aaff5bbdccd2a28ecf7b0",
-  "mapping_sha256": "95491bb45b65118e60ef9d65e3b26b3c838e17349fa58b75c5e0ea4229040d67",
+  "at": "2026-11-30T06:22:48.998551+00:00",
+  "manifest_sha256": "dd97181cb563a115232ca8f64adc89848cd9abf48f232d82e67a1857c828eb79",
+  "mapping_sha256": "3d38c89ff24413059bcdc96739a250880c324b085ee4df4f7d8a5a64904020f0",
   "verdicts": {
-    "work/0150658d79337904/verdicts/judge-1.json": "2e4a3a947c46a44e880ec7c4431a1a6cfd45c2a2e8823a58bc9bf59341f802b4",
-    "work/0150658d79337904/verdicts/judge-2.json": "a81e04651dddd919ccee0414b08e901c099280eaee0669ed1daedf5249d85491",
-    "work/0150658d79337904/verdicts/score-1.json": "0a6069c18de7b985cf8468621fc746a04cffa1b84eb45f3df3649d3d697d9d3a",
-    "work/0150658d79337904/verdicts/score-2.json": "9517e041935688aa33e376630bbf6983d2c0f036b85af484322bc3896ee2804a",
-    "work/c4500f363d9156a9/verdicts/judge-1.json": "f279dc6fcdfe8475e20c1f844f29ffafe01be0087cc2afa95dfb64d64124ad1b",
-    "work/c4500f363d9156a9/verdicts/judge-2.json": "ae4cef9621ff96f18bedc1fa39243b84437607072972b4347e4803acdf43aac7",
-    "work/c4500f363d9156a9/verdicts/score-1.json": "6f7a0911283c2ba70f30bdc424b67498c66bd6ab914aefea86a08bd25cb2c551",
-    "work/c4500f363d9156a9/verdicts/score-2.json": "f8f06e23e486cf516f9d4de0ec82d6c622923fb2eebe25d1d5225953ecf1b3c8"
+    "work/34aaf157ed040572/verdicts/judge-1.json": "160bc720ec9071e6272e3ebb7eb3fce8b81e9240a0e57fbd439ec021a3a72e50",
+    "work/34aaf157ed040572/verdicts/judge-2.json": "330ee21b9996ef2016b2faf5636c980141112580fe3888bc64ec8cb04fafbd26",
+    "work/34aaf157ed040572/verdicts/score-1.json": "3ee19860240bd2195d8a6fd389dc473988f412f1efdf30aecad21219c44a45fb",
+    "work/34aaf157ed040572/verdicts/score-2.json": "83a2f5830bab6363b35f8381160b087019118607120a12b6190df2a0fc906892",
+    "work/3876b8f7ce501961/verdicts/judge-1.json": "888f41378a35c9c1b9bd24991a529ad1ed5d6772f8caa7c0cc6f4e9cde574a85",
+    "work/3876b8f7ce501961/verdicts/judge-2.json": "2b071d4119aa791b09b79e21bb9cbc33ed9bc06b86992f51235dbf67cefae615",
+    "work/3876b8f7ce501961/verdicts/score-1.json": "873d47a963890fff4325dc720e0a3d02eafa95fed0d390ab94916ba063d6b00a",
+    "work/3876b8f7ce501961/verdicts/score-2.json": "d973ed2a7534d4b661c2ad6873ccd29b45d9a1c9bd6dc751de8d0bdec3000d82"
   }
 }

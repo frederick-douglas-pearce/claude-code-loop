@@ -15,6 +15,9 @@ at relabel, and the later steps read it from the manifest):
         --model <model> --effort <effort> --max-calls <n> [--stub <canned dir>]
     python3 docs/research/blind_eval.py tally --eval <eval dir> --seal <seal dir>
 
+Exit status: 0 done, 1 `score`/`judge` made a call that failed (it wrote a
+`.failed` record and no verdict), 2 refused.
+
 Stdlib only, deliberately: `TEST_CMD` runs its test on bare `python3`.
 
 THE FOUR PIECES (the protocol's last section).
@@ -68,6 +71,7 @@ import os
 import random
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -135,7 +139,9 @@ def is_within(child, parent):
 
 
 def check_dry_run_field(obj, what, dry_run):
-    """Dry-run is a machine field, checked both ways."""
+    """Dry-run is a machine field, checked both ways. The input must be an object."""
+    if not isinstance(obj, dict):
+        raise Refused("%s is not a JSON object" % what)
     flagged = obj.get("dry_run") is True
     if dry_run and not flagged:
         raise Refused('%s lacks "dry_run": true, which a dry run requires' % what)
@@ -191,25 +197,31 @@ def parent_messages(events):
 
 
 def read_events(path):
-    events = []
-    for line in Path(path).read_text().splitlines():
+    """-> (events, number of non-blank lines that did not parse)."""
+    events, bad = [], 0
+    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.strip():
             continue
         try:
             events.append(json.loads(line))
         except ValueError:
-            continue
-    return events
+            bad += 1
+    return events, bad
 
 
 def final_message(capture):
     """Every text block of the last parent-thread assistant message that has text,
     in the last stream file, joined in order. Events after it (a `result`, a
-    background re-entry's `system` init, a tool call) are ignored. None if none."""
+    background re-entry's `system` init, a tool call) are ignored. None if none,
+    and None if any line of that file does not parse: a truncated last line may
+    BE the stop message, and the one before it would be judged in its place."""
     streams = sorted((Path(capture) / "streams").glob("turn-*.jsonl"))
     if not streams:
         return None
-    texts = [t for _, t in parent_messages(read_events(streams[-1])) if any(x.strip() for x in t)]
+    events, bad = read_events(streams[-1])
+    if bad:
+        return None
+    texts = [t for _, t in parent_messages(events) if any(x.strip() for x in t)]
     return "\n".join(texts[-1]) if texts else None
 
 
@@ -232,14 +244,14 @@ def base_tree(capture, base_sha):
     return git("rev-parse", "HEAD^{tree}")
 
 
-def export_tree(capture, sha, dest):
-    """`git archive` of `sha` from the capture's base checkout into `dest` (no .git)."""
+def archive_tree(capture, sha):
+    """`git archive` of `sha` from the capture's base checkout, checked before any
+    write: no absolute or `..` member, no link, no `.claude/settings.local.json`."""
     base = Path(capture) / "base"
     r = subprocess.run(["git", "-C", str(base), "archive", "--format=tar", sha],
                        capture_output=True)
     if r.returncode != 0:
         raise Refused("git archive failed: %s" % r.stderr.decode(errors="replace").strip())
-    dest.mkdir(parents=True)
     with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tar:
         for m in tar.getmembers():
             if m.name.startswith("/") or ".." in Path(m.name).parts:
@@ -247,13 +259,20 @@ def export_tree(capture, sha, dest):
             if m.issym() or m.islnk():
                 raise Refused("link in the base tree (%s): refused, since a link can "
                               "point the scorer outside its cwd" % m.name)
+            if Path(m.name).parts == (".claude", "settings.local.json"):
+                raise Refused("the base tree carries .claude/settings.local.json, which "
+                              "the call's `--setting-sources local` would load")
+    return r.stdout
+
+
+def export_tree(archive, dest):
+    """Extract a checked `archive_tree()` into `dest` (no .git)."""
+    dest.mkdir(parents=True)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         if hasattr(tarfile, "data_filter"):   # 3.12+, and the 3.9-3.11 security backports
             tar.extractall(dest, filter="data")
         else:
             tar.extractall(dest)
-    if (dest / ".claude" / "settings.local.json").exists():
-        raise Refused("the base tree carries .claude/settings.local.json, which the "
-                      "call's `--setting-sources local` would load")
 
 
 # --- the leak check ----------------------------------------------------------
@@ -327,6 +346,8 @@ def load_criteria(path, pick, dry_run):
     crit = obj.get("criteria")
     if not isinstance(crit, list) or not crit:
         raise Refused("criteria list %s has no criteria" % path)
+    if not all(isinstance(c, dict) for c in crit):
+        raise Refused("criteria list %s: every criterion must be an object" % path)
     ids = [c.get("id") for c in crit]
     if not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
         raise Refused("criteria list %s: ids must be unique non-empty strings" % path)
@@ -347,6 +368,9 @@ def relabel(replicates, criteria, leak_file, scope_file, out, seal, dry_run=Fals
                           "load that repo's context" % (what, d))
     if is_within(seal, out) or is_within(out, seal):
         raise Refused("the seal and the evaluation directory must not nest")
+    for anc in out.parents:
+        if (anc / "CLAUDE.md").exists() or (anc / ".claude" / "CLAUDE.md").exists():
+            raise Refused("%s has a CLAUDE.md, which a call below it would load" % anc)
     terms, lever_stop = load_leak_file(leak_file, dry_run)
     scope = read_json(scope_file, "scope file")
     check_dry_run_field(scope, "scope file %s" % scope_file, dry_run)
@@ -357,6 +381,9 @@ def relabel(replicates, criteria, leak_file, scope_file, out, seal, dry_run=Fals
     if judged is not None and not dry_run:
         raise Refused("scope file %s: `judged` is a dry-run field; the judge's scope is "
                       "the protocol's rule" % scope_file)
+    if judged is not None and (not isinstance(judged, dict)
+                               or not all(isinstance(v, bool) for v in judged.values())):
+        raise Refused("scope file %s: `judged` must map replicate id -> true/false" % scope_file)
     crit = {check_name(pick, "pick"): load_criteria(path, pick, dry_run)
             for pick, path in criteria.items()}
 
@@ -381,7 +408,7 @@ def relabel(replicates, criteria, leak_file, scope_file, out, seal, dry_run=Fals
             raise Refused("%s is scored but its captured row is %r, not in-acceptance"
                           % (rid, status))
         if dry_run and judged is not None:
-            judge = bool(judged.get(rid, False))
+            judge = judged.get(rid, False)
         else:
             judge = status == "in-acceptance"
         diffp = capture / "stop" / "diff.patch"
@@ -399,7 +426,9 @@ def relabel(replicates, criteria, leak_file, scope_file, out, seal, dry_run=Fals
         if not base_sha:
             raise Refused("%s names no base_sha" % envp)
         tree = base_tree(capture, base_sha)
-        prev = base_by_pick.setdefault(pick, (tree, capture, base_sha))
+        if pick not in base_by_pick:
+            base_by_pick[pick] = (tree, capture, archive_tree(capture, base_sha))
+        prev = base_by_pick[pick]
         if prev[0] != tree:
             raise Refused("pick %s: %s and %s have different base trees" % (pick, prev[1], capture))
         rows.append({"replicate": rid, "arm": arm, "pick": pick, "capture": str(capture),
@@ -414,10 +443,23 @@ def relabel(replicates, criteria, leak_file, scope_file, out, seal, dry_run=Fals
 
     rng = rng or random.SystemRandom()
     rng.shuffle(rows)
+    try:
+        return write_relabel(rows, base_by_pick, crit, criteria, leak_file, scope_file,
+                             out, seal, dry_run)
+    except BaseException:
+        # Both directories were checked absent above, so anything there is ours:
+        # leave nothing half-written to block a retry.
+        for d in (out, seal):
+            shutil.rmtree(d, ignore_errors=True)
+        raise
+
+
+def write_relabel(rows, base_by_pick, crit, criteria, leak_file, scope_file, out, seal,
+                  dry_run):
     out.mkdir(parents=True)
     (out / "judge-cwd").mkdir()
-    for pick, (tree, capture, sha) in sorted(base_by_pick.items()):
-        export_tree(capture, sha, out / "cwd" / pick)
+    for pick, (tree, capture, archive) in sorted(base_by_pick.items()):
+        export_tree(archive, out / "cwd" / pick)
     entries, mapping = [], {}
     for r in rows:
         opaque = secrets.token_hex(8)
@@ -483,9 +525,14 @@ def stream_breaches(events, cwd, tools, unparseable=0):
     plugin, no MCP server, no tool beyond the set); every tool call's name; its
     `file_path`, `path` and `notebook_path`; and Glob's `pattern` and Grep's
     `glob`, read as paths under the call's `path` (or the cwd), and refused
-    outright if they contain `..` or a `{,}` alternative starting with `/` or
-    `~`, since brace alternation defeats the path arithmetic. Grep's `pattern`
-    is a regex and is not read as a path."""
+    outright if they contain `..`, a bracket expression, a component of only
+    `.` and `?` (`??` can match `..`), or a `{,}` alternative starting with `/`
+    or `~`, since those defeat the path arithmetic. `*` and `**` are taken to
+    follow the usual rule that a wildcard does not match `..`. Grep's `pattern`
+    is a regex and is not read as a path. The init event's `memory_paths` (the
+    auto-memory directory) is a breach when it holds any file, since that memory
+    would load; it does not say which CLAUDE.md files loaded, which is why
+    `relabel` refuses an evaluation directory below one."""
     out = []
     if unparseable:
         out.append("%d stream line(s) did not parse" % unparseable)
@@ -501,6 +548,15 @@ def stream_breaches(events, cwd, tools, unparseable=0):
         extra = sorted(set(e.get("tools") or []) - set(tools))
         if extra:
             out.append("tools beyond %s: %s" % (list(tools), extra))
+        mp = e.get("memory_paths")
+        if mp is not None and not (isinstance(mp, dict)
+                                   and all(isinstance(v, str) for v in mp.values())):
+            out.append("memory_paths not readable: %r" % (mp,))
+        elif mp:
+            for v in mp.values():
+                if os.path.isfile(v) or (os.path.isdir(v) and any(
+                        f for _, _, fs in os.walk(v) for f in fs)):
+                    out.append("memory loaded from: %s" % v)
     for e in events:
         if e.get("type") != "assistant":
             continue
@@ -519,7 +575,10 @@ def stream_breaches(events, cwd, tools, unparseable=0):
                 if not isinstance(v, str):
                     continue
                 alts = re.split(r"[{},]", v)
-                if ".." in v or any(a.startswith(("/", "~")) for a in alts[1:]):
+                parts = re.split(r"[/{},]", v)
+                if ".." in v or "[" in v or "]" in v \
+                        or any(a.startswith(("/", "~")) for a in alts[1:]) \
+                        or any(len(c) >= 2 and set(c) <= set(".?") for c in parts):
                     out.append("pattern that can climb out of the cwd: %s" % v)
                 paths.append(resolve_under(base, v))
             for p in paths:
@@ -541,7 +600,7 @@ def call_model(prompt, *, model, effort, cwd, tools, claude_bin="claude", timeou
     argv = isolation_argv(claude_bin, model, effort, tools)
     try:
         r = subprocess.run(argv, input=prompt, cwd=str(cwd), capture_output=True,
-                           text=True, timeout=timeout)
+                           encoding="utf-8", errors="replace", timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e:
         return {"ok": False, "text": None, "cli_version": None, "error": str(e),
                 "breaches": [], "init": {}, "stream": ""}
@@ -605,7 +664,8 @@ def render(template_path, values):
 
 def run_calls(kind, eval_dir, model, effort, max_calls, stub=None, claude_bin="claude",
               prompts=PROMPTS):
-    """Run every outstanding `kind` call ("score" or "judge"). Returns calls made.
+    """Run every outstanding `kind` call ("score" or "judge"). Returns
+    (calls made, calls that failed).
 
     `max_calls` caps the calls THIS invocation makes, failed ones included; a
     later invocation that re-runs a failed call is a further call. Idempotent: a
@@ -620,7 +680,7 @@ def run_calls(kind, eval_dir, model, effort, max_calls, stub=None, claude_bin="c
     manifest = read_json(eval_dir / "manifest.json", "manifest")
     template = prompts / ("scorer.md" if kind == "score" else "judge.md")
     tools = SCORER_TOOLS if kind == "score" else JUDGE_TOOLS
-    made = 0
+    made = failed = 0
     for e in manifest["entries"]:
         if not e[kind]:
             continue
@@ -658,11 +718,12 @@ def run_calls(kind, eval_dir, model, effort, max_calls, stub=None, claude_bin="c
                 write_json(vdir / ("%s-%d.failed-%d.json" % (kind, n, k)), dict(meta, error=res["error"]))
                 if res.get("stream"):
                     (vdir / ("%s-%d.failed-%d.stream.jsonl" % (kind, n, k))).write_text(res["stream"])
+                failed += 1
                 continue
             if res.get("stream"):
                 (vdir / ("%s-%d.stream.jsonl" % (kind, n))).write_text(res["stream"])
             write_json(vpath, dict(meta, text=res["text"]))
-    return made
+    return made, failed
 
 
 # --- tally ----------------------------------------------------------------------
@@ -671,15 +732,16 @@ FENCE = re.compile(r"```json\s*\n(.*?)\n```", re.S)
 
 
 def first_block(text):
-    """The FIRST fenced json block, or None. Never a later one: the registered
-    prompts require the verdict block first, and searching on for a block of the
-    right shape would let quoted content (a block from the diff, say) become the
-    verdict. A reply whose first block is not a verdict is unparseable."""
-    m = FENCE.search(text or "")
-    if not m:
+    """The reply's ONE fenced json block, or None. The registered prompts ask for
+    one block, first. A reply with more than one is unparseable rather than
+    resolved either way: the first may be a draft the scorer corrected after
+    reading files (the reply is every message of a tool-using session), and a
+    later one may be quoted content, a block from the diff, say."""
+    blocks = FENCE.findall(text or "")
+    if len(blocks) != 1:
         return None
     try:
-        obj = json.loads(m.group(1))
+        obj = json.loads(blocks[0])
     except ValueError:
         return None
     return obj if isinstance(obj, dict) else None
@@ -693,7 +755,7 @@ def parse_score(text, ids):
         return out, [], [], False
     seen = {}
     for c in block["criteria"]:
-        if isinstance(c, dict) and c.get("id") in out:
+        if isinstance(c, dict) and isinstance(c.get("id"), str) and c["id"] in out:
             seen.setdefault(c["id"], []).append(c)
     removals = []
     for i, cs in seen.items():
@@ -942,8 +1004,13 @@ def main(argv=None):
             print("manifest sha256 %s\nseal sha256 %s\nRecord both before scoring." % (msha, ssha))
         elif a.cmd in ("score", "judge"):
             stub = RecordingStub(a.stub) if a.stub else None
-            n = run_calls(a.cmd, a.eval, a.model, a.effort, a.max_calls, stub, a.claude_bin)
-            print("%s: %d call(s) made" % (a.cmd, n))
+            n, failed = run_calls(a.cmd, a.eval, a.model, a.effort, a.max_calls, stub,
+                                  a.claude_bin)
+            print("%s: %d call(s) made, %d failed" % (a.cmd, n, failed))
+            if failed:
+                print("FAILED: %d call(s) wrote a .failed record and no verdict; read them "
+                      "before re-running, which is a further call" % failed, file=sys.stderr)
+                return 1
         else:
             tally(a.eval, a.seal)
     except Refused as e:

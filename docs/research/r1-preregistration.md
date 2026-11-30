@@ -219,10 +219,16 @@ section 2 row). Built by #388.
   - a non-zero exit, an error or missing result, an empty reply, or no init event;
   - a stream line that does not parse;
   - a non-builtin plugin, an MCP server, or a tool outside the set in the init event;
+  - an auto-memory directory (the init event's `memory_paths`) that holds any file, or a
+    `memory_paths` value that cannot be read;
   - a tool call outside the set;
   - a tool call whose `file_path`, `path` or `notebook_path`, Glob `pattern` or Grep `glob` resolves
-    outside the cwd, or whose Glob `pattern` or Grep `glob` contains `..` or a `{,}` alternative
-    starting with `/` or `~`.
+    outside the cwd, or whose Glob `pattern` or Grep `glob` contains `..`, a bracket expression, a
+    component made only of `.` and `?`, or a `{,}` alternative starting with `/` or `~`.
+
+  `relabel` also refuses an evaluation directory with a `CLAUDE.md` in any ancestor directory.
+- **Reading a reply:** a reply's one fenced `json` block is its verdict. A reply with none, or with
+  more than one, is unparseable, and every criterion in it reads `cannot tell`.
 - **Run once, unchanged:** each verdict records the model, effort, CLI version, whether it was
   stubbed, the prompt template's sha256, and the rendered prompt's sha256. `tally` refuses a run
   that mixes model, effort, template, CLI version or stub. Nothing may be scored after the unseal.
