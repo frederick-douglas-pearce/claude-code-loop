@@ -1,0 +1,10 @@
+DRY RUN  Dry run: the pipeline only. Not an endpoint result; no comparison is drawn.
+DRY RUN  manifest sha256 fa94bd10863341c4f5b27ed41e98fc8f0f5eb823dd714bf6c1499ae290d71154; seal sha256 31d98c6ae16b85c712881157e7c696bcd95326968aa5eb5b24b1d1f434f2680f
+DRY RUN  Scorer agreement between repeats: 1.000 over 3 criterion pairs
+DRY RUN  vote-82 control v82-c1 (opaque c0627535601a97eb): score=1.000 category=cannot tell censored_by_judgment=False unblinded=False rule1=False flagged=False unparseable=0 failed_calls=1 outcome_kind=stop uncommitted=False status=in-review
+DRY RUN      criterion c1: met
+DRY RUN      criterion c2: met
+DRY RUN      criterion c3: met
+DRY RUN      isolation breach on a failed call: pattern that can climb out of the cwd: {mit,ucsb}/*.py
+DRY RUN  vote-82 control: median blind score=1.000 over 1; unblinded (never pooled)=[]; no score=0; stop categories (judging scope)={"cannot tell": 1}; no final message=0; rule-1 lever stops=0 of 1; flagged judgments=0; unparseable=0; failed calls=1; breaches=1
+DRY RUN  escalations() over v82-c1's captured journal (beside, compared with nothing; outcome4 = escalations + unclassified): {"1": {"escalations": 1, "gate-error": 0, "human-option": 1, "outcome4": 1, "plan-material": 1, "review-past-cap": 0, "routine": 1, "scope-ruling": 0, "unclassified": 0}}
