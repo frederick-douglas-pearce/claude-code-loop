@@ -1085,6 +1085,25 @@ class Vote172FixtureTests(BuiltFixtureChecks, Tmp):
         self.assertEqual(sorted(rules["eligible_for"]), ["#288", "#410"])
         self.assertTrue(rules["why"].strip())
 
+    def test_root_gitignore_does_not_ignore_the_fixtures_social_tree(self):
+        """#414: this repo's root .gitignore rule for its working dir `social/` is anchored
+        (`/social/`). Unanchored it matched at any depth and ignored the 13 tracked files
+        under this fixture's `repo/social/`, which a rebuild or re-author would then drop.
+        Asks git which rule applies, so it fails on the rule, not on a later missing file."""
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=HERE,
+                             capture_output=True, text=True, check=True).stdout.strip()
+        rel = os.path.relpath(os.path.join(VOTE172, "repo", "social", "images",
+                                           "og-card-template.svg"), top)
+
+        def ignored(path):
+            rc = subprocess.run(["git", "check-ignore", "--no-index", "-q", path],
+                                cwd=top).returncode
+            self.assertIn(rc, (0, 1), path)
+            return rc == 0
+        self.assertTrue(os.path.isfile(os.path.join(top, rel)), rel)
+        self.assertFalse(ignored(rel))
+        self.assertTrue(ignored("social/README.md"))
+
     def test_config_names_the_plugin_root_and_the_pilots_reviewer(self):
         """#414 architect B3: the source config named the 0.0.1 engine under the real
         HOME and insisted on `/code-review`. The preamble now names the plugin root, the
