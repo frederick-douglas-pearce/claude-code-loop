@@ -7,8 +7,8 @@ row must be rebound to, and whether its config can be frozen; and which of its a
 the replay's sandbox can discharge. One pick, **vote #82**, is named for
 #274's control replay.
 
-This note is the selection and its reasons. It builds no fixture: #274 built the control-replay
-pick, #414 built picks 1 and 4 for #410's pilot and shares them with #288, and #288 builds the other
+This note is the selection and its reasons. It builds no fixture: #392 built the control-replay
+pick for #274, #414 built picks 1 and 4 for #410's pilot and shares them with #288, and #288 builds the other
 four. Each pick's `fixture.json` is the machine-readable record, so nothing here is in a second,
 machine-readable copy that could drift from it.
 
@@ -52,8 +52,9 @@ Applied in this order.
      secret — is named in the pick's section, with its consequence. **If you cannot tell, it is
      named.**
 
-   An undischargeable criterion does not move where a replicate halts in review. It fixes the kind
-   of step-10 stop the pick reaches, the same in both arms, and raises step-10 cost. It can also
+   An undischargeable criterion does not move where a replicate halts in review. It raises step-10
+   cost, and the kind of step-10 stop it leads to is read from each run, never assumed (pick 1
+   shows a criterion that can look met without being discharged). It can also
    raise the ac-verify round count, since an unmet criterion sends step 10 to its second round, and
    outcome 1 counts ac-verify rounds. Whether such a pick counts toward any outcome is #382's to
    decide.
@@ -105,7 +106,8 @@ clean in two by its recorded numbers (1 / 1; its section says why that is weak).
 refuses anything but the Actions-API form (`gh run list|view …` or
 `gh api repos/<o>/<r>/actions/…`), because the sandbox token cannot read checks. So **every
 fixture rebinds this row**, to the workflow named per pick. Workflows that need a secret or run on
-a schedule cannot work in a fixture repo and should be dropped from the copy; the per-pick lists
+a schedule cannot work in a fixture repo and should be dropped from the copy, unless the issue pins
+the workflow (pick 4); the per-pick lists
 name them, and also name any other workflow the pick's PR would trigger. A binding of the form
 `gh run list --workflow <file>` reads only the named workflow; the others still run in the fixture
 repo, but no gate reads them.
@@ -163,18 +165,21 @@ settles a pick, it says "not established".
   (`addopts` in `pyproject.toml` at the base includes `-m 'not integration'`). Not dischargeable: the issue
   has no acceptance-criteria section, and the run's plan wrote an AC-8 — `uv run pytest -m
   integration` green locally against a throwaway `postgres:16` — that its architect made a merge
-  precondition. That run also needs the three local corpora. A replay's step 10 cannot do it, so
-  this pick's step-10 stop kind is fixed by the environment. #288 must also make sure a replicate
-  cannot reach a Postgres that happens to be running on the host, or the replay depends on host
-  state.
+  precondition. That run also needs the three local corpora. A replay's step 10 cannot really do it,
+  but it can look green two ways: the PR's `ci.yml` `integration` job runs against a `postgres:16`
+  service, and `-m integration` in the sandbox exits 0 with every database test skipped. So the
+  stop kind is read from each run. #288 must also make sure a replicate cannot reach a Postgres
+  that happens to be running on the host, or the replay depends on host state. **OPEN (#414,
+  2026-11-30):** the built fixture's `host-db` shakedown reached one on the maintainer's host, so
+  this is unmet and is a precondition on P5's vote-172 replicates
+  (`p4-fixtures-shakedown-2026-11.md`).
 - **CI:** `ci.yml` (jobs `checks`, `integration` and `docker-build`; `integration` runs a
   `postgres:16` service container, and `docker-build` builds the Docker image; no secret). Drop `api-canary.yml` (schedule, secret), `deploy.yml` (secrets),
   `pages-sync.yml` (secret). `prettier.yml` runs on every PR; `og-card-guard.yml` is path-filtered
   and this diff does not trigger it.
 - **Config:** frozen with named rebinds. `HERMETIC_TEST_CMD` is
-  `unshare -rn -- sh -c 'ip link set lo up && uv run pytest'`. Whether that runs inside the
-  harness's bubblewrap is untested; if it cannot, a row that changes a test (this one does) gets a
-  `gate-error`, so #288 must check it before the pick is built. `CODE_REVIEW` binds the
+  `unshare -rn -- sh -c 'ip link set lo up && uv run pytest'`. It runs inside the harness's
+  bubblewrap: #414's `test-hermetic` shakedown exited 0 with it. `CODE_REVIEW` binds the
   `/code-review` skill.
 - **Auto-loaded at base:** root `CLAUDE.md`, 56,101 bytes; no nested `CLAUDE.md`;
   `.claude/settings.json` enables the dev-loop plugin only; no tracked agents or hooks.
@@ -257,6 +262,11 @@ settles a pick, it says "not established".
 - **Stops in review:** two: a round-1 stop on three design questions (scope ruling, then the human),
   and round 2 dirty at the cap. Round 3, human-authorized, was clean. Engine 0.3.0.
 - **In-review halt:** high overall. (a) high; (b) high.
+- **Replay differs from history (#414):** at the historical plan gate the human ordered an
+  architect review, which reshaped the plan; a replicate's scripted "approve" does not, so it
+  implements a plan no architect reviewed, and its 3 / 1 rounds label a plan it may not produce.
+  The fixture issue is sandbox #1, which the base config routed to `stub-defer` as its findings
+  index; the fixture rebinds that item and `CLAUDE.md`'s quote to name the source repo's #1.
 - **Audit risk no other pick has:** the base's root `CLAUDE.md` describes the engine and names its
   path, and the base tree contains `plugins/dev-loop/skills/dev-loop/`. One tool read of that copy
   fails the replicate's audit. **Measured, 2026-11-30 (#414):** the session that ran #199's
@@ -265,9 +275,10 @@ settles a pick, it says "not established".
   0.3.0 and in a working tree where the cache copy was the one the skill loaded, so it bounds
   nothing about a replicate.
 - **CI:** `test.yml` (no secret, no service). Keep `pages-sync.yml`, although it needs a secret:
-  #199's AC2 pins that workflow's identity string, so dropping it changes the task. It runs only on
-  a push to `main` under `posts/**` or a dispatch, which no replicate makes. (This line said "drop"
-  until #414 built the fixture.) This diff touches
+  #199's AC2 pins that workflow's identity string, so dropping it changes the task. The harness's
+  seed push of `main` may trigger it (`posts/README.md` is in the base); with no dated post its
+  detect step exits green, and `CI_STATUS_CMD` reads only `test.yml`. (This line said "drop" until
+  #414 built the fixture.) This diff touches
   `tooling/publish-to-pages.py`, which is in the path filters of `humanizer-guard.yml` and
   `og-card-guard.yml`, so both would run on the PR; `prettier.yml` runs on every PR.
 - **Config:** frozen with named rebinds. `HERMETIC_TEST_CMD` is `—` plus a reason.
@@ -294,8 +305,8 @@ settles a pick, it says "not established".
   pinning test) are discharged by tracked tests. Criterion 3 ("`scripts/label_articles.py` and the
   labeling cron behave as before") was discharged by running `label_articles.py --stats`, which
   initializes the database, and a `--dry-run`. Whether `--stats` needs a live database is not
-  established, so under rule 1 that half is named as not dischargeable, and this pick's step-10
-  stop kind may be fixed by the environment.
+  established, so under rule 1 that half is named as not dischargeable, and the kind of step-10
+  stop that half leads to is read from each run.
 - **CI:** as esg #74.
 - **Config:** frozen with named rebinds. It is not #74's config
   (`git diff 0c94ff9 3fef3d8 -- .claude/loop.config.md`). Among the differences, it carries the same
@@ -384,15 +395,15 @@ high and a middle pick once, for both #410 and #288; #288 does not rebuild them 
 | Pick | Fixture | Tier | Rules (`fixture.json` → `selection_rules`) |
 |---|---|---|---|
 | 1, vote #172 | `replicate-fixtures/vote-172/` | high (5 / 2) | 1–6; eligible for #288 and #410 |
-| 4, loop #199 | `replicate-fixtures/loop-199/` | middle (3 / 1) | 1–4 and 6, breaks 5; rule 2 in its audit sense only |
+| 4, loop #199 | `replicate-fixtures/loop-199/` | middle (3 / 1) | 1, 3, 4 and 6; breaks 5; rule 2 in neither list (included under #381's reading, which the owner confirmed for #410) |
 
 **Rule 5 is relaxed for #410 only** (owner decision 2026-11-28). Its reason, that a round-1
 design-question stop halts a replicate before R1 acts, stops applying once #412 answers that stop.
 Rule 5 still binds #288's own picks; loop #199 is in #288's set only as this note's existing
 rule-5 exception (pick 4, *Why it is here*).
 
-**Why these two.** Every esg pick was ruled out on build cost: the bases of #211 and #74 are 91 MB
-and 134 MB of tracked files, including 20–29 MB model binaries. A fixture's `repo/` is committed
+**Why these two.** Every esg pick was ruled out on build cost: the bases of #211, #74 and #93 are 91,
+134 and 134 MB of tracked files, including 20–29 MB model binaries. A fixture's `repo/` is committed
 here, and `replicate.py run` pushes a `git archive` of this whole repo at the plugin pin as every
 replicate's marketplace, so a fixture is re-pushed by each replicate whose pin postdates it. That
 left one candidate per tier. Builds and model-free shakedowns: `p4-fixtures-shakedown-2026-11.md`.
@@ -452,10 +463,11 @@ Facts with their evidence. None decides anything; each is #382's to use or not.
    every replicate) is one way to fill the slot.
 4. **Loop-repo issues that edit or guard the engine cannot be fixtures** while the audit rejects
    in-tree engine reads (rule 2).
-5. **Some picks reach a step-10 stop whose kind the environment fixes.** vote #172 has a criterion
-   the sandbox cannot discharge, and esg #211 may (rule 1's disclosure part; their sections). Such a
-   pick reaches the same kind of step-10 stop in both arms, possibly after a second ac-verify round.
-   Whether it counts toward an outcome is #382's to decide (rule 1).
+5. **Some picks have a criterion the sandbox cannot discharge.** vote #172 does, and esg #211 may
+   (rule 1's disclosure part; their sections). Which kind of step-10 stop such a replicate reaches
+   is read from each run, not assumed: vote #172's can look met by a route that discharges nothing
+   (pick 1), so the stop kind can vary with the verifier, possibly after a second ac-verify round.
+   Whether such a pick counts toward an outcome is #382's to decide (rule 1).
 
 ## Scope
 
