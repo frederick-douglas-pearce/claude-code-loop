@@ -406,7 +406,7 @@ document repeatedly, arriving on schedule in the paragraph least likely to be re
 binding, not this file.**
 
 [#1](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/1) is now the **findings
-index, not a work item** — "no PR should ever be opened for #1." Findings surfaced by real
+index, not a work item** — no PR is ever opened for that issue. Findings surfaced by real
 runs (the first external adoption
 [us-presidential-vote-analysis](https://github.com/frederick-douglas-pearce/us-presidential-vote-analysis),
 the AgentFluent dogfood, #6's smoke test, and — since 2026-07-28 — this repo's own dogfood) are

@@ -946,6 +946,14 @@ def ls_tree(repo, rev):
     return parse_ls_tree(out)
 
 
+def config_row(text, name):
+    """The one table row of a loop.config.md whose parameter cell is `name`."""
+    rows = [ln for ln in text.splitlines() if ln.startswith("| `%s` |" % name)]
+    if len(rows) != 1:
+        raise AssertionError("%d rows for %s" % (len(rows), name))
+    return rows[0]
+
+
 def parse_ls_tree(text):
     entries = {}
     for line in text.splitlines():
@@ -958,7 +966,8 @@ def parse_ls_tree(text):
 class BuiltFixtureChecks:
     """The checks every built source-repo fixture carries: vote-82 (#392), and vote-172 and
     loop-199 (#414). A mixin, not a TestCase, so discovery never runs it bare. Each subclass
-    states its expected values as literals; none is derived from the spec under test."""
+    states the fixture's identity (directory, CI string, source repo, issue) as literals; the
+    tree checks read the fixture's own records and check the built tree against them."""
 
     FIXTURE = CI = SOURCE_REPO = ISSUE = None
 
@@ -1052,10 +1061,13 @@ class Vote82FixtureTests(BuiltFixtureChecks, Tmp):
     SOURCE_REPO = "frederick-douglas-pearce/us-presidential-vote-analysis"
     ISSUE = 82
 
-    def test_carries_no_selection_rules_record(self):
-        """#414 left vote-82's fixture.json alone: its hash is pinned by #274's control
-        replay and R1's pre-registration."""
-        self.assertNotIn("selection_rules", self.spec)
+    def test_hashes_are_the_ones_the_control_replay_recorded(self):
+        """#274's control replay recorded these (control-replay-2026-11.md), and R1's
+        pre-registration takes vote #82's from there, so an edit to this fixture fails here."""
+        self.assertEqual(self.spec["fixture_sha256"],
+                         "55de8307e6f43cd3fbe27504665701a3517ce218d41829c735be5dee0090051a")
+        self.assertEqual(self.spec["fixture_tree_sha256"],
+                         "ff83bb082ac9456a4a3b7c6edb6fb9b27761ff8a3adca83f3b6d50f1984b4c8f")
 
 
 class Vote172FixtureTests(BuiltFixtureChecks, Tmp):
@@ -1073,10 +1085,15 @@ class Vote172FixtureTests(BuiltFixtureChecks, Tmp):
         self.assertEqual(sorted(rules["eligible_for"]), ["#288", "#410"])
         self.assertTrue(rules["why"].strip())
 
-    def test_config_names_no_host_path_and_no_code_review_skill(self):
+    def test_config_names_the_plugin_root_and_the_pilots_reviewer(self):
         """#414 architect B3: the source config named the 0.0.1 engine under the real
-        HOME and insisted on `/code-review`; both are rebound."""
+        HOME and insisted on `/code-review`. The preamble now names the plugin root, the
+        CODE_REVIEW row is the pilot's byte for byte, and neither old form is left."""
         cfg = pathlib.Path(VOTE172, "repo", ".claude", "loop.config.md").read_text()
+        self.assertIn("See `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/loop-engine.md` for", cfg)
+        self.assertEqual(config_row(cfg, "CODE_REVIEW"),
+                         config_row(pathlib.Path(PILOT, "repo", ".claude",
+                                                 "loop.config.md").read_text(), "CODE_REVIEW"))
         self.assertNotIn("/home/", cfg)
         self.assertNotIn("/code-review", cfg)
 
@@ -1091,10 +1108,21 @@ class Loop199FixtureTests(BuiltFixtureChecks, Tmp):
 
     def test_selection_rules_record(self):
         rules = self.spec["selection_rules"]
-        self.assertEqual(rules["satisfies"], [1, 2, 3, 4, 6])
+        self.assertEqual(rules["satisfies"], [1, 3, 4, 6])
         self.assertEqual(rules["breaks"], [5])
         self.assertEqual(sorted(rules["eligible_for"]), ["#288", "#410"])
-        self.assertIn("audit sense only", rules["why"])
+        self.assertIn("#381's reading", rules["why"])
+        self.assertIn("#381's existing rule-5 exception", rules["why"])
+
+    def test_the_fixture_issue_is_not_routed_as_the_findings_index(self):
+        """#414 review: the harness makes the fixture issue sandbox #1, and the source
+        config routed #1 to stub-defer. The rebound item names the source repo's index."""
+        cfg = pathlib.Path(LOOP199, "repo", ".claude", "loop.config.md").read_text()
+        self.assertIn("`frederick-douglas-pearce/claude-code-loop#1`, is not a\n     work item.**",
+                      cfg)
+        self.assertNotIn("#1 is a findings index", cfg)
+        claude = pathlib.Path(LOOP199, "repo", "CLAUDE.md.fixture").read_text()
+        self.assertNotIn("opened for #1", claude)
 
     def test_renames_all_three_claude_md_files(self):
         self.assertEqual(sorted(e["restored"] for e in self.spec["renamed"]),

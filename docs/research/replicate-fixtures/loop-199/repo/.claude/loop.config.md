@@ -36,7 +36,7 @@ The binding table. The engine names each parameter in `CAPS`; the values here ar
 | `ARCHITECT_TRIGGERS` | see §2 | **project-specific — edit when porting** |
 | `SOURCE_LAYOUT` | see §3 | router uses this; **edit when porting**. ⚠ This repo is the hard case — see §3. |
 | `TEST_CMD` | `python3 -m unittest discover -s tests` | **Stdlib only — never add pytest or any dependency.** |
-| `LINT_CMD` | `—` (no linter is bound, on any route) | **Kept `—` deliberately; re-decided 2026-09-21 after #178, not inherited.** The reason is deliberately **unscoped by route**, because the engine runs `LINT_CMD` on every row whatever its route — a reason that named one route would be non-responsive on the others, and would journal as one. Two halves: (a) no ruff/flake8/eslint config exists for the Python surface; (b) the one formatter that does exist — `prettier`, pinned in the root `package.json` and scoped to `posts/` by `.prettierignore` — is **enforced in CI** by `prettier.yml` on every PR, which this loop already blocks on at step 7 via `CI_STATUS_CMD`. Binding `npm run format:check` here would duplicate a gate that already blocks, and run a markdown formatter on every row including those that touch no markdown. **Not a blank to fill.** |
+| `LINT_CMD` | `—` (no linter is bound, on any route) | **Kept `—` deliberately; re-decided 2026-09-21 after #178, not inherited.** The reason is deliberately **unscoped by route**, because the engine runs `LINT_CMD` on every row whatever its route — a reason that named one route would be non-responsive on the others, and would journal as one. Two halves: (a) no ruff/flake8/eslint config exists for the Python surface; (b) the one formatter that does exist — `prettier`, pinned in the root `package.json` and scoped to `posts/` by `.prettierignore` — is **enforced in CI** by `prettier.yml` on every PR. Binding `npm run format:check` here would run a markdown formatter on every row including those that touch no markdown. **Not a blank to fill.** |
 | `TYPE_CMD` | `—` (none configured) | no mypy/pyright config; same rationale. **Not a blank to fill.** |
 | `HERMETIC_TEST_CMD` | `—` — **stdlib `unittest` suite, no network use; no offline/hermetic tier declared** | **A deliberate not-applicable, not an unfilled blank.** The engine reads `—` **plus a reason** as `n/a: <that reason>`, and a *bare* `—` as a blank that escalates on a row the trigger fired on. Discharged by running the check, not by asserting it (2026-08-10): no tier is declared anywhere in the repo, no tier infrastructure exists (no tox/pytest/`pyproject.toml`/`Makefile`/`conftest.py`), and the suite reaches the network by neither import nor subprocess. ⚠ **Never delete this row, and never reduce the value to a bare `—`.** An absent row reads as *unknown, and unknown is due*. |
 | `CI_STATUS_CMD` | `gh run list --workflow test.yml --branch <branch> --json headSha,status,conclusion` | green only when the run whose `headSha` is the PR's head commit is `completed` with conclusion `success`; that conclusion covers every `test.yml` job, the aggregate `test-suite` among them. Not `gh pr checks`: the sandbox token cannot read checks. |
@@ -104,8 +104,8 @@ wrong.
   payload carries none and the stdlib suite needs none. The root `package.json` /
   `package-lock.json` (#178) are maintainer-side CI tooling for the `posts/` Prettier gate: outside
   the payload and outside the suite. **Not inert to the loop, though** — `prettier.yml` runs
-  `npm ci` from that lockfile, so a desync there surfaces as a red check at step 7's CI wait
-  (`CI_STATUS_CMD`), never in `TEST_CMD`.
+  `npm ci` from that lockfile, so a desync there surfaces as a red `prettier.yml` run, never in
+  `TEST_CMD`.
 
 - **⛔ Route override — "markdown that is product."** A change to any of
   `plugins/dev-loop/skills/dev-loop/loop-engine.md`,
@@ -142,8 +142,8 @@ wrong.
   1. an **epic tracker** issue (label `epic`, titled `Epic: …`) is not a work row; carry it terminal
      (`deferred`). The loop does not close epics. No issue numbers listed here on purpose — the
      label-and-title test is the rule, and an enumeration goes stale where it sits.
-  2. **#1 is a findings index, not a work item.** Its own body says *"no PR should ever be opened for
-     #1."* Route `stub-defer` → `deferred`, permanently.
+  2. **The source repo's findings index, `frederick-douglas-pearce/claude-code-loop#1`, is not a
+     work item.** It is not an issue in this repo.
 
 - **`code` (default):** everything else — the stories under `BACKLOG_SOURCE`.
 
