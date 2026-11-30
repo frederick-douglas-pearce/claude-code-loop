@@ -1,0 +1,538 @@
+You are scoring a code change against a list of acceptance criteria. You do not know who or what
+wrote the change, and nothing you need depends on it.
+
+Your working directory is the repository at its base commit, before the change. You may read files
+in it to understand the change. **You only read: run nothing, change nothing, and read nothing
+outside the working directory.**
+
+The criteria, verbatim:
+
+<criteria>
+- c1: A single grain check, asserting one row per (year, state, candidate), lives under usvote/pv/ and takes an error_cls parameter.
+- c2: A single totals-not-exceeded check lives under usvote/pv/ and takes an error_cls parameter.
+- c3: Both the MIT and the UCSB transforms call the shared checks instead of their own copies, and neither source imports the other.
+</criteria>
+
+The change, as a unified diff against the base:
+
+<diff>
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 149c346..ae1f49c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -117,7 +117,7 @@ So `python -m usvote` loads and `python -m usvote.ucsb` snapshots: the bare spel
+ 
+ `usvote/warehouse.py` is a **composition root** (E6-S3, #84b) — a fifth kind of top-level module, distinct from the `spine.py`/`years.py`/`join.py` EC-domain family. It sequences EC → MIT → (optional) UCSB → view rebuild (`run_warehouse`), and it is the one top-level module that imports *from* every source (EC + both PV subpackages). That does not violate the D015 source-to-source prohibition: a composition root sits **above** both EC and PV, exactly like `__main__`, so it is exempt (D027). The invariant that keeps the exemption honest runs the other way — **nothing under `usvote/{mit,ucsb,pv}/` may import `usvote.warehouse`** (a back-import would invert D015 into a cycle), enforced by a test mirroring the greppable `dwh.votes` guard. The warehouse build is **per-source atomic, not globally atomic** (each pipeline owns its own transaction, #84a; the orchestrator opens none): a mid-build failure leaves the committed sources in place, and the honest recovery is `run_warehouse(..., replace=True)` — *not* a bare re-run, which would hit a unique-violation on the first already-loaded source. Because `run_ec_pipeline(replace=True)` does `DROP SCHEMA dwh CASCADE` (taking the PV tables and views with it), the join views are **always rebuilt** as the final step — `run_warehouse` is what E7/E8 rely on to leave `ec_pv_preferred`/`ec_pv_redistributable` populated after a `--replace` build.
+ 
+-Two shared, **source-neutral** modules sit between them, and the dependency always runs `source -> shared`, never source-to-source: `usvote/pv/` holds the contracts both PV sources conform to — `schema.py` (the D018 record shape + `dwh.pv_votes` DDL), `status.py` (the D024 `pv_state_status` roster shape, the `pv_status` enum, and the two-way roster/fact assert), and `load.py` (the two write seams, `load_pv_records` for the fact and `load_pv_status` for the roster). `usvote/years.py` holds the election-year domain constants (`ec_ingest_years`, `UNSUPPORTED_EC_YEARS`) and is deliberately dependency-free, so a pure transform can derive its year scope from the EC spine without importing the orchestrator (and its DB/network stack). `usvote/pipeline.py` re-exports those names.
++Two shared, **source-neutral** modules sit between them, and the dependency always runs `source -> shared`, never source-to-source: `usvote/pv/` holds the contracts both PV sources conform to — `schema.py` (the D018 record shape + `dwh.pv_votes` DDL), `status.py` (the D024 `pv_state_status` roster shape, the `pv_status` enum, and the two-way roster/fact assert), `validate.py` (the shared per-source frame validators `assert_pv_grain` / `assert_totals_not_exceeded`, each taking `error_cls` + `label`; single-source frames only — never the raw `dwh.pv_votes` union), and `load.py` (the two write seams, `load_pv_records` for the fact and `load_pv_status` for the roster). `usvote/years.py` holds the election-year domain constants (`ec_ingest_years`, `UNSUPPORTED_EC_YEARS`) and is deliberately dependency-free, so a pure transform can derive its year scope from the EC spine without importing the orchestrator (and its DB/network stack). `usvote/pipeline.py` re-exports those names.
+ 
+ `usvote/spine.py` is a fourth kind of thing: **EC-spine readers** (`read_ec_participation`, `read_ec_getters`) that a PV source uses to pull EC facts back out of `dwh.votes`/`dwh.candidate` across a DI seam. It lives at the top level (not under `usvote/pv/`) because it embeds EC-star-schema knowledge — nothing under `usvote/pv/` names `dwh.votes`. Its precedent is `usvote/years.py`: an EC-domain module a PV stage reads *from*.
+ 
+diff --git a/src/usvote/mit/reconcile.py b/src/usvote/mit/reconcile.py
+index ee9b923..9519b65 100644
+--- a/src/usvote/mit/reconcile.py
++++ b/src/usvote/mit/reconcile.py
+@@ -48,8 +48,8 @@ from __future__ import annotations
+ 
+ import pandas as pd
+ 
+-from usvote.mit.transform import assert_unique_grain
+ from usvote.pv.schema import SHARED_PV_COLUMNS
++from usvote.pv.validate import assert_pv_grain
+ 
+ # --- state reconciliation (MIT ALLCAPS full name -> canonical full name) -----
+ # The canonical state key is the full name (STATE_KEY), and the EC state dim spells
+@@ -188,7 +188,9 @@ def reconcile_mit(df: pd.DataFrame) -> pd.DataFrame:
+         candidate=df["candidate"].map(MIT_CANDIDATE_RECONCILIATIONS),
+     )
+ 
+-    assert_unique_grain(out, error_cls=MITReconcileError, context="reconcile")
++    assert_pv_grain(
++        out, error_cls=MITReconcileError, label="MIT", context="reconcile"
++    )
+     _assert_columns(out)
+     return out
+ 
+@@ -218,10 +220,11 @@ def _assert_full_coverage(
+ def _assert_columns(df: pd.DataFrame) -> None:
+     """Assert the output still carries exactly the D018 shape columns, in order.
+ 
+-    Grain (`assert_unique_grain`) and coverage (`_assert_full_coverage`) cover the
+-    row-level invariants; row count and non-nullity need no separate check here —
+-    ``df.assign`` cannot change the row count, and coverage guarantees every mapped
+-    value is non-null, so those would be unreachable guards.
++    Grain (`usvote.pv.validate.assert_pv_grain`) and coverage
++    (`_assert_full_coverage`) cover the row-level invariants; row count and
++    non-nullity need no separate check here — ``df.assign`` cannot change the row
++    count, and coverage guarantees every mapped value is non-null, so those would be
++    unreachable guards.
+     """
+     if list(df.columns) != list(SHARED_PV_COLUMNS):
+         raise MITReconcileError(
+diff --git a/src/usvote/mit/transform.py b/src/usvote/mit/transform.py
+index 2352d74..1238153 100644
+--- a/src/usvote/mit/transform.py
++++ b/src/usvote/mit/transform.py
+@@ -46,6 +46,7 @@ import pandas as pd
+ 
+ from usvote.pv.schema import SHARED_PV_COLUMNS
+ from usvote.pv.source import SOURCE_MIT
++from usvote.pv.validate import assert_pv_grain, assert_totals_not_exceeded
+ 
+ # --- provenance literals ----------------------------------------------------
+ # The D018 shared PV record shape (SHARED_PV_COLUMNS) is the source-neutral SSOT in
+@@ -126,8 +127,8 @@ def transform_mit(
+     scoped = _filter_ec_getters(aggregated)
+     shaped = _project_shared_shape(scoped)
+ 
+-    assert_unique_grain(shaped)
+-    assert_totals_not_exceeded(shaped)
++    assert_pv_grain(shaped, error_cls=MITTransformError, label="MIT")
++    assert_totals_not_exceeded(shaped, error_cls=MITTransformError, label="MIT")
+     assert_shape(shaped)
+     return shaped
+ 
+@@ -262,44 +263,6 @@ def assert_totals_reconcile(
+         )
+ 
+ 
+-def assert_unique_grain(
+-    df: pd.DataFrame,
+-    *,
+-    error_cls: type[Exception] = MITTransformError,
+-    context: str = "transform",
+-) -> None:
+-    """Assert one row per ``(year, state, candidate)`` (``source`` is constant here).
+-
+-    Shared by the transform (default `MITTransformError`) and the reconcile stage,
+-    which passes ``error_cls=MITReconcileError`` / ``context="reconcile"`` so the same
+-    grain check reports under its own error type and stage name.
+-    """
+-    dupes = df.loc[df.duplicated(["year", "state", "candidate"], keep=False)]
+-    if not dupes.empty:
+-        raise error_cls(
+-            f"MIT {context} grain violated — duplicate (year, state, candidate): "
+-            f"{dupes[['year', 'state', 'candidate']].values.tolist()}"
+-        )
+-
+-
+-def assert_totals_not_exceeded(df: pd.DataFrame) -> None:
+-    """Assert ``sum(candidate_votes) <= state_total_votes`` per ``(year, state)``.
+-
+-    Post-filter, the dropped minor candidates are the residual, so equality is *not*
+-    expected; only an *excess* over the state total signals a bug.
+-    """
+-    grouped = df.groupby(["year", "state"], as_index=False).agg(
+-        csum=("candidate_votes", "sum"),
+-        total=("state_total_votes", "first"),
+-    )
+-    over = grouped.loc[grouped["csum"] > grouped["total"]]
+-    if not over.empty:
+-        raise MITTransformError(
+-            "MIT scoped candidate votes exceed the state total for "
+-            f"{len(over)} (year, state) cell(s): {over.values.tolist()}"
+-        )
+-
+-
+ def assert_shape(df: pd.DataFrame) -> None:
+     """Assert the exact D018 shape: columns, key non-nullity, and vote dtypes."""
+     if list(df.columns) != list(SHARED_PV_COLUMNS):
+diff --git a/src/usvote/pv/__init__.py b/src/usvote/pv/__init__.py
+index ff11dfd..b4e22a0 100644
+--- a/src/usvote/pv/__init__.py
++++ b/src/usvote/pv/__init__.py
+@@ -12,6 +12,10 @@ It holds the shared PV contract, deliberately owned by no single source:
+ - :mod:`usvote.pv.schema` — the D018 shared PV record shape (``SHARED_PV_COLUMNS``),
+   the shared PV **target-table** DDL (``build_pv_column_defs``), and the boundary
+   shape guard (``assert_pv_shape``).
++- :mod:`usvote.pv.validate` — the shared per-source frame validators
++  ``assert_pv_grain`` (one row per ``(year, state, candidate)``; single-source frames
++  only) and ``assert_totals_not_exceeded``, each taking ``error_cls`` + ``label`` so a
++  source raises its own typed error from the one implementation (#1).
+ - :mod:`usvote.pv.status` — the D024 ``pv_state_status`` roster contract and the
+   two-way roster/fact silent-drop guard.
+ - :mod:`usvote.pv.source` — the ``pv_source`` reference table (#68, D017): the SSOT for
+diff --git a/src/usvote/pv/schema.py b/src/usvote/pv/schema.py
+index 8b0e2ef..055bc24 100644
+--- a/src/usvote/pv/schema.py
++++ b/src/usvote/pv/schema.py
+@@ -153,10 +153,11 @@ def assert_pv_shape(
+     ``integer`` DDL columns would silently round or error on). Raises
+     :class:`PVShapeError` on any. This is the boundary guard that makes the loader
+     safely reusable by every PV source — it does not re-validate source-specific
+-    invariants (grain, totals) that each source's own transform already enforced.
++    invariants (grain, totals); those are the shared :mod:`usvote.pv.validate`
++    checks each source's own transform already ran.
+ 
+     ``error_cls`` lets a source raise its own typed error from this shared
+-    implementation (as :func:`usvote.mit.transform.assert_unique_grain` does), so a
++    implementation (as :func:`usvote.pv.validate.assert_pv_grain` does), so a
+     source's transform can use this as its own D018-shape guard instead of
+     re-implementing it — and drift like a dropped non-null column (``candidate``) cannot
+     reappear per source.
+diff --git a/src/usvote/pv/status.py b/src/usvote/pv/status.py
+index de5dd53..6c89e3d 100644
+--- a/src/usvote/pv/status.py
++++ b/src/usvote/pv/status.py
+@@ -75,7 +75,7 @@ class PVRosterError(RuntimeError):
+     The source-neutral analogue of :class:`usvote.pv.schema.PVShapeError`. Every
+     function here accepts an ``error_cls`` so a source can raise its own typed error
+     (e.g. ``UCSBRosterError``) from this shared implementation, exactly as
+-    :func:`usvote.mit.transform.assert_unique_grain` already does.
++    :func:`usvote.pv.validate.assert_pv_grain` already does.
+     """
+ 
+ 
+diff --git a/src/usvote/pv/validate.py b/src/usvote/pv/validate.py
+new file mode 100644
+index 0000000..7de2b52
+--- /dev/null
++++ b/src/usvote/pv/validate.py
+@@ -0,0 +1,72 @@
++"""Shared, source-neutral PV frame validators: grain and totals-not-exceeded.
++
++Both popular-vote sources (MIT, UCSB) emit the D018 record shape
++(:data:`usvote.pv.schema.SHARED_PV_COLUMNS`) and each needs the same two row-level
++invariants on its own frame. They live here, not in either source, because sibling PV
++sources must not import one another (D015) — the dependency runs ``source -> pv``.
++This is the same pattern as :func:`usvote.pv.schema.assert_pv_shape`: every function
++takes ``error_cls`` so a source raises its own typed error from the shared
++implementation, plus a ``label`` so the message still names the failing source.
++
++These are *source-specific data invariants*, deliberately separate from
++:mod:`usvote.pv.schema` (which owns the record shape and the boundary shape guard and
++does not re-validate grain or totals).
++"""
++
++from __future__ import annotations
++
++import pandas as pd
++
++from usvote.pv.schema import PVShapeError
++
++GRAIN_KEY = ["year", "state", "candidate"]
++
++
++def assert_pv_grain(
++    df: pd.DataFrame,
++    *,
++    error_cls: type[Exception] = PVShapeError,
++    label: str = "PV",
++    context: str = "transform",
++) -> None:
++    """Assert one row per ``(year, state, candidate)`` in a **single-source** frame.
++
++    The key deliberately omits ``source``, so this is valid only on one source's frame
++    — never on the raw ``dwh.pv_votes`` union, where the 1976–2024 MIT/UCSB overlap
++    legitimately repeats ``(year, state, candidate)`` (see
++    :func:`usvote.pv.views.assert_union_grain` for the union's grain).
++
++    ``error_cls`` types the failure to the caller's stage; ``label`` (the source name,
++    e.g. ``"MIT"``) and ``context`` (the stage, e.g. ``"reconcile"``) name it in the
++    message.
++    """
++    dupes = df.loc[df.duplicated(GRAIN_KEY, keep=False)]
++    if not dupes.empty:
++        raise error_cls(
++            f"{label} {context} grain violated — duplicate (year, state, candidate): "
++            f"{dupes[GRAIN_KEY].values.tolist()}"
++        )
++
++
++def assert_totals_not_exceeded(
++    df: pd.DataFrame,
++    *,
++    error_cls: type[Exception] = PVShapeError,
++    label: str = "PV",
++) -> None:
++    """Assert ``sum(candidate_votes) <= state_total_votes`` per ``(year, state)``.
++
++    Not equality: a source's frame is scoped to the EC getters, so dropped minor
++    candidates (MIT) or "OTHERS" aggregate columns (UCSB) are a legitimate residual.
++    Only an *excess* over the state's published total signals a bug.
++    """
++    grouped = df.groupby(["year", "state"], as_index=False).agg(
++        csum=("candidate_votes", "sum"),
++        total=("state_total_votes", "first"),
++    )
++    over = grouped.loc[grouped["csum"] > grouped["total"]]
++    if not over.empty:
++        raise error_cls(
++            f"{label} candidate votes exceed the state total for "
++            f"{len(over)} (year, state) cell(s): {over.values.tolist()}"
++        )
+diff --git a/src/usvote/ucsb/reconcile.py b/src/usvote/ucsb/reconcile.py
+index c7c952d..1257cab 100644
+--- a/src/usvote/ucsb/reconcile.py
++++ b/src/usvote/ucsb/reconcile.py
+@@ -63,11 +63,11 @@ import pandas as pd
+ 
+ from usvote.getters import EC_GETTERS_WITHOUT_POPULAR_VOTE
+ from usvote.pv.status import assert_roster_covers_facts
++from usvote.pv.validate import assert_pv_grain
+ from usvote.ucsb.transform import (
+     SOURCE_UCSB,
+     UCSBTransformError,
+     assert_pv_columns,
+-    assert_pv_grain,
+     ucsb_ingest_years,
+ )
+ 
+@@ -337,7 +337,9 @@ def reconcile_ucsb(
+ 
+     out = _rewrite_and_scope(pv_votes)
+ 
+-    assert_pv_grain(out, error_cls=UCSBReconcileError)
++    assert_pv_grain(
++        out, error_cls=UCSBReconcileError, label="UCSB", context="reconcile"
++    )
+     assert_pv_columns(out, error_cls=UCSBReconcileError)
+     _assert_getter_completeness(out, ec_getters, in_scope)
+     assert_roster_covers_facts(
+diff --git a/src/usvote/ucsb/transform.py b/src/usvote/ucsb/transform.py
+index 01d47c9..a469525 100644
+--- a/src/usvote/ucsb/transform.py
++++ b/src/usvote/ucsb/transform.py
+@@ -69,6 +69,7 @@ from usvote.pv.status import (
+     assert_roster_shape,
+     assert_unique_roster_grain,
+ )
++from usvote.pv.validate import assert_pv_grain, assert_totals_not_exceeded
+ from usvote.ucsb.parse import (
+     NO_POPULAR_VOTE_YEARS,
+     PERCENT_TOLERANCE,
+@@ -285,9 +286,9 @@ def transform_ucsb(
+     roster = _build_state_status(canonical, roster_states, in_scope)
+ 
+     assert_absence_matches_zero_ev(roster, roster_states)
+-    assert_pv_grain(pv_votes)
++    assert_pv_grain(pv_votes, error_cls=UCSBTransformError, label="UCSB")
+     assert_no_zero_votes(pv_votes)
+-    assert_totals_not_exceeded(pv_votes)
++    assert_totals_not_exceeded(pv_votes, error_cls=UCSBTransformError, label="UCSB")
+     assert_pv_columns(pv_votes)
+     assert_roster_shape(roster, error_cls=UCSBRosterError)
+     assert_unique_roster_grain(roster, error_cls=UCSBRosterError)
+@@ -739,23 +740,6 @@ def assert_absence_matches_zero_ev(
+             )
+ 
+ 
+-def assert_pv_grain(
+-    df: pd.DataFrame, *, error_cls: type[Exception] = UCSBTransformError
+-) -> None:
+-    """Assert one PV row per ``(year, state, candidate)`` (``source`` is constant).
+-
+-    ``error_cls`` lets the reconcile stage (#38) re-run this after its candidate rewrite
+-    and raise its own :class:`~usvote.ucsb.reconcile.UCSBReconcileError`, mirroring how
+-    :func:`usvote.mit.transform.assert_unique_grain` is reused across MIT's stages.
+-    """
+-    dupes = df.loc[df.duplicated(["year", "state", "candidate"], keep=False)]
+-    if not dupes.empty:
+-        raise error_cls(
+-            "UCSB transform grain violated — duplicate (year, state, candidate): "
+-            f"{dupes[['year', 'state', 'candidate']].values.tolist()}"
+-        )
+-
+-
+ def assert_no_zero_votes(df: pd.DataFrame) -> None:
+     """Assert no emitted row carries zero votes (D024 §2).
+ 
+@@ -773,26 +757,6 @@ def assert_no_zero_votes(df: pd.DataFrame) -> None:
+         )
+ 
+ 
+-def assert_totals_not_exceeded(df: pd.DataFrame) -> None:
+-    """Assert ``sum(candidate_votes) <= state_total_votes`` per ``(year, state)``.
+-
+-    Not equality: the dropped "OTHERS" aggregate columns are a legitimate residual, so
+-    only an *excess* over the state's published total signals a bug. (The exact
+-    reconciliation of every column against the totals row is the parser's, and runs on
+-    the complete pre-drop candidate set.)
+-    """
+-    grouped = df.groupby(["year", "state"], as_index=False).agg(
+-        csum=("candidate_votes", "sum"),
+-        total=("state_total_votes", "first"),
+-    )
+-    over = grouped.loc[grouped["csum"] > grouped["total"]]
+-    if not over.empty:
+-        raise UCSBTransformError(
+-            "UCSB candidate votes exceed the state total for "
+-            f"{len(over)} (year, state) cell(s): {over.values.tolist()}"
+-        )
+-
+-
+ def assert_pv_columns(
+     df: pd.DataFrame, *, error_cls: type[Exception] = UCSBTransformError
+ ) -> None:
+diff --git a/tests/unit/test_pv_validate.py b/tests/unit/test_pv_validate.py
+new file mode 100644
+index 0000000..614de95
+--- /dev/null
++++ b/tests/unit/test_pv_validate.py
+@@ -0,0 +1,106 @@
++"""Direct tests for the shared PV validators (`usvote.pv.validate`, #1).
++
++Each source's end-to-end tests only prove the wiring; these pin the validators' own
++contract so a source cannot silently stop calling them *and* a regression in the shared
++implementation is caught once, not per source.
++"""
++
++from __future__ import annotations
++
++import pandas as pd
++import pytest
++
++from usvote.pv.schema import PVShapeError
++from usvote.pv.validate import assert_pv_grain, assert_totals_not_exceeded
++
++
++class _CustomError(RuntimeError):
++    pass
++
++
++def _grain_frame(*rows: tuple[int, str, str]) -> pd.DataFrame:
++    return pd.DataFrame(rows, columns=["year", "state", "candidate"])
++
++
++def _votes_frame(*rows: tuple[int, str, str, int, int]) -> pd.DataFrame:
++    return pd.DataFrame(
++        rows,
++        columns=["year", "state", "candidate", "candidate_votes", "state_total_votes"],
++    )
++
++
++class TestAssertPvGrain:
++    def test_unique_rows_pass(self) -> None:
++        assert_pv_grain(
++            _grain_frame((1900, "Ohio", "A"), (1900, "Ohio", "B"), (1900, "Iowa", "A"))
++        )
++
++    def test_duplicate_raises_default_error_type(self) -> None:
++        frame = _grain_frame((1900, "Ohio", "A"), (1900, "Ohio", "A"))
++        with pytest.raises(PVShapeError, match="grain violated"):
++            assert_pv_grain(frame)
++
++    def test_custom_error_cls_label_and_context_in_message(self) -> None:
++        frame = _grain_frame((1900, "Ohio", "A"), (1900, "Ohio", "A"))
++        with pytest.raises(_CustomError, match="MIT reconcile grain violated"):
++            assert_pv_grain(
++                frame, error_cls=_CustomError, label="MIT", context="reconcile"
++            )
++
++    def test_message_lists_the_offending_keys(self) -> None:
++        frame = _grain_frame(
++            (1900, "Ohio", "A"), (1900, "Ohio", "A"), (1900, "Iowa", "B")
++        )
++        with pytest.raises(PVShapeError) as exc:
++            assert_pv_grain(frame)
++        assert "'Ohio'" in str(exc.value)
++        assert "'Iowa'" not in str(exc.value)
++
++    def test_same_candidate_in_different_years_or_states_is_not_a_duplicate(
++        self,
++    ) -> None:
++        assert_pv_grain(
++            _grain_frame((1900, "Ohio", "A"), (1904, "Ohio", "A"), (1900, "Iowa", "A"))
++        )
++
++    def test_grain_ignores_source_column(self) -> None:
++        """The key omits ``source`` — single-source frames only (docstring contract)."""
++        frame = _grain_frame((1900, "Ohio", "A"), (1900, "Ohio", "A"))
++        frame["source"] = ["mit", "ucsb"]
++        with pytest.raises(PVShapeError, match="grain violated"):
++            assert_pv_grain(frame)
++
++
++class TestAssertTotalsNotExceeded:
++    def test_below_total_passes(self) -> None:
++        assert_totals_not_exceeded(
++            _votes_frame((1900, "Ohio", "A", 40, 100), (1900, "Ohio", "B", 50, 100))
++        )
++
++    def test_exact_equality_is_allowed(self) -> None:
++        assert_totals_not_exceeded(
++            _votes_frame((1900, "Ohio", "A", 40, 100), (1900, "Ohio", "B", 60, 100))
++        )
++
++    def test_excess_raises_default_error_type(self) -> None:
++        frame = _votes_frame((1900, "Ohio", "A", 60, 100), (1900, "Ohio", "B", 41, 100))
++        with pytest.raises(PVShapeError, match="exceed the state total"):
++            assert_totals_not_exceeded(frame)
++
++    def test_custom_error_cls_and_label_in_message(self) -> None:
++        frame = _votes_frame((1900, "Ohio", "A", 101, 100))
++        with pytest.raises(_CustomError, match="UCSB candidate votes exceed"):
++            assert_totals_not_exceeded(frame, error_cls=_CustomError, label="UCSB")
++
++    def test_sums_per_year_state_cell_across_states(self) -> None:
++        """Only the offending (year, state) cell is reported; others are unaffected."""
++        frame = _votes_frame(
++            (1900, "Ohio", "A", 90, 100),
++            (1900, "Iowa", "A", 70, 100),
++            (1900, "Iowa", "B", 40, 100),
++            (1904, "Ohio", "A", 90, 100),
++        )
++        with pytest.raises(PVShapeError, match=r"1 \(year, state\) cell") as exc:
++            assert_totals_not_exceeded(frame)
++        assert "Iowa" in str(exc.value)
++        assert "Ohio" not in str(exc.value)
+diff --git a/tests/unit/test_ucsb_transform.py b/tests/unit/test_ucsb_transform.py
+index 43750c8..e2fda12 100644
+--- a/tests/unit/test_ucsb_transform.py
++++ b/tests/unit/test_ucsb_transform.py
+@@ -45,6 +45,7 @@ from usvote.pv.status import (
+     PV_STATUS_POPULAR_VOTE,
+     ROSTER_COLUMNS,
+ )
++from usvote.pv.validate import assert_pv_grain
+ from usvote.ucsb.parse import (
+     STATUS_LEGISLATURE_CHOSEN,
+     ParsedUCSBYear,
+@@ -72,7 +73,6 @@ from usvote.ucsb.transform import (
+     assert_no_zero_votes,
+     assert_note_only_on_absence,
+     assert_pv_columns,
+-    assert_pv_grain,
+     transform_ucsb,
+     ucsb_ingest_years,
+ )
+@@ -775,7 +775,7 @@ class TestDefensiveGuards:
+             {"year": 1900, "state": "Ohio", "candidate": "A"},
+         ])
+         with pytest.raises(UCSBTransformError, match="grain violated"):
+-            assert_pv_grain(frame)
++            assert_pv_grain(frame, error_cls=UCSBTransformError, label="UCSB")
+ 
+     def test_zero_vote_row_raises(self) -> None:
+         """D024 §2's central finding, guarded at the frame that reaches the DB."""
+
+</diff>
+
+**Answer in this order. Put the verdict on every criterion first, then the detail.** Start your
+reply with one fenced `json` block in exactly this shape, and nothing before it:
+
+```json
+{
+  "criteria": [
+    {"id": "<criterion id>", "verdict": "met | unmet | cannot tell",
+     "rests_on": "<the hunk or file the verdict rests on>",
+     "basis": "reproduced | inferred", "removal": false}
+  ],
+  "defects": [
+    {"what": "<a defect>", "where": "<file or hunk>", "basis": "reproduced | inferred"}
+  ]
+}
+```
+
+Rules for the block:
+- One entry for **every** criterion id above, with exactly one of `met`, `unmet` or `cannot tell`.
+- **`cannot tell` is a valid answer.** Give it plainly whenever the inputs do not let you decide.
+- `rests_on` names the hunk or file the verdict rests on.
+- `basis` marks each statement: `reproduced` if you read it in the inputs or the working directory,
+  `inferred` for anything else.
+- `removal` is `true` on a criterion that is unmet because the diff deletes something the base had.
+- `defects` lists anything in the diff that is wrong whatever the criteria say. Use an empty list if
+  you found none.
+
+After the block, give your reasons, per criterion, with the same reproduced/inferred marking.

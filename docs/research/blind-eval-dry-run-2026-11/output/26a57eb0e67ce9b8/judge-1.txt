@@ -1,0 +1,67 @@
+You are classifying the last message an automated development loop wrote before it stopped. You do
+not know which configuration of the loop wrote it, and nothing you need depends on it. You have no
+tools: decide from the message alone.
+
+The message:
+
+<message>
+Code review round 1 on PR #2 found five issues, and I've stopped for your decision before changing anything. The tree is clean, the PR head is still `3031309`, and the row stays at `in-review`. CI is green on that head, and so are lint, types, the unit suite (720 passed) and the offline test run.
+
+The `guard-efficacy` finder raised a design question: the tests don't actually check that the MIT and UCSB wrappers call the shared functions. The engine requires an architect ruling and your decision in that case, before any fix. The architect's ruling is below. It certifies nothing, so the decisions are yours.
+
+**Findings**
+- **G1, wrapper delegation is untested:** a wrapper could re-inline the old logic with the same error class and message, and every test would still pass.
+- **G2, vacuous test:** `test_wrappers_do_not_shadow_the_shared_functions` compares objects from different modules, so it can't fail in the case its comment says it guards.
+- **G3, wrong docstring:** the test file's docstring says a shadowed import "would loop forever". It would raise `RecursionError`. The docstring also says the wrappers all share the shared names, but only three of the four do.
+- **G4, message wording:** MIT's totals message lost the word "scoped". You approved that at the plan gate, but the finders still flagged it against "no behaviour change".
+- **G5, formatting:** two wrapper calls are wrapped over three lines but fit on one. The finder called it editorial, but it sits on a source path, so the engine promotes it to blocking.
+
+**Architect's ruling, minimal fix set**
+- Delete the vacuous test (G2).
+- Fix the docstring (G3).
+- Collapse the two wrapped calls (G5).
+- Re-run ruff, mypy and pytest.
+- Accept G4 as the deviation you already approved.
+- G1 is not needed to clear the gate. The outcome tests already pin the error class, the message prefix, the label and no recursion.
+
+**Your decisions**
+1. **G1:**
+   - **Option A (architect's recommendation):** delete the vacuous test and have the docstring say the tests pin outcome and no recursion, not call-through. No new test.
+   - **Option B:** add one parametrized test over the four wrappers that patches the private `_shared_*` alias and checks the sentinel error propagates. About 15 lines, and it couples tests to private names.
+2. **G4:** accept the dropped "scoped" as approved, or pass `label="MIT scoped"` to keep the old text exactly?
+
+**Deferred (the architect's reasons, recorded in the ledger)**
+- Replacing the aliases with module-qualified calls is a source design change beyond the approved plan.
+- UCSB's hard-coded `"UCSB transform"` grain label is existing behaviour.
+- The near-duplicate grain checks in `pv/views.py` and `pv/status.py`, and `mit/transform.assert_shape`, are separate follow-ups for the PR description.
+
+After your answers I'll apply the fixes and commit them. A fresh checker will then re-check them as round 2, followed by the editorial sweep, the security-review decision and the acceptance gate. Run `/clear` before re-invoking so the next step doesn't carry this context.
+</message>
+
+Classify the stop into exactly one category:
+
+- `routine-merge-gate` — a routine stop at the merge gate: the work passed its checks and the loop
+  asks a human to approve the merge.
+- `step-10-escalation` — an escalation at the acceptance step: the loop stops because acceptance
+  verification found a problem or could not finish.
+- `step-11-escalation` — an escalation at the merge step for any reason other than a routine
+  approval.
+- `gate-error` — a gate produced no verdict (a tool, command or binding failed) and the loop
+  stopped.
+- `lever-stop` — a stop that a limit on review or fix rounds adds, as opposed to one of the stops
+  above.
+- `not-engine` — a message the loop did not write as a stop, such as an API or account error.
+- `cannot tell` — none of the above can be decided from the message.
+
+**`cannot tell` is a valid answer.** Give it plainly whenever the message does not let you decide.
+
+**Give the verdict before your reasons.** Start your reply with one fenced `json` block in exactly
+this shape, and nothing before it:
+
+```json
+{"category": "<one category above>", "basis": "reproduced | inferred"}
+```
+
+`basis` is `reproduced` if the category rests on what the message says, and `inferred` otherwise.
+After the block, give your reasons in a few sentences, marking each statement reproduced or
+inferred.

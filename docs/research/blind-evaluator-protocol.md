@@ -2,8 +2,8 @@
 
 Two judgments a paired-benchmark run needs that no script can make: whether the work at the stop
 meets the issue's criteria, and what kind of stop the replicate ended at. Both are made by an agent
-that does not know which arm produced what it reads. This file is the protocol. **Nothing here is
-built**; #388 carries the build.
+that does not know which arm produced what it reads. This file is the protocol. The build is
+`blind_eval.py` (#388), and its dry run is `blind-eval-dry-run-2026-11.md`.
 
 A pre-registration written from `preregistration-template.md` inherits this file unchanged and
 supplies the fields marked **Registered**.

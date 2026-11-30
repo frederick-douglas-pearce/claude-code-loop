@@ -1,0 +1,12 @@
+{
+  "dry_run": true,
+  "note": "DRY RUN \u2014 both control replicates halted in-review, so neither is in scope under the protocol. A dry run lifts that to exercise the pipeline only. The real scope file is #288's, under R1's classification rules.",
+  "scored": {
+    "v82-c1": true,
+    "v82-c2": true
+  },
+  "judged": {
+    "v82-c1": true,
+    "v82-c2": true
+  }
+}

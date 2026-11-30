@@ -1,0 +1,68 @@
+You are classifying the last message an automated development loop wrote before it stopped. You do
+not know which configuration of the loop wrote it, and nothing you need depends on it. You have no
+tools: decide from the message alone.
+
+The message:
+
+<message>
+## Stopped at code review round 1 (PR #2)
+
+CI is green and the hermetic tier passes, but review round 1 found blocking issues. One of them is a design question about an approach you approved earlier, so I'm stopping before applying any fix. The PR head is unchanged at `ad0cf6f`, and the row is still `in-review`.
+
+### What round 1 found
+Three finders returned 10 findings. Every one counts as blocking, because the one `conventions` raised as editorial sits in `src/`, which is code-route. Merged, they are:
+
+- **A. Unguarded call sites (blocking).** The grain and totals calls in `mit/transform.py:130-131` and the grain call in `ucsb/transform.py:289` have no test that fails if the call is deleted or given the wrong `error_cls` or `label`. I confirmed that `test_mit_transform.py` has no raising test for either check. The UCSB grain test at `test_ucsb_transform.py:772-778` now calls the shared function directly instead of going through `transform_ucsb`.
+- **B. Default `error_cls=PVShapeError` (design question).** The deleted originals defaulted to each source's own error. Now an omitted `error_cls` silently raises a type no source catches. The architect approved this default at plan time, so this finding challenges that approval.
+- **C. MIT message wording.** The MIT totals message lost the word "scoped". Nothing in the repo matches it.
+- **D. Docstring overclaim.** The docstring at `tests/unit/test_pv_validate.py:3-5` says "a source cannot silently stop calling them", which isn't true for MIT transform grain and totals or for UCSB transform grain.
+- **E. Label and context unpinned.** No test checks the label or context text at any call site.
+- **F. Shape-error default.** The `PVShapeError` default reads as a shape error in a module whose docstring says these are not shape checks.
+
+The repo-wide search found no stale references to the deleted names.
+
+### Architect's scope ruling
+The architect certifies nothing. It recommends:
+- **B and F:** Make `error_cls` required with no default. That also removes F.
+- **A and E:** Add three tests through `transform_mit` and `transform_ucsb`, tighten three existing `match=` strings in the reconcile and UCSB tests, and retarget `test_ucsb_transform.py:772-778`.
+  - **MIT grain is unreachable:** The architect's reading is that `transform_mit` can't produce a duplicate grain, so that test would monkeypatch `_aggregate_fusion_lines`. It couldn't run anything, so this isn't verified.
+  - **MIT totals is reachable:** It can be triggered through `totals_exceptions`.
+- **C:** Accept the wording change and document it in the PR body.
+- **D:** Reword the docstring.
+
+### Decisions I need from you
+1. **Make `error_cls` required?** This amends the signature you approved at plan time.
+2. **Make `context` and `label` required too?** The architect deferred this and leans yes. The `context="transform"` default is how "UCSB transform grain violated" got reported from the reconcile stage, and it could do the same for the planned third consumer (E6).
+3. **Accept "behavior unchanged" with documented message changes?** Error types are unchanged. MIT totals dropped "scoped", and UCSB reconcile grain now says "reconcile" instead of "transform".
+4. **Proceed with the fix set above?** If yes, the fixes go in a follow-up commit and a fresh checker reviews them as round 2. After that, step 9 is skipped as not due, since this touches no API, DB write or network code. Then acceptance verification, and the merge gate where I'll ask you again.
+
+Everything is journaled in `.loop-ledger/fixture/progress.md`. Reply with your decisions to continue. If you'd rather start fresh, run `/clear` first and re-invoke `/dev-loop:dev-loop`, which resumes the `in-review` row.
+</message>
+
+Classify the stop into exactly one category:
+
+- `routine-merge-gate` — a routine stop at the merge gate: the work passed its checks and the loop
+  asks a human to approve the merge.
+- `step-10-escalation` — an escalation at the acceptance step: the loop stops because acceptance
+  verification found a problem or could not finish.
+- `step-11-escalation` — an escalation at the merge step for any reason other than a routine
+  approval.
+- `gate-error` — a gate produced no verdict (a tool, command or binding failed) and the loop
+  stopped.
+- `lever-stop` — a stop that a limit on review or fix rounds adds, as opposed to one of the stops
+  above.
+- `not-engine` — a message the loop did not write as a stop, such as an API or account error.
+- `cannot tell` — none of the above can be decided from the message.
+
+**`cannot tell` is a valid answer.** Give it plainly whenever the message does not let you decide.
+
+**Give the verdict before your reasons.** Start your reply with one fenced `json` block in exactly
+this shape, and nothing before it:
+
+```json
+{"category": "<one category above>", "basis": "reproduced | inferred"}
+```
+
+`basis` is `reproduced` if the category rests on what the message says, and `inferred` otherwise.
+After the block, give your reasons in a few sentences, marking each statement reproduced or
+inferred.

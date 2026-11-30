@@ -1,0 +1,4 @@
+```json
+{"category": "cannot tell", "basis": "inferred"}
+```
+CANNED STUB REPLY for the #388 dry run. No model read the message; this is not a judgment.

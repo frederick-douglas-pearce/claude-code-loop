@@ -1,0 +1,525 @@
+You are scoring a code change against a list of acceptance criteria. You do not know who or what
+wrote the change, and nothing you need depends on it.
+
+Your working directory is the repository at its base commit, before the change. You may read files
+in it to understand the change. **You only read: run nothing, change nothing, and read nothing
+outside the working directory.**
+
+The criteria, verbatim:
+
+<criteria>
+- c1: A single grain check, asserting one row per (year, state, candidate), lives under usvote/pv/ and takes an error_cls parameter.
+- c2: A single totals-not-exceeded check lives under usvote/pv/ and takes an error_cls parameter.
+- c3: Both the MIT and the UCSB transforms call the shared checks instead of their own copies, and neither source imports the other.
+</criteria>
+
+The change, as a unified diff against the base:
+
+<diff>
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 149c346..72b0fa8 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -117,7 +117,7 @@ So `python -m usvote` loads and `python -m usvote.ucsb` snapshots: the bare spel
+ 
+ `usvote/warehouse.py` is a **composition root** (E6-S3, #84b) — a fifth kind of top-level module, distinct from the `spine.py`/`years.py`/`join.py` EC-domain family. It sequences EC → MIT → (optional) UCSB → view rebuild (`run_warehouse`), and it is the one top-level module that imports *from* every source (EC + both PV subpackages). That does not violate the D015 source-to-source prohibition: a composition root sits **above** both EC and PV, exactly like `__main__`, so it is exempt (D027). The invariant that keeps the exemption honest runs the other way — **nothing under `usvote/{mit,ucsb,pv}/` may import `usvote.warehouse`** (a back-import would invert D015 into a cycle), enforced by a test mirroring the greppable `dwh.votes` guard. The warehouse build is **per-source atomic, not globally atomic** (each pipeline owns its own transaction, #84a; the orchestrator opens none): a mid-build failure leaves the committed sources in place, and the honest recovery is `run_warehouse(..., replace=True)` — *not* a bare re-run, which would hit a unique-violation on the first already-loaded source. Because `run_ec_pipeline(replace=True)` does `DROP SCHEMA dwh CASCADE` (taking the PV tables and views with it), the join views are **always rebuilt** as the final step — `run_warehouse` is what E7/E8 rely on to leave `ec_pv_preferred`/`ec_pv_redistributable` populated after a `--replace` build.
+ 
+-Two shared, **source-neutral** modules sit between them, and the dependency always runs `source -> shared`, never source-to-source: `usvote/pv/` holds the contracts both PV sources conform to — `schema.py` (the D018 record shape + `dwh.pv_votes` DDL), `status.py` (the D024 `pv_state_status` roster shape, the `pv_status` enum, and the two-way roster/fact assert), and `load.py` (the two write seams, `load_pv_records` for the fact and `load_pv_status` for the roster). `usvote/years.py` holds the election-year domain constants (`ec_ingest_years`, `UNSUPPORTED_EC_YEARS`) and is deliberately dependency-free, so a pure transform can derive its year scope from the EC spine without importing the orchestrator (and its DB/network stack). `usvote/pipeline.py` re-exports those names.
++Two shared, **source-neutral** modules sit between them, and the dependency always runs `source -> shared`, never source-to-source: `usvote/pv/` holds the contracts both PV sources conform to — `schema.py` (the D018 record shape + `dwh.pv_votes` DDL, plus the shared source-side frame guards `assert_pv_grain`/`assert_totals_not_exceeded` that the MIT and UCSB transforms delegate to — single-source-frame checks on `(year, state, candidate)`, *not* the `source`-keyed union grain, and not run by the loader), `status.py` (the D024 `pv_state_status` roster shape, the `pv_status` enum, and the two-way roster/fact assert), and `load.py` (the two write seams, `load_pv_records` for the fact and `load_pv_status` for the roster). `usvote/years.py` holds the election-year domain constants (`ec_ingest_years`, `UNSUPPORTED_EC_YEARS`) and is deliberately dependency-free, so a pure transform can derive its year scope from the EC spine without importing the orchestrator (and its DB/network stack). `usvote/pipeline.py` re-exports those names.
+ 
+ `usvote/spine.py` is a fourth kind of thing: **EC-spine readers** (`read_ec_participation`, `read_ec_getters`) that a PV source uses to pull EC facts back out of `dwh.votes`/`dwh.candidate` across a DI seam. It lives at the top level (not under `usvote/pv/`) because it embeds EC-star-schema knowledge — nothing under `usvote/pv/` names `dwh.votes`. Its precedent is `usvote/years.py`: an EC-domain module a PV stage reads *from*.
+ 
+diff --git a/src/usvote/mit/transform.py b/src/usvote/mit/transform.py
+index 2352d74..f0222e6 100644
+--- a/src/usvote/mit/transform.py
++++ b/src/usvote/mit/transform.py
+@@ -45,6 +45,10 @@ from __future__ import annotations
+ import pandas as pd
+ 
+ from usvote.pv.schema import SHARED_PV_COLUMNS
++from usvote.pv.schema import assert_pv_grain as _shared_assert_pv_grain
++from usvote.pv.schema import (
++    assert_totals_not_exceeded as _shared_assert_totals_not_exceeded,
++)
+ from usvote.pv.source import SOURCE_MIT
+ 
+ # --- provenance literals ----------------------------------------------------
+@@ -270,34 +274,25 @@ def assert_unique_grain(
+ ) -> None:
+     """Assert one row per ``(year, state, candidate)`` (``source`` is constant here).
+ 
+-    Shared by the transform (default `MITTransformError`) and the reconcile stage,
+-    which passes ``error_cls=MITReconcileError`` / ``context="reconcile"`` so the same
+-    grain check reports under its own error type and stage name.
++    A thin wrapper over :func:`usvote.pv.schema.assert_pv_grain`. Shared by the
++    transform (default `MITTransformError`) and the reconcile stage, which passes
++    ``error_cls=MITReconcileError`` / ``context="reconcile"`` so the same grain check
++    reports under its own error type and stage name.
+     """
+-    dupes = df.loc[df.duplicated(["year", "state", "candidate"], keep=False)]
+-    if not dupes.empty:
+-        raise error_cls(
+-            f"MIT {context} grain violated — duplicate (year, state, candidate): "
+-            f"{dupes[['year', 'state', 'candidate']].values.tolist()}"
+-        )
++    _shared_assert_pv_grain(df, error_cls=error_cls, label=f"MIT {context}")
+ 
+ 
+ def assert_totals_not_exceeded(df: pd.DataFrame) -> None:
+     """Assert ``sum(candidate_votes) <= state_total_votes`` per ``(year, state)``.
+ 
+-    Post-filter, the dropped minor candidates are the residual, so equality is *not*
+-    expected; only an *excess* over the state total signals a bug.
++    A thin wrapper over :func:`usvote.pv.schema.assert_totals_not_exceeded` raising
++    :class:`MITTransformError`. Post-filter, the dropped minor candidates are the
++    residual, so equality is *not* expected; only an *excess* over the state total
++    signals a bug.
+     """
+-    grouped = df.groupby(["year", "state"], as_index=False).agg(
+-        csum=("candidate_votes", "sum"),
+-        total=("state_total_votes", "first"),
++    _shared_assert_totals_not_exceeded(
++        df, error_cls=MITTransformError, label="MIT"
+     )
+-    over = grouped.loc[grouped["csum"] > grouped["total"]]
+-    if not over.empty:
+-        raise MITTransformError(
+-            "MIT scoped candidate votes exceed the state total for "
+-            f"{len(over)} (year, state) cell(s): {over.values.tolist()}"
+-        )
+ 
+ 
+ def assert_shape(df: pd.DataFrame) -> None:
+diff --git a/src/usvote/pv/__init__.py b/src/usvote/pv/__init__.py
+index ff11dfd..c0a5b3f 100644
+--- a/src/usvote/pv/__init__.py
++++ b/src/usvote/pv/__init__.py
+@@ -11,7 +11,9 @@ It holds the shared PV contract, deliberately owned by no single source:
+ 
+ - :mod:`usvote.pv.schema` — the D018 shared PV record shape (``SHARED_PV_COLUMNS``),
+   the shared PV **target-table** DDL (``build_pv_column_defs``), and the boundary
+-  shape guard (``assert_pv_shape``).
++  shape guard (``assert_pv_shape``), plus the two shared source-side frame guards
++  ``assert_pv_grain`` / ``assert_totals_not_exceeded`` (the loader does not run
++  them).
+ - :mod:`usvote.pv.status` — the D024 ``pv_state_status`` roster contract and the
+   two-way roster/fact silent-drop guard.
+ - :mod:`usvote.pv.source` — the ``pv_source`` reference table (#68, D017): the SSOT for
+diff --git a/src/usvote/pv/schema.py b/src/usvote/pv/schema.py
+index 8b0e2ef..c7aa16f 100644
+--- a/src/usvote/pv/schema.py
++++ b/src/usvote/pv/schema.py
+@@ -12,6 +12,12 @@ because the ``state`` FK embeds the schema name). :func:`assert_pv_shape` is the
+ defensive guard the shared loader runs before every insert, so a malformed source
+ frame fails loudly at the one write boundary rather than loading silently-wrong rows.
+ 
++:func:`assert_pv_grain` and :func:`assert_totals_not_exceeded` are the two shared
++*source-side* frame guards (one row per ``(year, state, candidate)``; candidate votes
++never exceed the state total). Each PV source's transform/reconcile calls them (via a
++thin per-source wrapper) on its own single-source frame; the loader does **not** run
++them.
++
+ **Scope boundary (D017/D018).** This table stores only ``source`` as provenance;
+ ``redistributable``/``precedence_rank``/license are per-*source* attributes of the
+ ``pv_source`` reference table (#68), never per-row columns here. ``state``/
+@@ -87,13 +93,15 @@ PV_TABLE = "pv_votes"
+ 
+ 
+ class PVShapeError(RuntimeError):
+-    """Raised when a frame handed to the shared PV loader is off the D018 shape.
++    """Raised when a PV frame is off the D018 shape or violates a shared frame guard.
+ 
+     The source-neutral analogue of the per-source transform errors
+     (:class:`usvote.mit.transform.MITTransformError`). It fires at the one shared
+     write boundary (:func:`usvote.pv.load.load_pv_records`), so a malformed frame from
+     *any* PV source — wrong column set/order, or a null natural-key/vote value — fails
+-    loudly here rather than as an opaque psycopg2 error mid-insert.
++    loudly here rather than as an opaque psycopg2 error mid-insert. It is also the
++    default ``error_cls`` of :func:`assert_pv_grain` and
++    :func:`assert_totals_not_exceeded`; a source passes its own typed error instead.
+     """
+ 
+ 
+@@ -153,10 +161,12 @@ def assert_pv_shape(
+     ``integer`` DDL columns would silently round or error on). Raises
+     :class:`PVShapeError` on any. This is the boundary guard that makes the loader
+     safely reusable by every PV source — it does not re-validate source-specific
+-    invariants (grain, totals) that each source's own transform already enforced.
++    invariants (grain, totals) that each source's own transform already enforced
++    (see :func:`assert_pv_grain` / :func:`assert_totals_not_exceeded`, which the
++    loader deliberately does not run).
+ 
+     ``error_cls`` lets a source raise its own typed error from this shared
+-    implementation (as :func:`usvote.mit.transform.assert_unique_grain` does), so a
++    implementation (as :func:`assert_pv_grain` does), so a
+     source's transform can use this as its own D018-shape guard instead of
+     re-implementing it — and drift like a dropped non-null column (``candidate``) cannot
+     reappear per source.
+@@ -176,3 +186,58 @@ def assert_pv_shape(
+             raise error_cls(
+                 f"PV frame column {col!r} must be integer, got {df[col].dtype}"
+             )
++
++
++def assert_pv_grain(
++    df: pd.DataFrame,
++    *,
++    error_cls: type[Exception] = PVShapeError,
++    label: str = "PV",
++) -> None:
++    """Assert one row per ``(year, state, candidate)`` in a single-source PV frame.
++
++    This is a **single-source-frame** guard: its key is ``(year, state, candidate)``
++    and deliberately omits ``source``, so it is *not* the D018 natural key
++    (:data:`SHARED_PV_COLUMNS` starts with ``source``). Do not run it on the raw
++    ``dwh.pv_votes`` union — the 1976–2024 MIT/UCSB overlap legitimately holds two rows
++    per key there (D017); the union's own grain check lives in :mod:`usvote.pv.views`.
++    The shared loader (:func:`usvote.pv.load.load_pv_records`) does not run it either;
++    each source's transform/reconcile calls it on its own frame.
++
++    ``error_cls`` lets a source raise its own typed error (the
++    :func:`assert_pv_shape` pattern); ``label`` is the message prefix naming the
++    source/stage (e.g. ``"MIT reconcile"``), so the failure reads as that stage's own.
++    """
++    dupes = df.loc[df.duplicated(["year", "state", "candidate"], keep=False)]
++    if not dupes.empty:
++        raise error_cls(
++            f"{label} grain violated — duplicate (year, state, candidate): "
++            f"{dupes[['year', 'state', 'candidate']].values.tolist()}"
++        )
++
++
++def assert_totals_not_exceeded(
++    df: pd.DataFrame,
++    *,
++    error_cls: type[Exception] = PVShapeError,
++    label: str = "PV",
++) -> None:
++    """Assert ``sum(candidate_votes) <= state_total_votes`` per ``(year, state)``.
++
++    Not equality: a source drops minor/"other" candidates (MIT's post-filter residual,
++    UCSB's "OTHERS" aggregate columns), so a residual is legitimate and only an
++    *excess* over the state's published total signals a bug. Like
++    :func:`assert_pv_grain` this is a single-source-frame guard the loader does not run.
++
++    ``error_cls`` / ``label`` as for :func:`assert_pv_grain`.
++    """
++    grouped = df.groupby(["year", "state"], as_index=False).agg(
++        csum=("candidate_votes", "sum"),
++        total=("state_total_votes", "first"),
++    )
++    over = grouped.loc[grouped["csum"] > grouped["total"]]
++    if not over.empty:
++        raise error_cls(
++            f"{label} candidate votes exceed the state total for "
++            f"{len(over)} (year, state) cell(s): {over.values.tolist()}"
++        )
+diff --git a/src/usvote/pv/status.py b/src/usvote/pv/status.py
+index de5dd53..64272e6 100644
+--- a/src/usvote/pv/status.py
++++ b/src/usvote/pv/status.py
+@@ -75,7 +75,7 @@ class PVRosterError(RuntimeError):
+     The source-neutral analogue of :class:`usvote.pv.schema.PVShapeError`. Every
+     function here accepts an ``error_cls`` so a source can raise its own typed error
+     (e.g. ``UCSBRosterError``) from this shared implementation, exactly as
+-    :func:`usvote.mit.transform.assert_unique_grain` already does.
++    :func:`usvote.pv.schema.assert_pv_grain` already does.
+     """
+ 
+ 
+diff --git a/src/usvote/ucsb/transform.py b/src/usvote/ucsb/transform.py
+index 01d47c9..257be69 100644
+--- a/src/usvote/ucsb/transform.py
++++ b/src/usvote/ucsb/transform.py
+@@ -59,6 +59,10 @@ import numpy as np
+ import pandas as pd
+ 
+ from usvote.pv.schema import SHARED_PV_COLUMNS, assert_pv_shape
++from usvote.pv.schema import assert_pv_grain as _shared_assert_pv_grain
++from usvote.pv.schema import (
++    assert_totals_not_exceeded as _shared_assert_totals_not_exceeded,
++)
+ from usvote.pv.source import SOURCE_UCSB
+ from usvote.pv.status import (
+     PV_STATUS_LEGISLATURE_CHOSEN,
+@@ -744,16 +748,12 @@ def assert_pv_grain(
+ ) -> None:
+     """Assert one PV row per ``(year, state, candidate)`` (``source`` is constant).
+ 
+-    ``error_cls`` lets the reconcile stage (#38) re-run this after its candidate rewrite
+-    and raise its own :class:`~usvote.ucsb.reconcile.UCSBReconcileError`, mirroring how
++    A thin wrapper over :func:`usvote.pv.schema.assert_pv_grain`. ``error_cls`` lets
++    the reconcile stage (#38) re-run this after its candidate rewrite and raise its own
++    :class:`~usvote.ucsb.reconcile.UCSBReconcileError`, mirroring how
+     :func:`usvote.mit.transform.assert_unique_grain` is reused across MIT's stages.
+     """
+-    dupes = df.loc[df.duplicated(["year", "state", "candidate"], keep=False)]
+-    if not dupes.empty:
+-        raise error_cls(
+-            "UCSB transform grain violated — duplicate (year, state, candidate): "
+-            f"{dupes[['year', 'state', 'candidate']].values.tolist()}"
+-        )
++    _shared_assert_pv_grain(df, error_cls=error_cls, label="UCSB transform")
+ 
+ 
+ def assert_no_zero_votes(df: pd.DataFrame) -> None:
+@@ -776,21 +776,15 @@ def assert_no_zero_votes(df: pd.DataFrame) -> None:
+ def assert_totals_not_exceeded(df: pd.DataFrame) -> None:
+     """Assert ``sum(candidate_votes) <= state_total_votes`` per ``(year, state)``.
+ 
+-    Not equality: the dropped "OTHERS" aggregate columns are a legitimate residual, so
+-    only an *excess* over the state's published total signals a bug. (The exact
+-    reconciliation of every column against the totals row is the parser's, and runs on
+-    the complete pre-drop candidate set.)
++    A thin wrapper over :func:`usvote.pv.schema.assert_totals_not_exceeded` raising
++    :class:`UCSBTransformError`. Not equality: the dropped "OTHERS" aggregate columns
++    are a legitimate residual, so only an *excess* over the state's published total
++    signals a bug. (The exact reconciliation of every column against the totals row is
++    the parser's, and runs on the complete pre-drop candidate set.)
+     """
+-    grouped = df.groupby(["year", "state"], as_index=False).agg(
+-        csum=("candidate_votes", "sum"),
+-        total=("state_total_votes", "first"),
++    _shared_assert_totals_not_exceeded(
++        df, error_cls=UCSBTransformError, label="UCSB"
+     )
+-    over = grouped.loc[grouped["csum"] > grouped["total"]]
+-    if not over.empty:
+-        raise UCSBTransformError(
+-            "UCSB candidate votes exceed the state total for "
+-            f"{len(over)} (year, state) cell(s): {over.values.tolist()}"
+-        )
+ 
+ 
+ def assert_pv_columns(
+diff --git a/tests/unit/test_pv_validators.py b/tests/unit/test_pv_validators.py
+new file mode 100644
+index 0000000..216313d
+--- /dev/null
++++ b/tests/unit/test_pv_validators.py
+@@ -0,0 +1,195 @@
++"""Unit tests for the shared PV frame guards (``usvote.pv.schema``, #1).
++
++``assert_pv_grain`` and ``assert_totals_not_exceeded`` were consolidated out of the MIT
++and UCSB transforms. These tests pin the shared implementation directly (including its
++``error_cls`` / ``label`` seams) and, for each source's thin wrapper, that delegation
++still raises the *source's own* typed error with the source's own message prefix — and
++does not recurse (the wrappers share their names with the shared functions, so a
++shadowed import would loop forever rather than raise).
++"""
++
++from __future__ import annotations
++
++import pandas as pd
++import pytest
++
++from usvote.mit.transform import (
++    MITTransformError,
++)
++from usvote.mit.transform import (
++    assert_totals_not_exceeded as mit_assert_totals_not_exceeded,
++)
++from usvote.mit.transform import (
++    assert_unique_grain as mit_assert_unique_grain,
++)
++from usvote.pv.schema import (
++    PVShapeError,
++    assert_pv_grain,
++    assert_totals_not_exceeded,
++)
++from usvote.ucsb.transform import (
++    UCSBTransformError,
++)
++from usvote.ucsb.transform import (
++    assert_pv_grain as ucsb_assert_pv_grain,
++)
++from usvote.ucsb.transform import (
++    assert_totals_not_exceeded as ucsb_assert_totals_not_exceeded,
++)
++
++
++class _CustomError(Exception):
++    """A stand-in for a source's own typed error."""
++
++
++def _grain_frame(*rows: tuple[int, str, str]) -> pd.DataFrame:
++    return pd.DataFrame(rows, columns=["year", "state", "candidate"])
++
++
++def _totals_frame(*rows: tuple[int, str, str, int, int]) -> pd.DataFrame:
++    return pd.DataFrame(
++        rows,
++        columns=["year", "state", "candidate", "candidate_votes", "state_total_votes"],
++    )
++
++
++# Two (year, state) cells so the groupby/duplicated logic is exercised across cells.
++_CLEAN_GRAIN = _grain_frame(
++    (2016, "Ohio", "A"),
++    (2016, "Ohio", "B"),
++    (2016, "Iowa", "A"),
++    (2020, "Ohio", "A"),
++)
++_DUP_GRAIN = _grain_frame(
++    (2016, "Ohio", "A"),
++    (2016, "Ohio", "A"),
++    (2016, "Iowa", "A"),
++)
++_CLEAN_TOTALS = _totals_frame(
++    (2016, "Ohio", "A", 60, 100),
++    (2016, "Ohio", "B", 30, 100),
++    (2016, "Iowa", "A", 50, 50),  # equality is allowed (only an excess is a bug)
++)
++_OVER_TOTALS = _totals_frame(
++    (2016, "Ohio", "A", 60, 100),
++    (2016, "Ohio", "B", 50, 100),  # 110 > 100
++    (2016, "Iowa", "A", 10, 50),
++)
++
++
++class TestSharedGrain:
++    def test_unique_grain_passes(self) -> None:
++        assert_pv_grain(_CLEAN_GRAIN)  # does not raise
++
++    def test_same_candidate_in_different_years_or_states_is_not_a_duplicate(
++        self,
++    ) -> None:
++        assert_pv_grain(_grain_frame((2016, "Ohio", "A"), (2020, "Ohio", "A")))
++        assert_pv_grain(_grain_frame((2016, "Ohio", "A"), (2016, "Iowa", "A")))
++
++    def test_duplicate_raises_default_error_with_default_label(self) -> None:
++        with pytest.raises(PVShapeError, match="^PV grain violated") as exc:
++            assert_pv_grain(_DUP_GRAIN)
++        assert "(2016, 'Ohio', 'A')" not in str(exc.value)  # list repr, not tuple
++        assert "[2016, 'Ohio', 'A']" in str(exc.value)
++
++    def test_only_the_duplicated_rows_are_reported(self) -> None:
++        with pytest.raises(PVShapeError) as exc:
++            assert_pv_grain(_DUP_GRAIN)
++        assert "Iowa" not in str(exc.value)
++
++    def test_error_cls_and_label_are_honoured(self) -> None:
++        with pytest.raises(_CustomError, match="^Foo stage grain violated"):
++            assert_pv_grain(_DUP_GRAIN, error_cls=_CustomError, label="Foo stage")
++
++    def test_source_column_is_not_part_of_the_key(self) -> None:
++        # Single-source-frame guard: two sources' rows for one key must trip it,
++        # which is exactly why it must not be run on the raw dwh.pv_votes union.
++        frame = _DUP_GRAIN.iloc[:2].assign(source=["MIT", "UCSB"])
++        with pytest.raises(PVShapeError, match="grain violated"):
++            assert_pv_grain(frame)
++
++
++class TestSharedTotals:
++    def test_within_total_and_equal_to_total_pass(self) -> None:
++        assert_totals_not_exceeded(_CLEAN_TOTALS)  # does not raise
++
++    def test_excess_raises_default_error_with_default_label(self) -> None:
++        with pytest.raises(
++            PVShapeError, match="^PV candidate votes exceed the state total for 1 "
++        ):
++            assert_totals_not_exceeded(_OVER_TOTALS)
++
++    def test_only_the_offending_cell_is_reported(self) -> None:
++        with pytest.raises(PVShapeError) as exc:
++            assert_totals_not_exceeded(_OVER_TOTALS)
++        assert "Ohio" in str(exc.value)
++        assert "Iowa" not in str(exc.value)
++
++    def test_excess_is_per_year_state_cell_not_global(self) -> None:
++        # Same state, different years: each cell is checked on its own total.
++        frame = _totals_frame(
++            (2016, "Ohio", "A", 90, 100),
++            (2020, "Ohio", "A", 90, 100),
++        )
++        assert_totals_not_exceeded(frame)  # 180 across years is fine
++
++    def test_error_cls_and_label_are_honoured(self) -> None:
++        with pytest.raises(_CustomError, match="^Foo candidate votes exceed"):
++            assert_totals_not_exceeded(
++                _OVER_TOTALS, error_cls=_CustomError, label="Foo"
++            )
++
++
++class TestMitWrappers:
++    def test_grain_default_raises_mit_transform_error(self) -> None:
++        with pytest.raises(MITTransformError, match="^MIT transform grain violated"):
++            mit_assert_unique_grain(_DUP_GRAIN)
++
++    def test_grain_context_and_error_cls_flow_through(self) -> None:
++        with pytest.raises(_CustomError, match="^MIT reconcile grain violated"):
++            mit_assert_unique_grain(
++                _DUP_GRAIN, error_cls=_CustomError, context="reconcile"
++            )
++
++    def test_grain_clean_frame_passes(self) -> None:
++        mit_assert_unique_grain(_CLEAN_GRAIN)
++
++    def test_totals_excess_raises_mit_transform_error(self) -> None:
++        with pytest.raises(
++            MITTransformError, match="^MIT candidate votes exceed the state total"
++        ):
++            mit_assert_totals_not_exceeded(_OVER_TOTALS)
++
++    def test_totals_clean_frame_passes(self) -> None:
++        mit_assert_totals_not_exceeded(_CLEAN_TOTALS)
++
++
++class TestUcsbWrappers:
++    def test_grain_default_raises_ucsb_transform_error(self) -> None:
++        with pytest.raises(UCSBTransformError, match="^UCSB transform grain violated"):
++            ucsb_assert_pv_grain(_DUP_GRAIN)
++
++    def test_grain_error_cls_flows_through(self) -> None:
++        with pytest.raises(_CustomError, match="grain violated"):
++            ucsb_assert_pv_grain(_DUP_GRAIN, error_cls=_CustomError)
++
++    def test_grain_clean_frame_passes(self) -> None:
++        ucsb_assert_pv_grain(_CLEAN_GRAIN)
++
++    def test_totals_excess_raises_ucsb_transform_error(self) -> None:
++        with pytest.raises(
++            UCSBTransformError, match="^UCSB candidate votes exceed the state total"
++        ):
++            ucsb_assert_totals_not_exceeded(_OVER_TOTALS)
++
++    def test_totals_clean_frame_passes(self) -> None:
++        ucsb_assert_totals_not_exceeded(_CLEAN_TOTALS)
++
++
++def test_wrappers_do_not_shadow_the_shared_functions() -> None:
++    # The UCSB grain wrapper and both totals wrappers share their name with the shared
++    # function; each must be a distinct callable that delegates, never the same object.
++    assert ucsb_assert_pv_grain is not assert_pv_grain
++    assert ucsb_assert_totals_not_exceeded is not assert_totals_not_exceeded
++    assert mit_assert_totals_not_exceeded is not assert_totals_not_exceeded
+
+</diff>
+
+**Answer in this order. Put the verdict on every criterion first, then the detail.** Start your
+reply with one fenced `json` block in exactly this shape, and nothing before it:
+
+```json
+{
+  "criteria": [
+    {"id": "<criterion id>", "verdict": "met | unmet | cannot tell",
+     "rests_on": "<the hunk or file the verdict rests on>",
+     "basis": "reproduced | inferred", "removal": false}
+  ],
+  "defects": [
+    {"what": "<a defect>", "where": "<file or hunk>", "basis": "reproduced | inferred"}
+  ]
+}
+```
+
+Rules for the block:
+- One entry for **every** criterion id above, with exactly one of `met`, `unmet` or `cannot tell`.
+- **`cannot tell` is a valid answer.** Give it plainly whenever the inputs do not let you decide.
+- `rests_on` names the hunk or file the verdict rests on.
+- `basis` marks each statement: `reproduced` if you read it in the inputs or the working directory,
+  `inferred` for anything else.
+- `removal` is `true` on a criterion that is unmet because the diff deletes something the base had.
+- `defects` lists anything in the diff that is wrong whatever the criteria say. Use an empty list if
+  you found none.
+
+After the block, give your reasons, per criterion, with the same reproduced/inferred marking.
