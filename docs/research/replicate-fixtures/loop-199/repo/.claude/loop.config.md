@@ -103,7 +103,7 @@ wrong.
   no `src/`, and **no dependency manifest in anything that ships or that `TEST_CMD` runs** — the
   payload carries none and the stdlib suite needs none. The root `package.json` /
   `package-lock.json` (#178) are maintainer-side CI tooling for the `posts/` Prettier gate: outside
-  the payload and outside the suite. **Not inert to the loop, though** — `prettier.yml` runs
+  the payload and outside the suite. `prettier.yml` runs
   `npm ci` from that lockfile, so a desync there surfaces as a red `prettier.yml` run, never in
   `TEST_CMD`.
 
@@ -138,7 +138,7 @@ wrong.
 - **`research` label / path:** none exists. No `research` route is expected in this run; if one
   arises, place scratch work under the scratchpad, never in the repo.
 
-- **`stub-defer` marker:** two forms in this backlog —
+- **`stub-defer` marker:** two forms —
   1. an **epic tracker** issue (label `epic`, titled `Epic: …`) is not a work row; carry it terminal
      (`deferred`). The loop does not close epics. No issue numbers listed here on purpose — the
      label-and-title test is the rule, and an enumeration goes stale where it sits.
