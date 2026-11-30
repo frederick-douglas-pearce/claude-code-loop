@@ -134,9 +134,8 @@ hold is narrower:
   - `.gitignore` gains `.loop-ledger/`.
 - **The fixture issue is sandbox #1.** `replicate.py` refuses otherwise. The source config routed
   #1 to `stub-defer` as its findings index, and its `CLAUDE.md` said no PR is ever opened for #1,
-  so a replicate would have deferred its only row. Both now name the source repo's #1. The other
-  mentions of #1 name that index by URL or context. The residual risk is a replicate posting
-  findings on its own issue.
+  so a replicate would have deferred its only row. Both now name the source repo's #1. One
+  residual risk is a replicate posting findings on its own issue.
 - **Unchanged:** the preamble already names `${CLAUDE_PLUGIN_ROOT}`. `HERMETIC_TEST_CMD` is `—`
   plus a reason. The fixture `requires` nothing, and its suite runs on the sandbox's system `python3`.
 
@@ -144,16 +143,16 @@ hold is narrower:
 
 | Pin | Value |
 |---|---|
-| Harness commit | `1ed4518` (`harness_tree_clean: true` on every run below) |
-| Fixture base | `4074aad792e28aa965a42b51e0f1a62f67abd2d1` |
-| `fixture_sha256` | `7abae85c52790d5fb8d291c12cde8660172ed79474840718203292bb4743cf46` |
-| `fixture_tree_sha256` | `99bba43c59d4b85daa99a8bf8866fe2b4deb07628f46c86267904de17e081c42` |
+| Harness commit | `2c89de1` (`harness_tree_clean: true` on every run below) |
+| Fixture base | `9a7894a8f638e52c9eef14119b5de6ecf61e8f62` |
+| `fixture_sha256` | `6b5d870457e2a72ff18d25eb8b63fa1439d8bac69565263f0f5ed1fd34505e68` |
+| `fixture_tree_sha256` | `384f9fb10e267b5e0ea6919542bbfc96688196c0e111d05962a6dc9e905ec40c` |
 | Python | the host's `Python 3.12.3`, read-only in the sandbox; no `uv` |
 
 ### Runs
 
-All four commands are in `replicate-fixtures/loop-199/shakedowns.sh`. An earlier pass at `d55b07b`,
-before the round-1 rebinds, gave the same results.
+All four commands are in `replicate-fixtures/loop-199/shakedowns.sh`. Earlier passes at `d55b07b` and
+`1ed4518`, before the last config edits, gave the same results.
 
 | Run | Command | Exit | Result |
 |---|---|---|---|
