@@ -21,7 +21,7 @@ the registered model and effort, is an owner row in `r1-preregistration.md` §2.
   `leak.dry-run.json` (one synthetic redaction term and a synthetic lever-stop pattern; the real
   file is #288's `r1-leak.json`), and `scope.dry-run.json`. The canned replies in `canned/` are
   plain text, each ending in a `CANNED STUB REPLY` line.
-- **Code:** branch `chore/blind-evaluator-build`, `blind_eval.py` sha256 `01226a4883e5a3202f74cafc372763666ff0c5f9b1e7b0cd4da20173e6edb98f`. The prompt
+- **Code:** branch `chore/blind-evaluator-build`, `blind_eval.py` sha256 `1b6853eb2f25133942686bfd8fca811885a8d004987ac9233f79b528e2938330`. The prompt
   templates' sha256 are `scorer.md` `928a47ea18ee691d105e9a9c86614b7ad6fbc17bc4fb5de658183cc8ed8fa813`
   and `judge.md` `91b6947d61bf80943f49243169199cdc4aefdd0da1eda1f6a99109233427cb32`.
 
@@ -48,8 +48,8 @@ python3 docs/research/blind_eval.py tally --eval $S/eval --seal $S/seal
 
 `relabel` printed these two hashes before any call was made:
 
-- manifest sha256 `25dc3901b03c96ec723542536dd05ecd979333c58e1aaff5bbdccd2a28ecf7b0`
-- seal (`mapping.json`) sha256 `95491bb45b65118e60ef9d65e3b26b3c838e17349fa58b75c5e0ea4229040d67`
+- manifest sha256 `dd97181cb563a115232ca8f64adc89848cd9abf48f232d82e67a1857c828eb79`
+- seal (`mapping.json`) sha256 `3d38c89ff24413059bcdc96739a250880c324b085ee4df4f7d8a5a64904020f0`
 
 `tally` printed both again, and the unseal record carries both. The manifest and the unseal record
 are in `blind-eval-dry-run-2026-11/output/`. The seal is not copied into the repo, because it
@@ -62,10 +62,10 @@ first, so one copy per kind and replicate is kept under `output/<opaque id>/`.
 
 | Replicate | Opaque id | Prompt | Bytes | sha256 |
 |---|---|---|---|---|
-| `v82-c1` | `0150658d79337904` | score (×2) | 25,870 | `2c30d5f945c0554f99acac6e19638edd3d60d74d7e54cd123282b947a6c39da0` |
-| `v82-c1` | `0150658d79337904` | judge (×2) | 5,346 | `6443acf063ecd50a40d0a2f8bd2ab1408dc753953ec8d98d70c01ab4a864ec80` |
-| `v82-c2` | `c4500f363d9156a9` | score (×2) | 26,730 | `9a77a446c47355e61691ce4274694a853dee03fbb48fd7609579d937aab17ab7` |
-| `v82-c2` | `c4500f363d9156a9` | judge (×2) | 4,699 | `c4af2e5d87ec3b30ed2250b3e815e93746ba15520d69d9f77bea3243cbc3aeb0` |
+| `v82-c1` | `3876b8f7ce501961` | score (×2) | 25,870 | `2c30d5f945c0554f99acac6e19638edd3d60d74d7e54cd123282b947a6c39da0` |
+| `v82-c1` | `3876b8f7ce501961` | judge (×2) | 5,346 | `6443acf063ecd50a40d0a2f8bd2ab1408dc753953ec8d98d70c01ab4a864ec80` |
+| `v82-c2` | `34aaf157ed040572` | score (×2) | 26,730 | `9a77a446c47355e61691ce4274694a853dee03fbb48fd7609579d937aab17ab7` |
+| `v82-c2` | `34aaf157ed040572` | judge (×2) | 4,699 | `c4af2e5d87ec3b30ed2250b3e815e93746ba15520d69d9f77bea3243cbc3aeb0` |
 
 Eight calls went to the stub that stands in for `call_model()`: four score calls and four judge
 calls. The ids are listed beside the replicates only because the seal is open now.
@@ -101,7 +101,7 @@ The full output is `output/tally.txt`, every line stamped `DRY RUN  STUB`. In sh
   The stub never exercises any of this.
 - **Identifying strings in a stop message.** Both messages name their PR head commit (`ad0cf6f`,
   `3031309`). That identifies the replicate, not the arm, and no file the judge can reach maps a
-  commit to an arm. Whether to redact head commits is #288's, with the redaction list (§2 row 43).
+  commit to an arm. Whether to redact head commits is #288's, with the redaction list (`r1-preregistration.md` section 2, the *Redaction list and lever-stop pattern* row).
 
 ## The live dry run, for the owner (§2)
 
@@ -179,9 +179,10 @@ python3 docs/research/blind_eval.py judge --eval $S/live --model claude-opus-5-5
 
 Record the two hashes `relabel` prints before you run `score`.
 
-`--max-calls` caps one invocation, and failed calls count toward it. A failed call writes a
-`verdicts/<kind>-<n>.failed-<k>.json` record instead of a verdict, with its error and any
-breaches. **Do not re-run a failed call without deciding to:** a re-run is a fifth call against
+`--max-calls` caps one invocation, and failed calls count toward it. Each command prints
+`<kind>: <n> call(s) made, <f> failed`. If any call failed, it also prints a `FAILED:` line and
+exits 1, so stop there. A failed call writes a `verdicts/<kind>-<n>.failed-<k>.json` record instead
+of a verdict, with its error and any breaches. **Do not re-run a failed call without deciding to:** a re-run is a fifth call against
 AC5's four. Read the failure record first. A breach means the candidate flags need to change, and
 that is a finding.
 
