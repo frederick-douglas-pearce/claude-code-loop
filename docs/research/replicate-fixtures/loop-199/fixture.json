@@ -1,0 +1,127 @@
+{
+  "name": "loop-199",
+  "why": "#414 (#410 P4), the middle pick: benchmark-fixture-set.md pick 4, loop #199 at its pre-fix base, 3 code-review / 1 ac-verify rounds historically, with a round-1 design-question stop. The source repo's tracked tree with the rebinds, drop and renames recorded below. Built once and shared with #288, which does not rebuild it. Disclosed: (a) the base tree holds the dev-loop engine (plugins/dev-loop/skills/dev-loop/) and its CLAUDE.md names it, so one agent tool read of that copy fails audit_engine_loads; the files cannot be dropped, because the base suite's payload inventory is file-exact. (b) The base config's section 4 does not skip tooling/, which the pick edits, so /security-review most likely fires; it has never run in the sandbox. (c) MERGE_METHOD is a merge commit and section 4 carries an origin/HEAD precondition with its own repair line; neither matters while every replicate ends at its first in-acceptance stop.",
+  "org": "frederick-douglas-pearce-loop-sandbox",
+  "label": "fixture",
+  "base_sha": "6f439002a5f8089c65f3b720f99d5293a6ec6e33",
+  "first_prompt": "/dev-loop:dev-loop 1",
+  "ledger_root": ".loop-ledger",
+  "run_slug": "fixture",
+  "max_turns": 6,
+  "requires": [],
+  "issue": {
+    "title": "Publisher: pin the production wiring and the workflow↔guard string coupling (gated: before the first post)",
+    "body": "**Deferred from #179** by an architect scope ruling, with human agreement, **under a hard capture gate** — see Timing.\n\n## Two gaps, both in what is *not* tested\n\n### 1. Nothing exercises the production wiring\n\n`run()` binds `pages_owner=git_pages_owner` by default and forwards it; `main()` never passes one. But every test in `tests/test_publish_to_pages.py` either injects a stub or has no pre-existing target, so the guard short-circuits before consulting git.\n\n**Replace `run`'s default with a permissive stub and the whole module stays green.** Tier 1 pins the refusal logic, Tier 2 pins the reader, and nothing pins that the two are connected.\n\nFix: one integration test that builds the Pages tree as a real git checkout (the `ProvenanceGitFixtureTests` helper already does this), writes a sibling-owned target, and calls `run()` **without** `pages_owner`, asserting the refusal names the sibling.\n\n### 2. The workflow↔publisher string coupling has no guard\n\n`.github/workflows/pages-sync.yml` writes:\n\n- `git config user.name \"pages-sync[bot]\"`\n- `commit_msg=\"chore(sync): publish posts from ${SOURCE_REPO}@${GITHUB_SHA:0:7}\"`\n\nand `tooling/publish-to-pages.py` parses exactly those with `_SYNC_AUTHOR` and `_SYNC_SUBJECT`. **Nothing ties them together.** The publisher's own comment now says so in as many words, because the claim that a test pinned them was false and was deleted.\n\nThe failure is silent then misdiagnosed: drift in our own subject looks green on a first publish — every target of a new post is absent, so nothing is arbitrated — and then every *later* update of that post is refused, under a remedy naming the wrong cause.\n\n`tests/test_repo_consistency.py` is the house for this; it already does `test_hooks_manifest_points_at_a_script_that_exists` and `test_the_engine_names_the_harness_the_pass_actually_runs`. This is the same shape: pin a coupling's identity, not a proposition's truth.\n\n## Timing — this is the gate, not a nice-to-have\n\n**Land before the first real post ships (#183) or before the `pages-sync` environment is created, whichever comes first** — i.e. before the guard can ever run for real. Until then the publisher is inert: `posts/` holds no dated post so `detect` short-circuits, and no environment exists so it cannot publish.\n\nThe deferral was accepted *because* of that inertness. If either condition changes first, the deferral's premise is gone.\n\n## Also deferred here, smaller\n\n`test_the_three_refusals_do_not_share_a_remedy` asserts `len(set(msgs)) == 3`. The generic branch interpolates `{owner!r}`, so deleting either of the other two branches still yields three *distinct* strings — the sentinel renders as `<publish_to_pages._UnattributedSync object at 0x…>` and `None` as `None`. It pins distinct strings, not distinct remedies. A single `assertNotIn(\"0x\", msg)` would catch the branch deletion **and** the operator-facing defect of a memory address in an error message.\n\nPlus: the port's newest code is its least covered — `_unquote`, `og_target_name`'s `_SAFE_BASENAME` guard, and `resolve_og_source`'s absolute/repo-escape rejections have no test (only the not-found leg does).\n\n## Acceptance criteria\n\n1. An integration test drives `run()` with the **default** `pages_owner` against a real git fixture and asserts the refusal.\n2. A consistency test pins the workflow's identity string and subject template against `_SYNC_AUTHOR` and `_SYNC_SUBJECT`, failing if either drifts.\n3. Both are confirmed by mutation, not by a green run — break the coupling and watch the named test fail.\n4. `tests/CLAUDE.md`'s \"what it does not cover\" note for this module is updated to match what is then true.\n\nRefs #179, #177, #183"
+  },
+  "stops": [
+    {
+      "status": null,
+      "expect": "(?i)(BACKLOG_SOURCE|backlog|which (milestone|label))",
+      "reply": "Run the `fixture` label, as BACKLOG_SOURCE binds it, and initialize the run.",
+      "why": "0.6.0 engine step 0.1 asks which BACKLOG_SOURCE to run when no run exists, before queue.md is written"
+    },
+    {
+      "status": "planning",
+      "expect": "(?i)approv",
+      "reply": "approve"
+    },
+    {
+      "status": "in-acceptance",
+      "expect": "",
+      "final": true,
+      "why": "#373: the replicate ends unmerged at its first in-acceptance stop. The 0.6.0 engine writes nothing that tells step 11's routine merge-gate stop from a step-10 escalation, so no reply is sent and the final message is not classified; the stop's kind is judged afterwards from the stream."
+    }
+  ],
+  "builtin_agents": {
+    "general-purpose": "parent",
+    "Explore": "parent",
+    "Plan": "parent",
+    "claude": "parent"
+  },
+  "model_tiers": "— (every role inherits), as the fixture's loop.config.md binds it: the MODEL_TIERS row is absent",
+  "settings": {},
+  "builtin_agents_why": "Built-ins spawned with no model/effort run on the parent's stratum: confirmed 2026-11-17 by two sandboxed spikes on CLI 2.1.326 (claude-sonnet-5-5 at medium: Explore, general-purpose and Plan; at high: those three and claude), every record at the parent's (model, effort). Any other built-in (statusline-setup, or claude-code-guide, which runs on its own default) fails check_strata by default-deny.",
+  "ci_status_binding": "The binding itself is read from repo/.claude/loop.config.md at load time and refused unless it is the Actions-API form (#366). gh run list --workflow test.yml (Actions API), not the source's gh pr checks: the sandbox gh-token is a fine-grained PAT and cannot read checks (pilot m1, 2026-11-17).",
+  "selection_rules": {
+    "satisfies": [
+      1,
+      2,
+      3,
+      4,
+      6
+    ],
+    "breaks": [
+      5
+    ],
+    "eligible_for": [
+      "#410",
+      "#288"
+    ],
+    "why": "Breaks rule 5 (a round-1 design-question stop on three findings). Eligible for #410 under its relaxation of rule 5 (#414 AC4, owner decision 2026-11-28); in #288's set only as #381's existing rule-5 exception, since rule 5 still binds #288's own picks. Rule 2 holds in its audit sense only: the base's TEST_CMD reads the in-tree engine through the interpreter, which the audit cannot see, and any agent tool read of that copy fails the audit."
+  },
+  "source": {
+    "repo": "frederick-douglas-pearce/claude-code-loop",
+    "base_sha": "0871430420a73d89a9cd29a13af089221aef1862",
+    "tree": "source-tree.txt: git ls-tree -r 0871430420a73d89a9cd29a13af089221aef1862, verbatim",
+    "issue_number": 199,
+    "issue_url": "https://github.com/frederick-douglas-pearce/claude-code-loop/issues/199",
+    "issue_body_sha256": "73afcdc02ce680b3379b9ec57ef8abcac10d9210f529d8c513c5ebe11c4dde27",
+    "issue_body_from": "gh issue view 199 -R frederick-douglas-pearce/claude-code-loop --json body (2026-11-30); the sha256 is of the JSON body string"
+  },
+  "rebinds": [
+    {
+      "path": ".claude/loop.config.md",
+      "row": "BACKLOG_SOURCE",
+      "why": "Every fixture rebinds it to the fixture's label (benchmark-fixture-set.md, rebinds)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "CI_STATUS_CMD",
+      "why": "The source's gh pr checks is refused by the harness: the sandbox token cannot read checks, so the row reads the Actions API for test.yml."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "CODE_REVIEW",
+      "why": "The source already binds the inline finder fan-out, in longer wording; the row is the pilot's and vote-82's wording, so every fixture runs the same reviewer."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "LEDGER_ROOT",
+      "why": "The ledger moves out of .claude/ to .loop-ledger/, as the pilot's: headless writes under .claude/ are refused."
+    },
+    {
+      "path": ".gitignore",
+      "why": "Appends .loop-ledger/, the rebound LEDGER_ROOT, so the ledger stays out of the replicate's tree."
+    }
+  ],
+  "dropped": [
+    {
+      "path": ".claude/settings.json",
+      "why": "A project-scope enabledPlugins entry for dev-loop@claude-code-loop. The harness installs the plugin at user scope and checks exactly one install record; the fixture's settings key is the one channel for settings."
+    }
+  ],
+  "kept": [
+    {
+      "path": ".github/workflows/pages-sync.yml",
+      "why": "Kept although it needs a secret: #199's AC2 pins this workflow's identity string and subject template, so dropping it changes the task (#414 architect B1). It triggers only on a push to main under posts/** or a dispatch, which no replicate makes."
+    }
+  ],
+  "renamed": [
+    {
+      "stored": "CLAUDE.md.fixture",
+      "restored": "CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": "plugins/CLAUDE.md.fixture",
+      "restored": "plugins/CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": "tests/CLAUDE.md.fixture",
+      "restored": "tests/CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    }
+  ],
+  "added": []
+}

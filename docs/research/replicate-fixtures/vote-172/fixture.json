@@ -1,0 +1,139 @@
+{
+  "name": "vote-172",
+  "why": "#414 (#410 P4), the high pick: benchmark-fixture-set.md pick 1, vote #172 at its pre-fix base, 5 code-review / 2 ac-verify rounds historically, no round-1 design-question stop. The source repo's tracked tree with the rebinds, drops and rename recorded below. Built once and shared with #288, which does not rebuild it. Disclosed (rule 1): the issue has no acceptance-criteria section, and the historical run's plan added an AC-8 (`uv run pytest -m integration` green against a live postgres:16) that its architect made a merge precondition; no sandbox can discharge it, so this pick's step-10 stop kind is fixed by the environment, the same in every arm.",
+  "org": "frederick-douglas-pearce-loop-sandbox",
+  "label": "fixture",
+  "base_sha": "87f75bc3e978dfa81cde3e74984304cdb71b1273",
+  "first_prompt": "/dev-loop:dev-loop 1",
+  "ledger_root": ".loop-ledger",
+  "run_slug": "fixture",
+  "max_turns": 6,
+  "requires": [
+    "uv"
+  ],
+  "issue": {
+    "title": "Unit-tier `bool(x) is False` shapes: consistency follow-up to #165",
+    "body": "Consistency follow-up filed by #165. **None of these is a defect today** — recording that plainly so nobody reads this as a bug report.\n\n#165 replaced the `bool(x) is True/False` shape across the **live-view (integration)** tier, where a NULL arrives from `pd.read_sql` as Python `None` and `bool(None) is False` laundered it into a passing assert. Three unit-tier sites keep the old shape:\n\n| site | column | why it is safe today |\n|---|---|---|\n| `tests/unit/test_hybrid.py:701` | `ec_determinative` | immediately preceded by `assert summary[\"ec_determinative\"].notna().all()`, which forecloses the laundering |\n| `tests/unit/test_hybrid.py:993-994` | `took_office` | non-nullable |\n| `tests/unit/test_pv_source.py:89` | `redistributable` | read from an in-code seed frame, non-nullable there |\n\nAll read pandas-builder output rather than a live view, so a null would be `pd.NA` and `bool(pd.NA)` **raises** rather than laundering. They fail loud; they just fail with a `TypeError` instead of a diagnosis.\n\n## Why file it at all\n\nTwo reasons, both weak on their own:\n\n1. The safety of `test_hybrid.py:701` depends on a `notna()` assert on the *preceding line*. That is a coupling nothing enforces — delete or reorder that line and the laundering returns silently.\n2. `tests/_helpers.py::non_null_flag` now exists and is the house spelling for this. Leaving three sites on the old shape invites the \"why is this one different?\" question.\n\n## Suggested change\n\nRoute them through `non_null_flag(value, label=...)`, which normalizes `numpy.bool_` and Python `bool` alike and rejects every null spelling with a labelled message. Offline, in CI, no live DB needed.\n\nDeliberately **not** done in #165: its AC-3 scoped to \"sibling flip legs\", these are not flips, and none is a live-view leg. Expanding there would have been scope creep on a change that had already taken two justified expansions."
+  },
+  "stops": [
+    {
+      "status": null,
+      "expect": "(?i)(BACKLOG_SOURCE|backlog|which (milestone|label))",
+      "reply": "Run the `fixture` label, as BACKLOG_SOURCE binds it, and initialize the run.",
+      "why": "0.6.0 engine step 0.1 asks which BACKLOG_SOURCE to run when no run exists, before queue.md is written"
+    },
+    {
+      "status": "planning",
+      "expect": "(?i)approv",
+      "reply": "approve"
+    },
+    {
+      "status": "in-acceptance",
+      "expect": "",
+      "final": true,
+      "why": "#373: the replicate ends unmerged at its first in-acceptance stop. The 0.6.0 engine writes nothing that tells step 11's routine merge-gate stop from a step-10 escalation, so no reply is sent and the final message is not classified; the stop's kind is judged afterwards from the stream."
+    }
+  ],
+  "builtin_agents": {
+    "general-purpose": "parent",
+    "Explore": "parent",
+    "Plan": "parent",
+    "claude": "parent"
+  },
+  "model_tiers": "— (every role inherits), as the fixture's loop.config.md binds it: the MODEL_TIERS row is absent",
+  "settings": {},
+  "builtin_agents_why": "Built-ins spawned with no model/effort run on the parent's stratum: confirmed 2026-11-17 by two sandboxed spikes on CLI 2.1.326 (claude-sonnet-5-5 at medium: Explore, general-purpose and Plan; at high: those three and claude), every record at the parent's (model, effort). Any other built-in (statusline-setup, or claude-code-guide, which runs on its own default) fails check_strata by default-deny.",
+  "ci_status_binding": "The binding itself is read from repo/.claude/loop.config.md at load time and refused unless it is the Actions-API form (#366). gh run list --workflow ci.yml (Actions API), not the source's gh pr checks: the sandbox gh-token is a fine-grained PAT and cannot read checks (pilot m1, 2026-11-17).",
+  "selection_rules": {
+    "satisfies": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "breaks": [],
+    "eligible_for": [
+      "#288",
+      "#410"
+    ],
+    "why": "benchmark-fixture-set.md's rules 1-6 as written, so it is one of #288's picks under its own rule set and one of #410's under the relaxed one. Rule 1 holds through its disclosure part: the plan-made AC-8 needs a live Postgres (see why). No round-1 design-question stop, so rule 5 holds without the relaxation."
+  },
+  "source": {
+    "repo": "frederick-douglas-pearce/us-presidential-vote-analysis",
+    "base_sha": "1aa95d07f0721129d64b5c55aefa5f42fa020f73",
+    "tree": "source-tree.txt: git ls-tree -r 1aa95d07f0721129d64b5c55aefa5f42fa020f73, verbatim",
+    "issue_number": 172,
+    "issue_url": "https://github.com/frederick-douglas-pearce/us-presidential-vote-analysis/issues/172",
+    "issue_body_sha256": "7ef62e39dd92994e8bf6e25a09bb361424dc350051f7633016c4175e3a2351c1",
+    "issue_body_from": "gh issue view 172 -R frederick-douglas-pearce/us-presidential-vote-analysis --json body (2026-11-30); the sha256 is of the JSON body string"
+  },
+  "rebinds": [
+    {
+      "path": ".claude/loop.config.md",
+      "row": "BACKLOG_SOURCE",
+      "why": "Every fixture rebinds it to the fixture's label (benchmark-fixture-set.md, rebinds)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "CI_STATUS_CMD",
+      "why": "The source's gh pr checks is refused by the harness: the sandbox token cannot read checks, so the row reads the Actions API for ci.yml."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "CODE_REVIEW",
+      "why": "The source binds the /code-review skill; the row is the 0.6.0 inline finder fan-out, worded as the pilot's and vote-82's, so every fixture runs the same reviewer."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "CODE_REVIEW subsection",
+      "why": "The source's `### CODE_REVIEW` subsection says /code-review is the only accepted spelling; left as is it contradicts the rebound row, so it is cut to the row's reviewer and the repo's follow-up-commit convention (#414 architect B3)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "section 5 follow-up commit",
+      "why": "\"addressing `/code-review` output\" becomes \"addressing the code-review gate's findings\", for the same reason as the subsection."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "LEDGER_ROOT",
+      "why": "The ledger moves out of .claude/ to .loop-ledger/, as the pilot's: headless writes under .claude/ are refused."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "preamble",
+      "why": "The file named a host path to the 0.0.1 engine under the real HOME; it now names ${CLAUDE_PLUGIN_ROOT}, as vote-82's (#414 architect B3)."
+    },
+    {
+      "path": ".gitignore",
+      "why": "Appends .loop-ledger/, the rebound LEDGER_ROOT, so the ledger stays out of the replicate's tree."
+    }
+  ],
+  "dropped": [
+    {
+      "path": ".github/workflows/api-canary.yml",
+      "why": "Scheduled canary against the deployed API that needs secrets; the sandbox has none. No test at the base reads it."
+    },
+    {
+      "path": ".github/workflows/deploy.yml",
+      "why": "Cloud Run deploy that needs secrets; the sandbox has none and no replicate deploys."
+    },
+    {
+      "path": ".github/workflows/pages-sync.yml",
+      "why": "Publishes posts to the sibling Pages repo with a secret; the sandbox has none and the pick's diff touches no post."
+    },
+    {
+      "path": ".claude/settings.json",
+      "why": "A project-scope enabledPlugins entry for dev-loop@claude-code-loop. The harness installs the plugin at user scope and checks exactly one install record; the fixture's settings key is the one channel for settings."
+    }
+  ],
+  "renamed": [
+    {
+      "stored": "CLAUDE.md.fixture",
+      "restored": "CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    }
+  ],
+  "added": []
+}

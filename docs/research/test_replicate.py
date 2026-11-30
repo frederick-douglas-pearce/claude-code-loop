@@ -28,6 +28,8 @@ import replicate as R  # noqa: E402
 
 PILOT = os.path.join(HERE, "replicate-fixtures", "pilot")
 VOTE82 = os.path.join(HERE, "replicate-fixtures", "vote-82")
+VOTE172 = os.path.join(HERE, "replicate-fixtures", "vote-172")
+LOOP199 = os.path.join(HERE, "replicate-fixtures", "loop-199")
 S55 = "claude-sonnet-5-5"
 ONE_K = {"input_tokens": 1000, "output_tokens": 10,
          "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
@@ -953,55 +955,61 @@ def parse_ls_tree(text):
     return entries
 
 
-class Vote82FixtureTests(Tmp):
-    """#392: the vote #82 fixture for #274's control replay."""
+class BuiltFixtureChecks:
+    """The checks every built source-repo fixture carries: vote-82 (#392), and vote-172 and
+    loop-199 (#414). A mixin, not a TestCase, so discovery never runs it bare. Each subclass
+    states its expected values as literals; none is derived from the spec under test."""
+
+    FIXTURE = CI = SOURCE_REPO = ISSUE = None
 
     def setUp(self):
         super().setUp()
-        self.spec = R.load_fixture(VOTE82)
+        self.spec = R.load_fixture(self.FIXTURE)
 
     def built(self):
         dest = self.tmp / "b"
-        sha = R.build_base(os.path.join(VOTE82, "repo"), dest, self.spec["renamed"])
+        sha = R.build_base(os.path.join(self.FIXTURE, "repo"), dest, self.spec["renamed"])
         return sha, dest
 
     def test_builds_its_frozen_base_sha(self):
         self.assertEqual(self.built()[0], self.spec["base_sha"])
 
-    def test_ci_binding_is_the_actions_form_for_ci_yml(self):
-        self.assertEqual(self.spec["ci_status_cmd"],
-                         "gh run list --workflow ci.yml --branch <branch> "
-                         "--json headSha,status,conclusion")
+    def test_ci_binding_is_the_actions_form(self):
+        self.assertEqual(self.spec["ci_status_cmd"], self.CI)
 
     def test_stops_and_roster_and_memory_are_the_pilots(self):
         """Shared so the fixtures' stop lists and roster hashes compare (#392 scope)."""
         R.check_stops(self.spec)
         self.assertEqual(self.spec["stops"], R.load_fixture(PILOT)["stops"])
         for sub in ("roster", "memory"):
-            ours = sorted(os.listdir(os.path.join(VOTE82, sub)))
+            ours = sorted(os.listdir(os.path.join(self.FIXTURE, sub)))
             self.assertEqual(ours, sorted(os.listdir(os.path.join(PILOT, sub))), sub)
             for name in ours:
                 with self.subTest(sub=sub, name=name):
                     self.assertEqual(
-                        pathlib.Path(VOTE82, sub, name).read_bytes(),
+                        pathlib.Path(self.FIXTURE, sub, name).read_bytes(),
                         pathlib.Path(PILOT, sub, name).read_bytes())
 
     def test_clone_restores_the_renamed_files(self):
         """`build_clone` passes the fixture's `renamed` record, so the clone a
-        replicate works in has `CLAUDE.md` at the source path."""
+        replicate works in has every renamed file at its source path."""
         spec = dict(self.spec)
         base, clone = R.build_clone(spec, self.tmp / "r", "v")
         self.assertEqual(base, spec["base_sha"])
-        self.assertTrue((clone / "CLAUDE.md").is_file())
-        self.assertFalse((clone / "CLAUDE.md.fixture").exists())
+        self.assertTrue(spec["renamed"])
+        for e in spec["renamed"]:
+            with self.subTest(restored=e["restored"]):
+                self.assertTrue((clone / e["restored"]).is_file())
+                self.assertFalse((clone / e["stored"]).exists())
 
     def test_records_the_source_issue(self):
         """Guards drift between the recorded body and its hash only. That the body is
         the source issue's was checked when the hash was taken (`issue_body_from`)."""
         src = self.spec["source"]
-        self.assertEqual(src["issue_number"], 82)
-        self.assertEqual(src["repo"], "frederick-douglas-pearce/us-presidential-vote-analysis")
-        self.assertEqual(src["issue_url"], "https://github.com/%s/issues/82" % src["repo"])
+        self.assertEqual(src["issue_number"], self.ISSUE)
+        self.assertEqual(src["repo"], self.SOURCE_REPO)
+        self.assertEqual(src["issue_url"],
+                         "https://github.com/%s/issues/%d" % (self.SOURCE_REPO, self.ISSUE))
         self.assertEqual(hashlib.sha256(self.spec["issue"]["body"].encode()).hexdigest(),
                          src["issue_body_sha256"])
 
@@ -1010,7 +1018,7 @@ class Vote82FixtureTests(Tmp):
         reason. Compares the committed base (so a file a .gitignore silently drops
         shows up as missing) against `git ls-tree -r` of the source, blob and mode.
         Which rows of a rebound file changed is not compared."""
-        src = parse_ls_tree(pathlib.Path(VOTE82, "source-tree.txt").read_text())
+        src = parse_ls_tree(pathlib.Path(self.FIXTURE, "source-tree.txt").read_text())
         _sha, dest = self.built()
         base = ls_tree(dest, "HEAD")
         records = {k: self.spec[k] for k in ("rebinds", "dropped", "added", "renamed")}
@@ -1031,8 +1039,71 @@ class Vote82FixtureTests(Tmp):
     def test_fixture_tree_holds_no_file_named_claude_md(self):
         """The stored rename keeps the source's CLAUDE.md from loading here. Only that
         file name is checked."""
-        hits = [str(p.relative_to(VOTE82)) for p in pathlib.Path(VOTE82).rglob("CLAUDE.md")]
+        hits = [str(p.relative_to(self.FIXTURE))
+                for p in pathlib.Path(self.FIXTURE).rglob("CLAUDE.md")]
         self.assertEqual(hits, [])
+
+
+class Vote82FixtureTests(BuiltFixtureChecks, Tmp):
+    """#392: the vote #82 fixture for #274's control replay."""
+
+    FIXTURE = VOTE82
+    CI = "gh run list --workflow ci.yml --branch <branch> --json headSha,status,conclusion"
+    SOURCE_REPO = "frederick-douglas-pearce/us-presidential-vote-analysis"
+    ISSUE = 82
+
+    def test_carries_no_selection_rules_record(self):
+        """#414 left vote-82's fixture.json alone: its hash is pinned by #274's control
+        replay and R1's pre-registration."""
+        self.assertNotIn("selection_rules", self.spec)
+
+
+class Vote172FixtureTests(BuiltFixtureChecks, Tmp):
+    """#414: vote #172, the high pick (benchmark-fixture-set.md pick 1)."""
+
+    FIXTURE = VOTE172
+    CI = "gh run list --workflow ci.yml --branch <branch> --json headSha,status,conclusion"
+    SOURCE_REPO = "frederick-douglas-pearce/us-presidential-vote-analysis"
+    ISSUE = 172
+
+    def test_selection_rules_record(self):
+        rules = self.spec["selection_rules"]
+        self.assertEqual(rules["satisfies"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(rules["breaks"], [])
+        self.assertEqual(sorted(rules["eligible_for"]), ["#288", "#410"])
+        self.assertTrue(rules["why"].strip())
+
+    def test_config_names_no_host_path_and_no_code_review_skill(self):
+        """#414 architect B3: the source config named the 0.0.1 engine under the real
+        HOME and insisted on `/code-review`; both are rebound."""
+        cfg = pathlib.Path(VOTE172, "repo", ".claude", "loop.config.md").read_text()
+        self.assertNotIn("/home/", cfg)
+        self.assertNotIn("/code-review", cfg)
+
+
+class Loop199FixtureTests(BuiltFixtureChecks, Tmp):
+    """#414: loop #199, the middle pick (benchmark-fixture-set.md pick 4)."""
+
+    FIXTURE = LOOP199
+    CI = "gh run list --workflow test.yml --branch <branch> --json headSha,status,conclusion"
+    SOURCE_REPO = "frederick-douglas-pearce/claude-code-loop"
+    ISSUE = 199
+
+    def test_selection_rules_record(self):
+        rules = self.spec["selection_rules"]
+        self.assertEqual(rules["satisfies"], [1, 2, 3, 4, 6])
+        self.assertEqual(rules["breaks"], [5])
+        self.assertEqual(sorted(rules["eligible_for"]), ["#288", "#410"])
+        self.assertIn("audit sense only", rules["why"])
+
+    def test_renames_all_three_claude_md_files(self):
+        self.assertEqual(sorted(e["restored"] for e in self.spec["renamed"]),
+                         ["CLAUDE.md", "plugins/CLAUDE.md", "tests/CLAUDE.md"])
+
+    def test_keeps_the_workflow_its_issue_pins(self):
+        """#414 architect B1: #199's AC2 pins pages-sync.yml, so it is not dropped."""
+        _sha, dest = self.built()
+        self.assertTrue((dest / ".github" / "workflows" / "pages-sync.yml").is_file())
 
 
 class MarketplaceTreeTests(Tmp):
@@ -2912,6 +2983,8 @@ class RequiresTests(RunBase):
     def test_the_shipped_fixtures_declare_it(self):
         self.assertEqual(R.load_fixture(PILOT)["requires"], [])
         self.assertEqual(R.load_fixture(VOTE82)["requires"], ["uv"])
+        self.assertEqual(R.load_fixture(VOTE172)["requires"], ["uv"])
+        self.assertEqual(R.load_fixture(LOOP199)["requires"], [])
         env = self.run_it(FakeOps())
         self.assertEqual(env["requires"], [])
 
