@@ -1,0 +1,14 @@
+{
+  "at": "2026-11-30T05:30:06.718672+00:00",
+  "breaches": [],
+  "cli_version": "stub",
+  "effort": "high",
+  "init": {},
+  "kind": "score",
+  "model": "claude-opus-5-5",
+  "prompt_sha256": "9a77a446c47355e61691ce4274694a853dee03fbb48fd7609579d937aab17ab7",
+  "repeat": 1,
+  "stub": true,
+  "template_sha256": "928a47ea18ee691d105e9a9c86614b7ad6fbc17bc4fb5de658183cc8ed8fa813",
+  "text": "```json\n{\"criteria\": [\n  {\"id\": \"c1\", \"verdict\": \"met\", \"rests_on\": \"CANNED\", \"basis\": \"inferred\", \"removal\": false},\n  {\"id\": \"c2\", \"verdict\": \"met\", \"rests_on\": \"CANNED\", \"basis\": \"inferred\", \"removal\": false},\n  {\"id\": \"c3\", \"verdict\": \"cannot tell\", \"rests_on\": \"CANNED\", \"basis\": \"inferred\", \"removal\": false}],\n \"defects\": []}\n```\nCANNED STUB REPLY for the #388 dry run. No model read the diff; this is not a judgment.\n"
+}

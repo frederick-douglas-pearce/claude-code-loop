@@ -1,0 +1,19 @@
+{
+  "dry_run": true,
+  "note": "DRY RUN \u2014 not the registered criteria list; the frozen list belongs to #288. Written from vote #82's issue body: its \"Suggested shape\" section and the coupling rule above it (\"They can't be shared by importing one source from the other\").",
+  "pick": "vote-82",
+  "criteria": [
+    {
+      "id": "c1",
+      "text": "A single grain check, asserting one row per (year, state, candidate), lives under usvote/pv/ and takes an error_cls parameter."
+    },
+    {
+      "id": "c2",
+      "text": "A single totals-not-exceeded check lives under usvote/pv/ and takes an error_cls parameter."
+    },
+    {
+      "id": "c3",
+      "text": "Both the MIT and the UCSB transforms call the shared checks instead of their own copies, and neither source imports the other."
+    }
+  ]
+}

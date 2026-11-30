@@ -1,0 +1,8 @@
+{
+  "dry_run": true,
+  "note": "DRY RUN \u2014 a synthetic list. The real redaction list and lever-stop pattern are #288's, at docs/research/r1-leak.json.",
+  "redaction": [
+    "DRY-RUN-SYNTHETIC-TERM"
+  ],
+  "lever_stop_pattern": "DRY-RUN-SYNTHETIC-LEVER-STOP"
+}

@@ -1,0 +1,8 @@
+```json
+{"criteria": [
+  {"id": "c1", "verdict": "met", "rests_on": "CANNED", "basis": "inferred", "removal": false},
+  {"id": "c2", "verdict": "met", "rests_on": "CANNED", "basis": "inferred", "removal": false},
+  {"id": "c3", "verdict": "cannot tell", "rests_on": "CANNED", "basis": "inferred", "removal": false}],
+ "defects": []}
+```
+CANNED STUB REPLY for the #388 dry run. No model read the diff; this is not a judgment.

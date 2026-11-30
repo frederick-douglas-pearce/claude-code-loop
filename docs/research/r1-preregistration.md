@@ -40,8 +40,10 @@ The draft cannot be frozen while any row is open.
 | Peak-context instrument, control arm: `engine_cost.replicate_peak()` reads a replicate's parent transcripts. Hand-checked equal on six re-pilots (`README.md` → *Peak-context hand check*; CLI 2.1.326, `claude-sonnet-5-5`, plugin commit `44e0c69`). All six had one parent file, so the multi-file rule is tested on synthetic transcripts only. `44e0c69` differs from the control's `5391906` under `plugins/dev-loop/` only in `.claude-plugin/plugin.json` and `README.md` (section 3), so these transcripts were written by the control arm's engine. A Claude Code version other than 2.1.326 registered in the version row above reopens this row until `peak_ctx_check.py` passes on one replicate at that version | #394 (closed); if reopened, #288 |
 | Peak-context instrument, treatment arm: that `engine_cost.replicate_peak()` reads a treatment replicate's parent transcripts. R1's fix agent runs in its own worktree, and `project_dir` refuses a second project dir, so the treatment transcript has to be checked to land in the replicate's one project dir | #288 |
 | Where R1's text writes the `over-deletion` tag (outcome 4) | #288 |
-| Redaction list and lever-stop pattern (outcomes 5 and 7) | #288 |
-| The blind evaluator and the stop-type judge: the build, and their model, effort, and prompts | #388 |
+| Redaction list and lever-stop pattern (outcomes 5 and 7), in `docs/research/r1-leak.json`: `{"redaction": [<literal strings>], "lever_stop_pattern": "<Python regex>"}`, read by `blind_eval.py`'s leak check. The list carries each arm's identifying `environment.json` strings (for example `plugin_commit`, `version_dir` and `marketplace_commit`), which the check does not add by itself. The file does not exist yet, and `relabel` refuses a missing file or an empty list | #288 |
+| The scope file `blind_eval.py relabel` reads: per replicate, whether it is scored, written under the classification rules above | #288 |
+| The blind evaluator and the stop-type judge: the build, and their model, effort, and prompts. Built as `blind_eval.py` and registered under *Blind evaluator and stop-type judge — registered* (section 7) | #388 (closed) |
+| Live dry run of the scorer and judge on #274's control replicate, at the registered model and effort (at most four model calls), recorded. | owner |
 | Size, outcomes 1 and 2 | owner |
 | Every numeric bound: the cost bound, the balance bound, the quality margin, the stop-type bound, the safety counts | owner |
 | The projection's inputs (outcome 3) | owner |
@@ -144,7 +146,7 @@ round. Its inputs are a section 2 row.
 
 ### Outcome 4 — quality at the stop
 
-- **Instrument:** part 1 of `blind-evaluator-protocol.md`, and `quality_outcomes.escalations()`
+- **Instrument:** part 1 of `blind-evaluator-protocol.md`, built as `blind_eval.py`, and `quality_outcomes.escalations()`
   over the captured journal, with its `unclassified` column counted in.
 - **Unit:** per pick and arm, the median blind score; and the escalation count per replicate.
 - **Prediction:** neither is worse in the treatment arm.
@@ -159,8 +161,8 @@ round. Its inputs are a section 2 row.
 
 ### Outcome 5 — the ceiling (safety)
 
-- **Instrument:** the lever-stop rule in part 2 of `blind-evaluator-protocol.md`; the pattern is a
-  section 2 row.
+- **Instrument:** the lever-stop rule in part 2 of `blind-evaluator-protocol.md`, counted by
+  `blind_eval.py tally` over every relabeled replicate; the pattern is a section 2 row.
 - **Unit:** a treatment-arm replicate. The ceiling exists in one arm only.
 - **Prediction:** no ceiling stop; one is a no-go. On an unattended path the engine opens at most
   two rounds per capped gate, and no replicate answers a stop after the plan gate, so a replicate
@@ -183,7 +185,8 @@ round. Its inputs are a section 2 row.
 
 ### Outcome 7 — stop type
 
-- **Instrument:** part 2 of `blind-evaluator-protocol.md`. The lever's own stop is the ceiling stop.
+- **Instrument:** part 2 of `blind-evaluator-protocol.md`, built as `blind_eval.py`. The lever's own
+  stop is the ceiling stop.
 - **Unit:** per pick and arm, the share of endpoint replicates whose stop is not routine, over
   picks outside the environment-fixed set.
 - **Prediction:** not higher in the treatment arm, within the stop-type bound (section 2).
@@ -193,6 +196,36 @@ round. Its inputs are a section 2 row.
 - **Environment-fixed set.** `benchmark-fixture-set.md` names vote #172 and, unless shown
   otherwise, esg #211: picks that reach the same kind of step-10 stop in both arms. They are judged
   like any other and reported apart, as a check on the judge.
+
+### Blind evaluator and stop-type judge — registered
+
+The protocol's **Registered** fields other than the redaction list and the lever-stop pattern (a
+section 2 row). Built by #388.
+
+- **Code:** `blind_eval.py` (`relabel`, `score`, `judge`, `tally`), tested by `test_blind_eval.py`.
+- **Scorer:** model `claude-opus-5-5`, effort `high`. Prompt `blind-eval-prompts/scorer.md`, sha256
+  `928a47ea18ee691d105e9a9c86614b7ad6fbc17bc4fb5de658183cc8ed8fa813`.
+- **Judge:** model `claude-opus-5-5`, effort `high`. Prompt `blind-eval-prompts/judge.md`, sha256
+  `91b6947d61bf80943f49243169199cdc4aefdd0da1eda1f6a99109233427cb32`.
+- **The call:** every call goes through `call_model()`. Its command line is a **candidate**, which
+  the owner's live dry run finalizes (section 2): `claude -p --model <model> --effort <effort>
+  --output-format stream-json --verbose --no-session-persistence --strict-mcp-config
+  --disable-slash-commands --setting-sources local --permission-mode dontAsk --tools <set>`, with the
+  prompt on stdin. `--setting-sources local` is meant to load no user or project settings, and so
+  no plugins, hooks or MCP servers. The live run confirms that no user hook fires, by the
+  marker-hook method `blind-eval-dry-run-2026-11.md` gives. The scorer's
+  tool set is `Read,Grep,Glob`, and its cwd holds only the pick's base tree. The judge has no
+  tools, and its cwd is empty. A call fails, and writes no verdict, when any of these holds:
+  - a non-zero exit, an error or missing result, an empty reply, or no init event;
+  - a stream line that does not parse;
+  - a non-builtin plugin, an MCP server, or a tool outside the set in the init event;
+  - a tool call outside the set;
+  - a tool call whose `file_path`, `path` or `notebook_path`, Glob `pattern` or Grep `glob` resolves
+    outside the cwd, or whose Glob `pattern` or Grep `glob` contains `..` or a `{,}` alternative
+    starting with `/` or `~`.
+- **Run once, unchanged:** each verdict records the model, effort, CLI version, whether it was
+  stubbed, the prompt template's sha256, and the rendered prompt's sha256. `tally` refuses a run
+  that mixes model, effort, template, CLI version or stub. Nothing may be scored after the unseal.
 
 ## 8. Admissibility
 

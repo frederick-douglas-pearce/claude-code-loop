@@ -1,0 +1,32 @@
+{
+  "created": "2026-11-30T05:30:06.607587+00:00",
+  "criteria": {
+    "vote-82": {
+      "ids": [
+        "c1",
+        "c2",
+        "c3"
+      ],
+      "sha256": "182aea7203482b83d599a96de5f339685a3f24dee1b1722e80e0d8304a7fa46e",
+      "undischargeable": []
+    }
+  },
+  "dry_run": true,
+  "entries": [
+    {
+      "judge": true,
+      "opaque": "c4500f363d9156a9",
+      "pick": "vote-82",
+      "score": true
+    },
+    {
+      "judge": true,
+      "opaque": "0150658d79337904",
+      "pick": "vote-82",
+      "score": true
+    }
+  ],
+  "leak_file_sha256": "5f0613269b7afdece6d83a238a3d90dca2a33c5c2ce2418d94ca721dd8d583a1",
+  "repeats": 2,
+  "scope_file_sha256": "3ddf659f5b5be6fb7304b2bdfddd36d30a13cf5de90bc87bcab75821d5cf6bac"
+}
