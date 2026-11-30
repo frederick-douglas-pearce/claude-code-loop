@@ -7,9 +7,10 @@ row must be rebound to, and whether its config can be frozen; and which of its a
 the replay's sandbox can discharge. One pick, **vote #82**, is named for
 #274's control replay.
 
-This note is the selection and its reasons. It builds no fixture: #274 builds the control-replay
-pick, and #288 builds the rest. #288's per-pick `fixture.json` is the machine-readable record, so
-nothing here is in a second, machine-readable copy that could drift from it.
+This note is the selection and its reasons. It builds no fixture: #274 built the control-replay
+pick, #414 built picks 1 and 4 for #410's pilot and shares them with #288, and #288 builds the other
+four. Each pick's `fixture.json` is the machine-readable record, so nothing here is in a second,
+machine-readable copy that could drift from it.
 
 **Where the facts come from.** Every SHA, diff size, issue state, workflow and config row below was
 read from git and `gh` on 2026-11-21. Rounds and stop histories were read from each repo's loop
@@ -258,8 +259,15 @@ settles a pick, it says "not established".
 - **In-review halt:** high overall. (a) high; (b) high.
 - **Audit risk no other pick has:** the base's root `CLAUDE.md` describes the engine and names its
   path, and the base tree contains `plugins/dev-loop/skills/dev-loop/`. One tool read of that copy
-  fails the replicate's audit.
-- **CI:** `test.yml` (no secret, no service). Drop `pages-sync.yml` (secret). This diff touches
+  fails the replicate's audit. **Measured, 2026-11-30 (#414):** the session that ran #199's
+  iteration in this repo (parent and 10 subagent transcripts) made 0 tool reads of the in-tree
+  engine and 10 loads from the plugin cache, by `engine_cost.classify`. That is n=1, under engine
+  0.3.0 and in a working tree where the cache copy was the one the skill loaded, so it bounds
+  nothing about a replicate.
+- **CI:** `test.yml` (no secret, no service). Keep `pages-sync.yml`, although it needs a secret:
+  #199's AC2 pins that workflow's identity string, so dropping it changes the task. It runs only on
+  a push to `main` under `posts/**` or a dispatch, which no replicate makes. (This line said "drop"
+  until #414 built the fixture.) This diff touches
   `tooling/publish-to-pages.py`, which is in the path filters of `humanizer-guard.yml` and
   `og-card-guard.yml`, so both would run on the PR; `prettier.yml` runs on every PR.
 - **Config:** frozen with named rebinds. `HERMETIC_TEST_CMD` is `—` plus a reason.
@@ -367,6 +375,36 @@ historical in-review stops and the audit risk above) and esg #211 (a recent engi
 historical cap stop, a 91 MB tree and a `torch` install). The plan recommended #82, and the human's
 approval at the plan gate named no other pick.
 
+## Built for #410's pilot and shared with #288 (#414)
+
+#410's pilot needs a fixture at each complexity level, and only vote #82 was built. #414 built a
+high and a middle pick once, for both #410 and #288; #288 does not rebuild them (owner decision
+2026-11-28).
+
+| Pick | Fixture | Tier | Rules (`fixture.json` → `selection_rules`) |
+|---|---|---|---|
+| 1, vote #172 | `replicate-fixtures/vote-172/` | high (5 / 2) | 1–6; eligible for #288 and #410 |
+| 4, loop #199 | `replicate-fixtures/loop-199/` | middle (3 / 1) | 1–4 and 6, breaks 5; rule 2 in its audit sense only |
+
+**Rule 5 is relaxed for #410 only** (owner decision 2026-11-28). Its reason, that a round-1
+design-question stop halts a replicate before R1 acts, stops applying once #412 answers that stop.
+Rule 5 still binds #288's own picks; loop #199 is in #288's set only as this note's existing
+rule-5 exception (pick 4, *Why it is here*).
+
+**Why these two.** Every esg pick was ruled out on build cost: the bases of #211 and #74 are 91 MB
+and 134 MB of tracked files, including 20–29 MB model binaries. A fixture's `repo/` is committed
+here, and `replicate.py run` pushes a `git archive` of this whole repo at the plugin pin as every
+replicate's marketplace, so a fixture is re-pushed by each replicate whose pin postdates it. That
+left one candidate per tier. Builds and model-free shakedowns: `p4-fixtures-shakedown-2026-11.md`.
+
+## Limitations
+
+**This is the one statement of the set's coverage limit, and every result drawn from these fixtures
+carries it** (#414 AC5; #413's protocol variant, which P5 and P6 results are written from, is where
+it is required): rule 2 excludes every loop-repo issue that edits or guards the engine, so the
+high-complexity end is under-sampled, and multi-site engine prose (the work the owner's heuristic
+sends to Fable) is not in the set.
+
 ## Considered and not picked
 
 - **loop, rule 2 (the issue reads or edits the engine):** #44, #121, #28, #120, #23, #29, #31, #60,
@@ -421,6 +459,7 @@ Facts with their evidence. None decides anything; each is #382's to use or not.
 
 ## Scope
 
-This note selects and records. Vote #82's fixture directory is
-`replicate-fixtures/vote-82/` (#392, shakedowns in `vote-82-shakedown-2026-11.md`); building the
-others is #288's job.
+This note selects and records. Built so far: vote #82 (`replicate-fixtures/vote-82/`, #392;
+shakedowns in `vote-82-shakedown-2026-11.md`), vote #172 and loop #199
+(`replicate-fixtures/vote-172/` and `loop-199/`, #414; shakedowns in
+`p4-fixtures-shakedown-2026-11.md`). Building the other four is #288's job.
