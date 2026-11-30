@@ -224,7 +224,8 @@ section 2 row). Built by #388.
   - a tool call outside the set;
   - a tool call whose `file_path`, `path` or `notebook_path`, Glob `pattern` or Grep `glob` resolves
     outside the cwd, or whose Glob `pattern` or Grep `glob` contains `..`, a bracket expression, a
-    component made only of `.` and `?`, or a `{,}` alternative starting with `/` or `~`.
+    component made only of `.` and `?`, a `{,}` alternative starting with `/` or `~`, or nested
+    or unbalanced braces. Only the text between a group's braces is an alternative.
 
   `relabel` also refuses an evaluation directory with a `CLAUDE.md` in any ancestor directory.
 - **Reading a reply:** a reply's one fenced `json` block is its verdict. A reply with none, or with
