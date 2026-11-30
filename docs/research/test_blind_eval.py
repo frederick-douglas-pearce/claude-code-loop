@@ -561,6 +561,12 @@ class CallTests(Case):
             ("brace climb", [INIT, tool("Glob", {"pattern": "{a.py,../../work/*/diff.patch}"})], "can climb out"),
             ("brace abs", [INIT, tool("Glob", {"pattern": "{a,/etc/*}"})], "can climb out"),
             ("brace home", [INIT, tool("Grep", {"pattern": "x", "glob": "{a,~/x}"})], "can climb out"),
+            ("brace abs first", [INIT, tool("Glob", {"pattern": "{/etc/*,a}"})], "can climb out"),
+            ("brace abs mid-path", [INIT, tool("Glob", {"pattern": "x/{a,/etc}/*"})], "can climb out"),
+            ("brace second group", [INIT, tool("Glob", {"pattern": "{a,b}/{c,~/x}"})], "can climb out"),
+            ("brace nested", [INIT, tool("Glob", {"pattern": "{a,{b,/etc}}"})], "can climb out"),
+            ("brace unclosed", [INIT, tool("Glob", {"pattern": "{a,/etc"})], "can climb out"),
+            ("brace stray close", [INIT, tool("Glob", {"pattern": "a}/x"})], "can climb out"),
             ("bracket", [INIT, tool("Glob", {"pattern": "[.][.]/x"})], "can climb out"),
             ("question marks", [INIT, tool("Glob", {"pattern": "??/??/manifest.json"})], "can climb out"),
             ("memory shape", [dict(INIT, memory_paths=["x"])], "memory_paths not readable"),
@@ -582,6 +588,11 @@ class CallTests(Case):
         self.assertIn("memory loaded from: %s" % mem, res["breaches"])
         res, _, _ = self.run_stream([INIT, tool("Glob", {"pattern": "src/**/*.py"}), assistant("v"), OK])
         self.assertTrue(res["ok"], res["breaches"])          # ordinary wildcards pass
+        # the live dry run's false positive: the text after `}` is path, not an alternative
+        for name, inp in (("glob", {"pattern": "src/{mit,ucsb}/*.py"}),
+                          ("grep", {"pattern": "x", "path": "src/usvote", "glob": "{mit,ucsb}/*.py"})):
+            res, _, _ = self.run_stream([INIT, tool(name.capitalize(), inp), assistant("v"), OK])
+            self.assertTrue(res["ok"], (name, res["breaches"]))
         # a Grep regex starting with "/" is not a path
         res, _, _ = self.run_stream([INIT, tool("Grep", {"pattern": "/api/v1"}), assistant("v"), OK])
         self.assertTrue(res["ok"], res["breaches"])

@@ -183,8 +183,10 @@ Record the two hashes `relabel` prints before you run `score`.
 `<kind>: <n> call(s) made, <f> failed`. If any call failed, it also prints a `FAILED:` line and
 exits 1, so stop there. A failed call writes a `verdicts/<kind>-<n>.failed-<k>.json` record instead
 of a verdict, with its error and any breaches. **Do not re-run a failed call without deciding to:** a re-run is a fifth call against
-AC5's four. Read the failure record first. A breach means the candidate flags need to change, and
-that is a finding.
+AC5's four. Read the failure record first. A breach is a finding either way, but there are two
+kinds: the call really got past the isolation, so the candidate flags need to change, or the
+breach check refused a call that stayed inside the cwd, so the check needs fixing. Check the
+stream's tool calls to tell which one it was.
 
 `scope.dry-run.json` also names `v82-c2`. `relabel` ignores scope entries for replicates it was
 not given.

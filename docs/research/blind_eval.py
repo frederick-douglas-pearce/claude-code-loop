@@ -517,6 +517,30 @@ def resolve_under(base, p):
     return p if os.path.isabs(p) else os.path.join(base, p)
 
 
+def brace_alternatives(v):
+    """Every alternative inside a `{...}` group of glob `v`, or None when its
+    braces are nested or unbalanced, which the caller refuses. Only the text
+    between the braces is an alternative: in `{mit,ucsb}/*.py` the `/*.py` is
+    the rest of the path, not a third alternative."""
+    alts, group = [], None
+    for ch in v:
+        if ch == "{":
+            if group is not None:
+                return None
+            group = [""]
+        elif ch == "}":
+            if group is None:
+                return None
+            alts.extend(group)
+            group = None
+        elif group is not None:
+            if ch == ",":
+                group.append("")
+            else:
+                group[-1] += ch
+    return None if group is not None else alts
+
+
 def stream_breaches(events, cwd, tools, unparseable=0):
     """What the stream shows that the isolation should have prevented.
 
@@ -526,8 +550,9 @@ def stream_breaches(events, cwd, tools, unparseable=0):
     `file_path`, `path` and `notebook_path`; and Glob's `pattern` and Grep's
     `glob`, read as paths under the call's `path` (or the cwd), and refused
     outright if they contain `..`, a bracket expression, a component of only
-    `.` and `?` (`??` can match `..`), or a `{,}` alternative starting with `/`
-    or `~`, since those defeat the path arithmetic. `*` and `**` are taken to
+    `.` and `?` (`??` can match `..`), a `{,}` alternative starting with `/`
+    or `~`, or nested or unbalanced braces, since those defeat the path
+    arithmetic. `*` and `**` are taken to
     follow the usual rule that a wildcard does not match `..`. Grep's `pattern`
     is a regex and is not read as a path. The init event's `memory_paths` (the
     auto-memory directory) is a breach when it holds any file, since that memory
@@ -574,10 +599,10 @@ def stream_breaches(events, cwd, tools, unparseable=0):
                 v = inp.get(key)
                 if not isinstance(v, str):
                     continue
-                alts = re.split(r"[{},]", v)
+                alts = brace_alternatives(v)
                 parts = re.split(r"[/{},]", v)
-                if ".." in v or "[" in v or "]" in v \
-                        or any(a.startswith(("/", "~")) for a in alts[1:]) \
+                if ".." in v or "[" in v or "]" in v or alts is None \
+                        or any(a.startswith(("/", "~")) for a in alts) \
                         or any(len(c) >= 2 and set(c) <= set(".?") for c in parts):
                     out.append("pattern that can climb out of the cwd: %s" % v)
                 paths.append(resolve_under(base, v))
