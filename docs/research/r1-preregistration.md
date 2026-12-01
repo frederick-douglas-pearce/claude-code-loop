@@ -24,9 +24,9 @@ The draft cannot be frozen while any row is open.
 | Field | Owed by |
 |---|---|
 | Treatment commit and `--version-dir` | #288 |
-| Harness commit, certified and with the `stop/` capture. The last certified commit, `f868f97`, predates the capture. | #274's re-certification |
+| Harness commit, certified and with the `stop/` capture: **`ac8f56b`**, certified by `rp4-h2` (`control-replay-2026-11.md`) | #274 (closed) |
 | Claude Code version | owner |
-| `fixture_sha256` and `fixture_tree_sha256` per pick | #274 for vote #82; #288 for the rest |
+| `fixture_sha256` and `fixture_tree_sha256` per pick. Vote #82: `55de8307e6f43cd3fbe27504665701a3517ce218d41829c735be5dee0090051a` and `ff83bb082ac9456a4a3b7c6edb6fb9b27761ff8a3adca83f3b6d50f1984b4c8f` (`control-replay-2026-11.md`) | #274 for vote #82 (closed); #288 for the rest |
 | Stratum `(model, effort)` | owner |
 | k (appendix A: at least 3) | owner |
 | Replacement cap, and where in the schedule a replacement runs | owner |
