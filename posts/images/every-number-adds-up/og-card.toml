@@ -1,0 +1,31 @@
+# OG-card brief for posts/2026-12-02-every-number-adds-up.md.
+#
+# Render:
+#     uv run tooling/render-og-card.py posts/images/every-number-adds-up/og-card.toml
+
+[card]
+title = ["Every Number Adds Up", "The Business Analyst on My Agent Team"]
+subhead = "Three counts of one election can all be right. The labels have to say which is which."
+series_mark = "A Cross-Functional Team of One"
+
+[[panel]]
+label = "One word for three counts"
+sublabel = "the 2000 election"
+mono = true
+rows = [
+  ["electoral votes", "538"],
+  ["electoral votes", "537"],
+  ["electoral votes", "537"],
+  ["which is right?", "unclear"],
+]
+
+[[panel]]
+label = "One name for each count"
+sublabel = "the same numbers"
+mono = true
+rows = [
+  ["appointed", "538"],
+  ["cast", "537"],
+  ["counted", "537"],
+  ["which is right?", "all three"],
+]
