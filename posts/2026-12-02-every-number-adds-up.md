@@ -1,7 +1,7 @@
 ---
 layout: post
 title: "Every Number Adds Up: The Business Analyst on My Agent Team"
-date: 2026-12-02 09:00:00-0800
+date: 2026-12-02 02:00:00-0800
 description: "Two reports can show different numbers with the same labels and both be right. Why my agent team has a business analyst whose job is making sure every reader knows what each number means."
 categories: ["claude-code-loop"]
 tags: ["claude-code", "dev-loop", "agents", "glossary", "ba", "method"]
