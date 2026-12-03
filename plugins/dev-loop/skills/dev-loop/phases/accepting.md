@@ -13,17 +13,15 @@ this gate's fail-safe half (core's preamble).
 
 ## Step 10 — the procedure
 
-Run the AC-verifier (below): a fresh check that the diff
-satisfies EVERY acceptance
-criterion — verify state, not your claim. If gaps, fix and re-verify **once**: round 1 was the
-gate's own first run, so that re-verify is **round 2 of this gate's 2-round cap**, and if it comes
-back dirty, escalate (stop record: `acceptance-escalation`). **The re-verify is a fresh instance,
-never the author of the fix**
-(Fresh-re-check invariant, under Gates: a new spawn, not you and not the round-1 agent
-re-contacted). Spawn the verifier, and a Class A re-verify, with the `model` and `effort`
-`MODEL_TIERS` resolves for role `ac-verify` (core → Tool surface → Model tiers).
-**"Gaps" means a finding of either class** — an unmet criterion or a surviving
-mutant both send you back to fix and re-verify under the same cap.
+Run the AC-verifier (below): a fresh check that the diff satisfies EVERY acceptance criterion —
+verify state, not your claim. If gaps, fix and re-verify **once**: round 1 was the gate's own first
+run, so that re-verify is **round 2 of this gate's 2-round cap**, and if it comes back dirty,
+escalate (stop record: `acceptance-escalation`). **The re-verify is a fresh instance, never the
+author of the fix** (Fresh-re-check invariant, under Gates: a new spawn, not you and not the round-1
+agent re-contacted). Spawn the verifier, and a Class A re-verify, with the `model` and `effort`
+`MODEL_TIERS` resolves for role `ac-verify` (core → Tool surface → Model tiers). **"Gaps" means a
+finding of either class** — an unmet criterion or a surviving mutant both send you back to fix and
+re-verify under the same cap.
 
 **This gate is last, so it owns its own commit boundary — there is no later step that will pick its
 fixes up.** Every earlier gate's fixes flowed into a commit downstream of it; nothing sits between
@@ -82,9 +80,8 @@ failing the other.
    parameterizing it is a pending change.) **If `$BASE` is empty** — the base ref does not resolve,
    or the histories are unrelated, which exits non-zero with *no* stderr at all — STOP and escalate
    **to the human** (stop record: `gate-error`). That is an environment fault, not an AC gap, so it
-   does **not** consume one of this
-   gate's two rounds; journal the failing command as a `- gate-error:` line (Gate-outcome invariant)
-   and do NOT run the diff.
+   does **not** consume one of this gate's two rounds; journal the failing command as a
+   `- gate-error:` line (Gate-outcome invariant) and do NOT run the diff.
 
    **Verifier runs** (from the repo root — prefix with `git -C "$(git rev-parse --show-toplevel)"`
    if the working directory may be elsewhere):
@@ -270,19 +267,17 @@ does technically lift it — that is what it is for — but it is the escalated 
 is the human's choice for a tree that genuinely cannot be isolated. Reaching for it to quiet a copy
 that was *supposed* to be isolated and was not is the one use it must never have.
 
-**If the isolated copy cannot be used — whichever of the three preconditions failed — the
-fallback is in-tree mutation with BOTH compensating controls —
-explicit-path staging (step 6) **and** the restore journal (below) — and never in-tree mutation
-alone.** But **do not take that rung on your own judgment.** It moves a deliberately-destructive
-operation onto the tree holding the human's uncommitted work, which is a destructive and
-irreversible action, so the Escalation rubric applies: **escalate to the human and let them choose
-it.** (stop record: `acceptance-escalation`) If they decline, the pass was due and produced no
-verdict, so emit
+**If the isolated copy cannot be used — whichever of the three preconditions failed — the fallback
+is in-tree mutation with BOTH compensating controls — explicit-path staging (step 6) **and** the
+restore journal (below) — and never in-tree mutation alone.** But **do not take that rung on your
+own judgment.** It moves a deliberately-destructive operation onto the tree holding the human's
+uncommitted work, which is a destructive and irreversible action, so the Escalation rubric applies:
+**escalate to the human and let them choose it.** (stop record: `acceptance-escalation`) If they
+decline, the pass was due and produced no verdict, so emit
 `- gate-error: acceptance (Class B) — isolated copy unusable: <TEST_CMD unrunnable | change under
-verification not present | copy not attributed as a distinct tree> — <first line of the error>` and
-STOP (stop record: `gate-error`). **One gate-error shape covers all three preconditions**, so
-widening the ladder never needs a
-second spelling.
+verification not present | copy not attributed as a distinct tree> — <first line of the error>`
+and STOP (stop record: `gate-error`). **One gate-error shape covers all three preconditions**, so
+widening the ladder never needs a second spelling.
 
 **Note the ladder for an attribution failure specifically, because it is the one that usually
 resolves without escalating.** A refusal means *this* copy was not isolated, which is ordinarily
@@ -407,14 +402,14 @@ lets a result read as a different result:
 | `5` | unattributed — `--root` is not isolated from `--parent-root`: the same tree, or the parent's tree lying inside it. Refused before any target was resolved, any snapshot taken, or any test run | not a pass and **never `=0`**, and never `n/a` — the ladder above owns what this row does not restate. Re-materialize the copy and re-run. `--in-tree-authorized` is **not** your remedy — it is the human's escalated rung for a tree that cannot be isolated at all |
 
 **Exit 4 has two shapes and they take opposite actions, which is why the row above sends you to the
-error text first.** Where the harness reports that it **refused** to restore because the file changed
-underneath it, the snapshot no longer describes that file: writing it back destroys whatever changed
-it, which is the one harm this entire envelope exists to prevent. **Escalate; do not restore.**
-(stop record: `acceptance-escalation`) Where
-the restore merely failed, the snapshot still describes "before" and repairing from it is correct.
-The general rule, of which the missing-snapshot case (the `- Restore:` line) is the other instance:
-**a snapshot is safe repair material only while it still describes the file's pre-mutation state — a
-snapshot that has been overtaken is as gone as one that was never taken.**
+error text first.** Where the harness reports that it **refused** to restore because the file
+changed underneath it, the snapshot no longer describes that file: writing it back destroys whatever
+changed it, which is the one harm this entire envelope exists to prevent. **Escalate; do not
+restore.** (stop record: `acceptance-escalation`) Where the restore merely failed, the snapshot
+still describes "before" and repairing from it is correct. The general rule, of which the
+missing-snapshot case (the `- Restore:` line) is the other instance: **a snapshot is safe repair
+material only while it still describes the file's pre-mutation state — a snapshot that has been
+overtaken is as gone as one that was never taken.**
 
 **Interrupted-pass recovery — keyed on the artifacts, never on the journal.** A later invocation can
 land on a tree holding live mutations, or on snapshots with no pass left to own them. Key recovery
@@ -431,12 +426,12 @@ worktree list`, so **neither of the checks you would reach for first will find i
 dir. A pass that exits normally prints the retained path; the case that matters most is the one that
 does not (below), which is why the location is written here rather than left to the report.
 
-Do **not** key it on an
-unclosed `- mutation-pass: started`-style journal line: `progress.md` is append-only and a human
-repair never comes back to close the entry, so such a line stays unclosed forever and would license
-restoring a stale snapshot over live work. **The journal line is audit, not state.** Restore from
-the snapshots, never with `git checkout`/`git restore` (above); if the snapshots are what went
-missing, the safe repair is gone — escalate to the human (stop record: `ledger-state`).
+Do **not** key it on an unclosed `- mutation-pass: started`-style journal line: `progress.md` is
+append-only and a human repair never comes back to close the entry, so such a line stays unclosed
+forever and would license restoring a stale snapshot over live work. **The journal line is audit,
+not state.** Restore from the snapshots, never with `git checkout`/`git restore` (above); if the
+snapshots are what went missing, the safe repair is gone — escalate to the human (stop record:
+`ledger-state`).
 
 **A retained snapshot is a *candidate*, not a verdict — and it is not self-describing.** The
 directory self-clears per run, but nothing scopes it to *this* iteration: a pass that died weeks ago
@@ -459,12 +454,12 @@ from its snapshot by exactly some spec entry's `find`→`replace`? — never by 
 or its ordering, which nothing pins.
 
 **Then treat "different" as a trigger, not an authorization.** Identical is a sound conclusion: the
-file is intact and restoring would be a no-op anyway — delete the snapshot and move on. Different has
-three causes — a live mutation, a human edit since the snapshot, or both — and the comparison cannot
-separate them. Inspect the difference: restore only where it is the mutation and nothing else, and
-**escalate wherever anything else is in there** (stop record: `ledger-state`), because that is the
-overtaken-snapshot case above.
-A snapshot you cannot attribute to a specific file **in this repository** is never written anywhere.
+file is intact and restoring would be a no-op anyway — delete the snapshot and move on. Different
+has three causes — a live mutation, a human edit since the snapshot, or both — and the comparison
+cannot separate them. Inspect the difference: restore only where it is the mutation and nothing
+else, and **escalate wherever anything else is in there** (stop record: `ledger-state`), because
+that is the overtaken-snapshot case above. A snapshot you cannot attribute to a specific file **in
+this repository** is never written anywhere.
 
 **One case the artifacts do not cover, stated plainly because a silent gap here is the whole
 hazard:** a pass killed by a signal runs no cleanup and prints nothing, so the mutation stays in the
@@ -476,16 +471,15 @@ and land in separate `- Budget:` slots (`ac-findings` and `mutation-survivors` �
 the Budget line). Say explicitly whether Class B was due, and if not, why.
 
 **A Class B finding is not merely recorded — it blocks, exactly as a Class A gap does.** Strengthen
-the guard (assert the *mechanism*, per the mechanism blockquote, not the outcome) and re-verify, within the
-same 2-round cap; past that, escalate (stop record: `acceptance-escalation`). **That re-verify is a
-fresh instance, never the author of the
-strengthened guard** (Fresh-re-check invariant, under Gates) — this leg needs saying separately
-because it is the one place a *guard* is what got fixed, and a guard confirmed by the person who
-just wrote it is precisely the defect Class B exists to catch. Recording a finding and proceeding is
-not compliance — a finding "reported as prominently as a bug" that no step acts on is a bug report
-filed into a drawer.
-**An unresolved Class B finding at the merge gate is an always-escalate condition (step 11), so a
-row carrying one is never auto-merge-eligible** however graduated its route.
+the guard (assert the *mechanism*, per the mechanism blockquote, not the outcome) and re-verify,
+within the same 2-round cap; past that, escalate (stop record: `acceptance-escalation`). **That
+re-verify is a fresh instance, never the author of the strengthened guard** (Fresh-re-check
+invariant, under Gates) — this leg needs saying separately because it is the one place a *guard* is
+what got fixed, and a guard confirmed by the person who just wrote it is precisely the defect Class
+B exists to catch. Recording a finding and proceeding is not compliance — a finding "reported as
+prominently as a bug" that no step acts on is a bug report filed into a drawer. **An unresolved
+Class B finding at the merge gate is an always-escalate condition (step 11), so a row carrying one
+is never auto-merge-eligible** however graduated its route.
 
 **A clean Class B after a dirty one is a valid and valuable result** — do not read "nothing this
 time" as the gate going soft.

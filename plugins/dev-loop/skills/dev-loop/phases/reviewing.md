@@ -271,10 +271,9 @@ sweep's edits, at no extra round.
    promote.** Every such path is one the currency clause's existing exemption already covers — the
    swept set is a **subset** of the exempt set, never a widening of it (Gates → currency) — so the
    sweep re-arms nothing **by definition**. It is not given an exemption of its own and **must never
-   be given one**. Inherit that clause's default-deny with it: **if you
-   cannot tell whether a path is source or a test, it is — do not sweep it.** If a sweep edit would
-   land anywhere outside that set, **a finding was misclassified: escalate, do not apply.** (stop
-   record: `review-cap`)
+   be given one**. Inherit that clause's default-deny with it: **if you cannot tell whether a path
+   is source or a test, it is — do not sweep it.** If a sweep edit would land anywhere outside that
+   set, **a finding was misclassified: escalate, do not apply.** (stop record: `review-cap`)
 3. **Journal what it applied** — the `- Editorial:` line (Ledger format → progress.md), whose
    enumerated spellings include the case where there was nothing to sweep.
 

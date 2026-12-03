@@ -40,17 +40,16 @@ it, or STOP.** If you cannot tell which kind a pointer is, it is operative.
 
 **What holds without each unit loaded.** A unit you have not loaded never makes its step pass and
 never lets its gate be skipped. Per unit:
-- `accepting` — the acceptance gate (step 10) cannot run without the unit, so it has no verdict
-  and the row cannot merge: journal a `- gate-error:` and escalate to the human (Gate-outcome
-  invariant) (stop record: `gate-error`). On Resume, if the unfinished-mutation check sends you to
-  the unit and it is not
-  loaded, that is a STOP (stop record: `load-failure`): touch nothing in the tree, and never
-  `git restore`.
+- `accepting` — the acceptance gate (step 10) cannot run without the unit, so it has no verdict and
+  the row cannot merge: journal a `- gate-error:` and escalate to the human (Gate-outcome invariant)
+  (stop record: `gate-error`). On Resume, if the unfinished-mutation check sends you to the unit and
+  it is not loaded, that is a STOP (stop record: `load-failure`): touch nothing in the tree, and
+  never `git restore`.
 - `plan-gate-inferred` — on a run that owes the record, the posture still reads `always` (step 5).
   Write no `- Plan-gate-inferred:` block and never the `plan-gate:` field: STOP and tell the human
   that the run's header states no posture it can read (stop record: `load-failure`).
-- `plan-template` — at step 3, write no `issue-<N>.plan.md` and do not change the row's status:
-  STOP and tell the human (stop record: `load-failure`).
+- `plan-template` — at step 3, write no `issue-<N>.plan.md` and do not change the row's status: STOP
+  and tell the human (stop record: `load-failure`).
 - `record-templates` — write neither record, and take no further action in the step whose read
   failed; at step 12, do not change the row's status. STOP and tell the human (stop record:
   `load-failure`).
@@ -74,22 +73,18 @@ invocation resumes correctly.
 ### 0. Load or initialize state
 1. Identify the active run (most recent `LEDGER_ROOT/<run>/`). If none exists, ask the user which
    `BACKLOG_SOURCE` (milestone/label/`TODO.md`) to run (stop record: `init-backlog`), then **read
-   the `reference` unit now**
-   — `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/reference/initialization.md`, in full, under the load
-   protocol (preamble), before creating any run state under `LEDGER_ROOT` (the stop record is not
-   run
-   state) — and INITIALIZE per its
-   Initialization procedure. Otherwise find the **most recent** run-state sentinel in
-   `progress.md` — the
-   last of `{RUN COMPLETE, RUN PARKED, RUN RESUMED}` by append order (the log is append-only, so
-   a superseded sentinel still sits above; last one wins) — and act only on it. **Find it by
-   searching the file for those three strings and taking the last hit that is a sentinel; never
-   bulk-read the journal.** A bulk read is capped silently and drops the end, where last-wins puts
-   the answer; a sentinel the journal *discusses* in prose is not one. If you cannot tell
-   which hits are sentinels, or cannot confirm the search covered the whole file, **STOP and ask
-   the human** (stop record: `ledger-state`) — acting on the wrong sentinel either re-enters a
-   terminal run or releases a park
-   nothing released. Then:
+   the `reference` unit now** — `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/reference/initialization.md`,
+   in full, under the load protocol (preamble), before creating any run state under `LEDGER_ROOT`
+   (the stop record is not run state) — and INITIALIZE per its Initialization procedure. Otherwise
+   find the **most recent** run-state sentinel in `progress.md` — the last of
+   `{RUN COMPLETE, RUN PARKED, RUN RESUMED}` by append order (the log is append-only, so a
+   superseded sentinel still sits above; last one wins) — and act only on it. **Find it by searching
+   the file for those three strings and taking the last hit that is a sentinel; never bulk-read the
+   journal.** A bulk read is capped silently and drops the end, where last-wins puts the answer; a
+   sentinel the journal *discusses* in prose is not one. If you cannot tell which hits are
+   sentinels, or cannot confirm the search covered the whole file, **STOP and ask the human** (stop
+   record: `ledger-state`) — acting on the wrong sentinel either re-enters a terminal run or
+   releases a park nothing released. Then:
    - `RUN COMPLETE` (see Convergence) → report done and STOP (stop record: `run-state`); do not
      re-scan (the run is terminal).
    - `RUN PARKED — awaiting <condition>` (see Convergence) — the run finished all *workable* rows
@@ -100,25 +95,22 @@ invocation resumes correctly.
        `parked` rows whose `awaiting:` condition the human named; leave rows still gated on *other*
        conditions `parked` with their markers intact (if which rows a release covers is ambiguous,
        ask (stop record: `ledger-state`) — do NOT flip all, that would prematurely release a
-       still-unmet gate). Append a `RUN
-       RESUMED` sentinel (now last-wins) and continue to step 0.2; any rows left parked simply
-       re-append `RUN PARKED` at the next step-1 pass (last-wins over `RUN RESUMED`), which the
-       existing machinery handles. A bare re-fire (e.g. the `/loop` driver) does NOT release the
-       park.
+       still-unmet gate). Append a `RUN RESUMED` sentinel (now last-wins) and continue to step 0.2;
+       any rows left parked simply re-append `RUN PARKED` at the next step-1 pass (last-wins over
+       `RUN RESUMED`), which the existing machinery handles. A bare re-fire (e.g. the `/loop`
+       driver) does NOT release the park.
      - **Otherwise take the cheap parked path (no full re-scan):** read `queue.md`, take
        `progress.md` by the same searched read (never a bulk one — this is the path that exists to
        be cheap, and the journal is the largest file in the ledger), **emit the plan-gate inference
        record if it is owed** (Ledger format → `progress.md` → `- Plan-gate-inferred:`, which states
        when it is owed and which unit to read) — before the reconciliation below, which can stop for
-       a human answer — run the step-1 roster
-       reconciliation (the one scan a parked run still owes —
+       a human answer — run the step-1 roster reconciliation (the one scan a parked run still owes —
        this is how `BACKLOG_SOURCE` drift is still caught), then **re-derive selectability from
        `queue.md` alone** (no git/PR reconcile). If that produced selectable work (a joiner the
        human pulled in, or an in-run dep that has since cleared) fall through to step 1 **at
        selection** (the reconciliation just ran — do not repeat it); otherwise STOP (stop record:
-       `run-state`) and report
-       "parked — awaiting <condition>" **without** running the step-3 resume or any per-row live
-       reconcile.
+       `run-state`) and report "parked — awaiting <condition>" **without** running the step-3 resume
+       or any per-row live reconcile.
    - `RUN RESUMED` or no sentinel → continue to step 0.2 (a released or never-parked run runs
      normally).
 2. Read `queue.md` (note its `mode:` / `graduated-routes:` / `plan-gate:` header and any
@@ -129,16 +121,15 @@ invocation resumes correctly.
    the FULL `progress.md`, not the tail read above** — never a bulk read of it, for the reason
    step 0.1 gives. Do not write the field: it is
    the human's.
-3. **Resume before selecting (see the Resume procedure below).** **Recognize each issue row's
-   Status first, then classify it** — the three Status sets are closed (Ledger format → queue.md),
-   and a Status in none of them is unrecognized: **STOP and ask the human** (stop record:
-   `ledger-state`) rather than deciding
-   what it probably meant. Classify a recognized Status thus: a **pipeline** status other than
-   `queued`/`routed` is *interrupted*; `hold`/`parked` rest (below); a terminal status takes no
-   resume action. Test membership against the vocabulary, never by excluding a list of statuses that
-   rest. If any row is *interrupted*, a prior iteration was cut off. Finish it — per the Resume
-   procedure, against live git/PR state — BEFORE selecting a new one; a `hold` or `parked` row is
-   NOT an interruption (Resume).
+3. **Resume before selecting (see the Resume procedure below).** **Recognize each issue row's Status
+   first, then classify it** — the three Status sets are closed (Ledger format → queue.md), and a
+   Status in none of them is unrecognized: **STOP and ask the human** (stop record: `ledger-state`)
+   rather than deciding what it probably meant. Classify a recognized Status thus: a **pipeline**
+   status other than `queued`/`routed` is *interrupted*; `hold`/`parked` rest (below); a terminal
+   status takes no resume action. Test membership against the vocabulary, never by excluding a list
+   of statuses that rest. If any row is *interrupted*, a prior iteration was cut off. Finish it —
+   per the Resume procedure, against live git/PR state — BEFORE selecting a new one; a `hold` or
+   `parked` row is NOT an interruption (Resume).
 
    **Then run the orphan scan: look for an open PR that no row covers.** The scan above classifies
    *rows*, and a row is created for every backlogged issue at init — so most interruptions do leave one. External state can
@@ -154,12 +145,11 @@ invocation resumes correctly.
    tell, it is one.**
 
    **For every open PR this leaves classified as an interruption, STOP and report it (stop record:
-   `ledger-state`), naming the PR;
-   do not select new work until it is resolved.** Any open record in `progress.md` is evidence to
-   report alongside it. **This scan detects and halts; it does not reconcile or reconstruct** — live
-   state can tell you a PR exists, but it cannot tell you which gates ran on it. Resolving it is the
-   human's: they add the row,
-   close or merge the PR, or tell you whose it is.
+   `ledger-state`), naming the PR; do not select new work until it is resolved.** Any open record in
+   `progress.md` is evidence to report alongside it. **This scan detects and halts; it does not
+   reconcile or reconstruct** — live state can tell you a PR exists, but it cannot tell you which
+   gates ran on it. Resolving it is the human's: they add the row, close or merge the PR, or tell
+   you whose it is.
 
 ### 1. Select
 **Budget cap (iteration start, retrospective).** Read `iteration-cap:` / `subagent-cap:` from the
@@ -167,19 +157,17 @@ invocation resumes correctly.
 issues at a terminal status** (`done`/`deferred`/`blocked`) in `queue.md` — never count
 `progress.md` blocks (a `/clear`-resume re-enters an iteration and double-counts). Breach = that
 count ≥ `iteration-cap`, OR the **prior** iteration's journaled `- Budget:` line (step 12) shows
-`subagent-runs` ≥ `subagent-cap`. On breach: **manual re-invoke is advisory** — journal + surface
-it and proceed (the human who invoked is the budget authority); **the driver halts** (stop record:
-`budget-cap`). Inert while
-both caps are `none`.
+`subagent-runs` ≥ `subagent-cap`. On breach: **manual re-invoke is advisory** — journal + surface it
+and proceed (the human who invoked is the budget authority); **the driver halts** (stop record:
+`budget-cap`). Inert while both caps are `none`.
 
-**Roster reconciliation (iteration start).** The queue built at init is the
-authoritative work set — the *curated subset*; `BACKLOG_SOURCE` membership may drift afterward, and
-drift is **surfaced to the human once, never auto-applied** (stop record: `roster-drift`) — neither
-auto-added on join nor
+**Roster reconciliation (iteration start).** The queue built at init is the authoritative work set —
+the *curated subset*; `BACKLOG_SOURCE` membership may drift afterward, and drift is **surfaced to
+the human once, never auto-applied** (stop record: `roster-drift`) — neither auto-added on join nor
 auto-ejected on leave. Compute the delta between the live `BACKLOG_SOURCE` roster (one enumeration,
-e.g. `gh issue list --milestone <run> --state open` for a milestone source) and `queue.md`,
-deduping against prior curation records via a FULL-file scan of `progress.md` (not the tail) for
-exact `- surfaced-join:` / `- surfaced-leave:` lines:
+e.g. `gh issue list --milestone <run> --state open` for a milestone source) and `queue.md`, deduping
+against prior curation records via a FULL-file scan of `progress.md` (not the tail) for exact
+`- surfaced-join:` / `- surfaced-leave:` lines:
 - **Joined** (in the `BACKLOG_SOURCE` roster, no `queue.md` row, not already surfaced) → surface
   once: "#N joined <run> after init — pull in, or leave out? (never auto-added)." Record `-
   surfaced-join: #N` in a `## <ISO8601> — curation` block. Only on the human's "pull in" add a
@@ -214,8 +202,8 @@ Status). Any lookup outside `queue.md` the test needs is for the top candidate's
   selected as a `blocked` candidate.
 
 Select the first selectable candidate. If none is selectable, determine the resting state from the
-remaining non-terminal rows (test in this order); each STOP in this list is one stop kind
-(stop record: `run-state`):
+remaining non-terminal rows (test in this order); each STOP in this list is one stop kind (stop
+record: `run-state`):
 - Any `hold` row present → report "<n> held — awaiting human merge-release" and STOP **without** a
   sentinel (a held row needs the human now; the run is neither complete nor cleanly parked).
 - Else if ≥1 `parked` row is present AND every non-`parked` row is `done`/`deferred` → append the
@@ -339,11 +327,10 @@ the same write-once discipline to this step's recorded architect outcome.
 `mode:`, sets this gate's posture — `mode:` gates the merge gate only (step 11), never this one:
 - **`plan-gate: always`** — what Initialization writes under `mode: calibration`. **STOP for plan
   approval on every issue** (stop record: `plan-gate`). Whether to stop is not a judgment call under
-  this value. **What you
-  put in front of the human still is** — work through the rest of this step before stopping, and in
-  particular evaluate the always-on condition below and prepare its frozen-vs-live diff for
-  presentation. Stopping with the plan but without that diff satisfies this bullet and still fails
-  the gate.
+  this value. **What you put in front of the human still is** — work through the rest of this step
+  before stopping, and in particular evaluate the always-on condition below and prepare its
+  frozen-vs-live diff for presentation. Stopping with the plan but without that diff satisfies this
+  bullet and still fails the gate.
 - **`plan-gate: conditional`** — what Initialization writes for a project with prior route
   graduation. Stop on the judgment conditions below, plus the always-on condition that follows them.
 
@@ -363,18 +350,17 @@ map / value statement) alongside the approach, and treat a **non-credible value 
 user, or no checkable falsifier — as itself a reason to STOP**, not just ambiguous ACs.
 
 **Under `plan-gate: conditional`**, present the plan and STOP for approval (stop record:
-`plan-gate`) when: the value story
-doesn't hold; acceptance criteria are ambiguous; the change is risky/irreversible; SCOPE/DESIGN
-agents disagree or punt; or you are otherwise unsure. Otherwise proceed (journal `- Human gate: plan
-auto-approved (<why>)`, Ledger format → progress.md). **Under `plan-gate: always` there is no
-"otherwise"** — every issue stops, and
-"auto-approved" is never a legitimate journal entry for this gate. Route scope/value questions to
-`SCOPE_AGENT` and design questions to `DESIGN_AGENT` BEFORE escalating to the human — **instructing
-either verdict-first** (Verdict-first invariant, under Gates), since a consult that first runs *here*
-is an architect pass on this engine's own terms (below) and owes the same instruction step 4 gives.
-Under either value — `always` removes the judgment call about *stopping*, never the consultations that inform
-what you present. On approval — the human's, or under `conditional` only, an auto-approval —
-advance the row to `plan-approved`.
+`plan-gate`) when: the value story doesn't hold; acceptance criteria are ambiguous; the change is
+risky/irreversible; SCOPE/DESIGN agents disagree or punt; or you are otherwise unsure. Otherwise
+proceed (journal `- Human gate: plan auto-approved (<why>)`, Ledger format → progress.md). **Under
+`plan-gate: always` there is no "otherwise"** — every issue stops, and "auto-approved" is never a
+legitimate journal entry for this gate. Route scope/value questions to `SCOPE_AGENT` and design
+questions to `DESIGN_AGENT` BEFORE escalating to the human — **instructing either verdict-first**
+(Verdict-first invariant, under Gates), since a consult that first runs *here* is an architect pass
+on this engine's own terms (below) and owes the same instruction step 4 gives. Under either value —
+`always` removes the judgment call about *stopping*, never the consultations that inform what you
+present. On approval — the human's, or under `conditional` only, an auto-approval — advance the row
+to `plan-approved`.
 
 **One stop condition is ALWAYS-ON.** The conditions above are judgment calls; this one is not, and
 it fires under **every** mode **and both `plan-gate:` values**. Route graduation cannot reach it —
@@ -406,10 +392,9 @@ never be a reason to record less.**
 
   **An empty diff is only evidence when both halves are present. Architect ran + block absent ⇒
   material ⇒ STOP.** (stop record: `plan-gate`) A missing pre-image is not "nothing changed" — it is
-  a gate with nothing to
-  read, and reading it as a pass restores the self-assessment this test removes. Where
-  the architect was **skipped**, the block is legitimately absent and the condition is not due at
-  all — the distinction is whether the gate ran, never whether the artifact is there.
+  a gate with nothing to read, and reading it as a pass restores the self-assessment this test
+  removes. Where the architect was **skipped**, the block is legitimately absent and the condition
+  is not due at all — the distinction is whether the gate ran, never whether the artifact is there.
 
   **"Skipped" means no *plan-informing* architect pass ran at all — not merely that step 4 skipped
   it, and not merely that `DESIGN_AGENT` by that name was never invoked.** One case the narrow
@@ -523,12 +508,10 @@ a clean one**; and the **Verdict-first invariant** (Gates) — the complete answ
 Withhold your conclusions. Spawn it with the `model` and `effort` `MODEL_TIERS` resolves for role
 `hermetic` (Tool surface → Model tiers). This gate carries no round cap — it blocks until green,
 like any other step-6 command — so it is not governed by the Fresh-re-check invariant; it only
-borrows its shape.
-**If the fresh read comes back dirty, or cannot tell, escalate to the human and STOP** (stop record:
-`hermetic-escalation`) —
-do not absorb it, and do not fix-and-re-ask in a loop. A hermetic finding you stop on never reaches
-the merge gate; the always-escalate entry at step 11 is there for the other path, where a row somehow
-arrives carrying one.
+borrows its shape. **If the fresh read comes back dirty, or cannot tell, escalate to the human and
+STOP** (stop record: `hermetic-escalation`) — do not absorb it, and do not fix-and-re-ask in a loop.
+A hermetic finding you stop on never reaches the merge gate; the always-escalate entry at step 11 is
+there for the other path, where a row somehow arrives carrying one.
 
 **A test added later re-arms the trigger.** Steps 8 and 10 routinely add tests. Re-evaluate the
 trigger before you
@@ -624,14 +607,13 @@ to push it for you. Open the PR; **replicate `PR_TEMPLATE` fully** in
 the body; make the Security-review choice up front. Advance the row to `in-pr` and record the
 PR number.
 
-**From this push on, push every commit on the PR branch as soon as it is made.** A commit is on
-the merge candidate only once the remote has it: CI runs there, a labeled review reads there, and
-the merge takes the remote's head. A commit in an agent's isolated copy is not on the branch until
-you have applied and committed it here. Push at each commit rather than "before a gate that reads
-the remote", because which gates read the remote is a property of their bindings (Gates →
-currency). **If a push fails, never force it: STOP (stop record: `remote`) and escalate with the
-push's first error
-line.**
+**From this push on, push every commit on the PR branch as soon as it is made.** A commit is on the
+merge candidate only once the remote has it: CI runs there, a labeled review reads there, and the
+merge takes the remote's head. A commit in an agent's isolated copy is not on the branch until you
+have applied and committed it here. Push at each commit rather than "before a gate that reads the
+remote", because which gates read the remote is a property of their bindings (Gates → currency).
+**If a push fails, never force it: STOP (stop record: `remote`) and escalate with the push's first
+error line.**
 
 **Then append the iteration's open record to `progress.md`, before you wait for CI.** Write it as
 the `record-templates` unit gives it; that template is the one statement of what it carries, so do
@@ -652,14 +634,13 @@ Then wait for CI; fix until green, pushing each CI fix as soon as it is committe
 Advance the row to `in-review`. **Read the `reviewing` unit now** —
 `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/phases/reviewing.md`, in full, under the load protocol
 (preamble) — and before any code-review round, whenever it runs. It holds the rest of this step's
-procedure; act on none of it without the unit. **If it is not loaded, no round runs, and no finding you already
-hold is disposed of by its class:** every one is BLOCKING, a design-question finding still stops
-(below), and no reading of the round cap ends anything early. Journal
+procedure; act on none of it without the unit. **If it is not loaded, no round runs, and no finding
+you already hold is disposed of by its class:** every one is BLOCKING, a design-question finding
+still stops (below), and no reading of the round cap ends anything early. Journal
 `- gate-error: code-review — phases/reviewing.md not loaded — <first line of the error>` (or
 `no-stderr` where the read raised none), escalate to the human (stop record: `gate-error`), and do
-not merge (preamble → *What
-holds without each unit loaded*). **A reference elsewhere in this engine to step 8 that the text
-under this heading does not resolve points into the `reviewing` unit.**
+not merge (preamble → *What holds without each unit loaded*). **A reference elsewhere in this engine
+to step 8 that the text under this heading does not resolve points into the `reviewing` unit.**
 
 **One lens is a floor, not a choice: `guard-efficacy`.** The `reviewing` unit picks angles from the
 risk surface, and that judgment stands — this puts a floor beneath it and **never a ceiling**.
@@ -681,8 +662,8 @@ Where a project declares no inert paths, every round 1 carries this lens whateve
 (below), so it carries no roster and no floor.
 
 **A round that owes this lens and does not carry it has produced no verdict.** Spawn the missing
-lens before the round resolves; if you cannot, `- gate-error:` and escalate (Gate-outcome
-invariant) (stop record: `gate-error`). It is not a round that passed with a gap.
+lens before the round resolves; if you cannot, `- gate-error:` and escalate (Gate-outcome invariant)
+(stop record: `gate-error`). It is not a round that passed with a gap.
 
 **Finding classes — every finding carries one, and only one class re-arms a round.**
 Two classes:
@@ -698,37 +679,35 @@ you may do is **raise** it, by any floor the `reviewing` unit defines — **prom
 **Default-deny over every floor:** an unclassified, unrecognized, or ambiguous finding is BLOCKING.
 Never *"it is not on the BLOCKING list, so it is editorial."*
 
-**Implement viable BLOCKING findings** — **except one raising a design question, which stops for
-the human before any fix for it is applied (below)** — act on that stop before acting on this
-sentence. Decline any **other** finding you do
-not implement, with a one-line rationale; the exception above is a stop, never a decline — **and
-record each decline, with that rationale, in the gate-decision block where this round resolves**
-(Ledger format → progress.md), exactly as an architect decline is recorded in the plan text. A
-later round is *required* to receive the declines (Gates), and a decline is the one outcome that
-leaves **no trace in the diff** for that round to recover it from: unrecorded, it is invisible to
-every subsequent fresh instance. Then **commit and push the BLOCKING fixes** — pushed as soon as
-they are made (step 7), so a gate that reads the remote has them before it is armed — and
-**verify recs were applied — by a fresh checker, never by yourself.** If you *delegated* any fix,
-that agent wrote to its own copy: collect the diff, apply it, and **remove the copy before you
-commit** (Execution policy, Tool surface) — directing a fix is authorship, and it is also the one
-spawn at this gate that opens the staging window. This is the Fresh-re-check
+**Implement viable BLOCKING findings** — **except one raising a design question, which stops for the
+human before any fix for it is applied (below)** — act on that stop before acting on this sentence.
+Decline any **other** finding you do not implement, with a one-line rationale; the exception above
+is a stop, never a decline — **and record each decline, with that rationale, in the gate-decision
+block where this round resolves** (Ledger format → progress.md), exactly as an architect decline is
+recorded in the plan text. A later round is *required* to receive the declines (Gates), and a
+decline is the one outcome that leaves **no trace in the diff** for that round to recover it from:
+unrecorded, it is invisible to every subsequent fresh instance. Then **commit and push the BLOCKING
+fixes** — pushed as soon as they are made (step 7), so a gate that reads the remote has them before
+it is armed — and **verify recs were applied — by a fresh checker, never by yourself.** If you
+*delegated* any fix, that agent wrote to its own copy: collect the diff, apply it, and **remove the
+copy before you commit** (Execution policy, Tool surface) — directing a fix is authorship, and it is
+also the one spawn at this gate that opens the staging window. This is the Fresh-re-check
 invariant's sharpest instance (see Gates): you wrote the fixes, so confirming them yourself is the
 author agreeing with himself, not a gate. **Commit before spawning it** — the checker reads a diff
 ending at `HEAD`, so an uncommitted fix is invisible to it. Under a scoped round that is worse than
 the F15 shape the acceptance gate had to fix, not milder: the checker is handed not the pre-fix code
 but an **empty** delta, which reports clean rather than reporting the wrong thing (hence the
-empty-delta fallback in the `reviewing` unit). Spawn **one lighter
-checker** — its inputs are fixed under Gates (Fresh-re-check invariant → the code-review bullet) and
-are not restated here — rather than re-running the full finder fan-out; that recipe carries its
-license to object too. Spawn it with the `model` and `effort` `MODEL_TIERS` resolves for role
-`recheck` (Tool surface → Model tiers). Bounded to 2 rounds (round 1 being the review
-itself, that re-check being round 2) — contested findings, and **any BLOCKING finding** the re-check
-returns, whether one round 1 raised or one only the fix introduced, escalate to the human (stop
-record: `review-cap`), do not
-loop. **An EDITORIAL finding raised before the sweep has run does not re-arm and does not escalate** —
-it joins that sweep. **A round that runs after the sweep has no sweep to join, so every finding it
-returns escalates whatever its class.** The classes change nothing else about this bound: not the
-cap, not what counts as a defect, and not the escalation for anything else.
+empty-delta fallback in the `reviewing` unit). Spawn **one lighter checker** — its inputs are fixed
+under Gates (Fresh-re-check invariant → the code-review bullet) and are not restated here — rather
+than re-running the full finder fan-out; that recipe carries its license to object too. Spawn it
+with the `model` and `effort` `MODEL_TIERS` resolves for role `recheck` (Tool surface → Model
+tiers). Bounded to 2 rounds (round 1 being the review itself, that re-check being round 2) —
+contested findings, and **any BLOCKING finding** the re-check returns, whether one round 1 raised or
+one only the fix introduced, escalate to the human (stop record: `review-cap`), do not loop. **An
+EDITORIAL finding raised before the sweep has run does not re-arm and does not escalate** — it joins
+that sweep. **A round that runs after the sweep has no sweep to join, so every finding it returns
+escalates whatever its class.** The classes change nothing else about this bound: not the cap, not
+what counts as a defect, and not the escalation for anything else.
 
 **A BLOCKING finding that raises a design question consults `DESIGN_AGENT` and carries its own
 stop.** Those are one trigger, not two. Decoupling them is how a nature-based trigger silently loses
@@ -740,10 +719,9 @@ the escalation the human relies on is quietly conditional again.
   **Default-deny: if you cannot tell whether a finding raises a design question, it does.**
 - **Effect, both halves together.** Consult `DESIGN_AGENT` for a **scope ruling** *and* **STOP for
   the human with it** (stop record: `design-question`), under every `mode:` value, **on every
-  route**, **at whatever round the finding
-  arises**. It is **not gated on the cap**: reaching the cap neither summons this stop nor excuses
-  it, and the stop fires whether or not a round remains. Route graduation does not reach it either —
-  `escalation-only` loosens the merge gate only.
+  route**, **at whatever round the finding arises**. It is **not gated on the cap**: reaching the
+  cap neither summons this stop nor excuses it, and the stop fires whether or not a round remains.
+  Route graduation does not reach it either — `escalation-only` loosens the merge gate only.
 - **The moment is when the finding is returned** — *before* any fix for it is applied, before the
   fix commit, and before the next round is spawned. **Read this against the implement-and-re-check
   paragraph above rather than in file order:** that paragraph sequences fix → commit → fresh
@@ -768,26 +746,25 @@ the escalation the human relies on is quietly conditional again.
 - **An EDITORIAL design-question finding raised before the sweep neither consults nor stops** — it
   joins that sweep like any other, per the class rules above. So the stop fires only where this gate
   already held something worth the human's attention.
-- **No state of the binding excuses the stop.** `DESIGN_AGENT` unbound, `TODO`-valued or
-  uninvocable are the named instances; **any state in which no usable ruling comes back** is
-  covered, including an agent that is invoked and errors, returns nothing, or returns the one
-  thing it may never return. The stop belongs to the **finding**, not to the agent, so the
-  iteration **still stops** — you escalate with no ruling attached rather than proceeding. Note
-  what this does and does not say: the *ruling* may indeed be skipped; the *stop* never is. **No
-  inline composition substitutes here:** an orchestrator composing its own scope ruling is
-  precisely the self-assessment the ruling exists
-  to remove. This use therefore defines no fallback, which puts it on the Gate-outcome invariant's
-  **stopped-and-escalated** branch (stop record: `gate-error`) — true of every state below. Where
-  the binding is
-  **static**ally unusable — unbound, `TODO`-valued, or naming something you may not invoke — write
+- **No state of the binding excuses the stop.** `DESIGN_AGENT` unbound, `TODO`-valued or uninvocable
+  are the named instances; **any state in which no usable ruling comes back** is covered, including
+  an agent that is invoked and errors, returns nothing, or returns the one thing it may never
+  return. The stop belongs to the **finding**, not to the agent, so the iteration **still stops** —
+  you escalate with no ruling attached rather than proceeding. Note what this does and does not say:
+  the *ruling* may indeed be skipped; the *stop* never is. **No inline composition substitutes
+  here:** an orchestrator composing its own scope ruling is precisely the self-assessment the ruling
+  exists to remove. This use therefore defines no fallback, which puts it on the Gate-outcome
+  invariant's **stopped-and-escalated** branch (stop record: `gate-error`) — true of every state
+  below. Where the binding is **static**ally unusable — unbound, `TODO`-valued, or naming something
+  you may not invoke — write
   `- gate-error: scope-ruling — DESIGN_AGENT <unbound | TODO-valued | uninvocable> — no-binding`,
-  naming the state you actually found rather than the first of the three. **Where the agent ran
-  and failed** — errored, returned nothing, or returned the one thing it may never return — the
-  failure is **dynamic** by the invariant's own discriminator, so write its general shape instead:
+  naming the state you actually found rather than the first of the three. **Where the agent ran and
+  failed** — errored, returned nothing, or returned the one thing it may never return — the failure
+  is **dynamic** by the invariant's own discriminator, so write its general shape instead:
   `- gate-error: scope-ruling — DESIGN_AGENT — <first line of the error>`, or `no-stderr` where
   there was none. **Never `no-binding` for a binding that was fine**: Guardrails greps these
-  signatures across rows, so it would read as a standing config defect and send the human to
-  repair a healthy config. Keep it free of volatile arguments so the repeat check still reads one
+  signatures across rows, so it would read as a standing config defect and send the human to repair
+  a healthy config. Keep it free of volatile arguments so the repeat check still reads one
   signature. And **never `- gate-fallback:`**, which Guardrails excludes from the repeat check and
   which would let a `TODO(init-loop)` default read as handled on every fresh consumer forever.
 
@@ -833,9 +810,8 @@ that findings ≥ the project's confidence bar are addressed):
 
 **Before applying the label, run the head check**:
 `git fetch && git rev-list --left-right --count @{u}...HEAD` must pass (Gates → currency); anything
-else is a STOP (stop record: `remote`). A labeled review reads the remote, so a fix the remote does
-not have is a fix it
-never sees.
+else is a STOP (stop record: `remote`, or (stop record: `gate-error`) where it errored). A labeled
+review reads the remote, so a fix the remote does not have is a fix it never sees.
 
 **A step-10 fix lands downstream of this gate.** Which gates it re-arms is the Gate-outcome
 invariant's currency clause (under Gates), and step 10 escalates every source-changing fix before
@@ -845,8 +821,8 @@ escalation names the gate it re-armed.
 ### 10. Verify done (independent, fresh context)
 Advance the row to `in-acceptance`. **Read the `accepting` unit now** —
 `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/phases/accepting.md`, in full, under the load protocol
-(preamble). It holds this step's procedure and the AC-verifier; act on none of this step without
-it. **If it is not loaded, this gate has no verdict:** journal
+(preamble). It holds this step's procedure and the AC-verifier; act on none of this step without it.
+**If it is not loaded, this gate has no verdict:** journal
 `- gate-error: acceptance — phases/accepting.md not loaded — <first line of the error>` (or
 `no-stderr` where the read raised none), escalate to the human (stop record: `gate-error`), and do
 not merge (preamble → *What holds without each unit loaded*).
@@ -855,13 +831,13 @@ not merge (preamble → *What holds without each unit loaded*).
 head that did not contain this code, so a Class A fix that **adds or changes source** — implementing
 a missed criterion, not correcting a citation or doc line — has been reviewed by nobody. **Finish
 this gate first — commit the fix and run its re-verify — then escalate to the human before step
-11.** (stop record: `acceptance-escalation`)
-Escalating is not a reason to skip your own remaining round, and **do not merge on the earlier
-verdicts** — a gate that never saw a change has not passed it (Gate-outcome invariant). A fix that changes **no** source — a citation, a doc line
-— re-arms nothing and needs no escalation. (A test-only change is **not** sourceless: it re-arms
-step 6's hermetic trigger — see step 6.) **A source-changing fix is not routed back through
-review or security: it escalates, and that is the rule, not a fail-safe default awaiting a better
-one.** A re-arm would need three things this gate cannot supply:
+11.** (stop record: `acceptance-escalation`) Escalating is not a reason to skip your own remaining
+round, and **do not merge on the earlier verdicts** — a gate that never saw a change has not passed
+it (Gate-outcome invariant). A fix that changes **no** source — a citation, a doc line — re-arms
+nothing and needs no escalation. (A test-only change is **not** sourceless: it re-arms step 6's
+hermetic trigger — see step 6.) **A source-changing fix is not routed back through review or
+security: it escalates, and that is the rule, not a fail-safe default awaiting a better one.** A
+re-arm would need three things this gate cannot supply:
 - **an ordering** — a re-armed step 8 commits its fixes *downstream* of the acceptance verdict,
   re-creating exactly the superseded-commit staleness this gate order exists to remove;
 - **a round** — this gate's cap is 2 and round 2 **is** the re-verify, so no round remains to
@@ -873,8 +849,8 @@ The human is the path because the human is the only actor outside those three co
 ### 11. Merge
 **First, the head check — before the eligibility decision and before any stop for the human**:
 `git fetch && git rev-list --left-right --count @{u}...HEAD` must pass (Gates → currency); anything
-else is a STOP (stop record: `remote`). Unpushed local commits mean a push was missed, not a step to
-finish here.
+else is a STOP (stop record: `remote`, or (stop record: `gate-error`) where it errored). Unpushed
+local commits mean a push was missed, not a step to finish here.
 
 Read the run `mode` and `graduated-routes` from the `queue.md` header. The merge gate is the
 **only** gate `mode` changes (step 5's posture comes from the separate `plan-gate:` field, which
@@ -894,9 +870,10 @@ only when ALL of these hold:
 
 If the row is **not** auto-merge-eligible — which includes *every* row under `mode: calibration`
 (the default) and any `hold` row — STOP and ask the human before merging (stop record: `merge-gate`,
-as the kind table defines it; a
-`hold` row, a contested or unresolved finding, or any escalation this step names makes it
-`merge-escalation`). Never auto-merge.
+as the kind table defines it; a `hold` row, a contested or unresolved finding, or any stop this step
+marks `merge-escalation` makes it `merge-escalation`; an always-escalate condition that only keeps
+the human merge gate (`feat:`/breaking, risky/irreversible, security surface) leaves it
+`merge-gate`). Never auto-merge.
 
 **What the stop must state, and it is not optional: how many EDITORIAL findings were applied without
 re-review** (step 8's sweep), and on which paths. A count, never a reassurance. Those are findings a
@@ -910,28 +887,26 @@ disclosure exists to surface:
   fixes that reading). Unknown is not a count you may report: say so and **escalate** (stop record:
   `merge-escalation`).
 - **A `- Editorial: finding — …` line carries no count** — the sweep hit its containment rule and a
-  finding was misclassified. That is a BLOCKING finding standing open; do not merge, and do not report
-  it as a count (stop record: `merge-escalation`).
+  finding was misclassified. That is a BLOCKING finding standing open; do not merge, and do not
+  report it as a count (stop record: `merge-escalation`).
 - **More than one line can exist for one issue** — a `/clear` on an `in-review` row replays step 8
   (Resume), so read the lines belonging to **this issue's** step-8 blocks and **sum** them. If you
   cannot tell which blocks belong to this iteration, that is unknown: escalate (stop record:
   `merge-escalation`).
 
-Where the row instead **auto-merges** there
-is no human to tell, which is why the same count is journaled either way.
-**If the human holds the merge (now or in any later invocation),
-WRITE the hold to the row before stopping** — set Status `hold` (record the reason in Notes) so
-it persists across `/clear`; resume (step 0.3), step 1, and this gate all key on Status `hold` and
-honor it until the human clears it (restoring the row's prior status). When the row **is**
+Where the row instead **auto-merges** there is no human to tell, which is why the same count is
+journaled either way. **If the human holds the merge (now or in any later invocation), WRITE the
+hold to the row before stopping** — set Status `hold` (record the reason in Notes) so it persists
+across `/clear`; resume (step 0.3), step 1, and this gate all key on Status `hold` and honor it
+until the human clears it (restoring the row's prior status). When the row **is**
 auto-merge-eligible (or the human has approved), and CI + security + acceptance are green **on the
 commit you are about to merge** — this gate is itself a source of change, and it is the one step
 with nothing downstream to catch a stale verdict (Gate-outcome invariant → currency) — AND the row
 is not `hold` — **run the head check again, immediately before merging**:
-`git fetch && git rev-list --left-right --count @{u}...HEAD` must pass (Gates → currency).
-Anything else is a STOP (stop record: `remote`), auto-merge-eligible or not; never merge on it. On a
-pass:
-merge via `MERGE_METHOD` with an explicit `--subject` carrying the correct `COMMIT_CONV` scope,
-`--delete-branch`. Confirm the issue closed.
+`git fetch && git rev-list --left-right --count @{u}...HEAD` must pass (Gates → currency). Anything
+else is a STOP (stop record: `remote`, or (stop record: `gate-error`) where it errored),
+auto-merge-eligible or not; never merge on it. On a pass: merge via `MERGE_METHOD` with an explicit
+`--subject` carrying the correct `COMMIT_CONV` scope, `--delete-branch`. Confirm the issue closed.
 
 ### 12. Journal + stop
 Append the iteration's **close record** to `progress.md`. Its shape is in the `record-templates`
@@ -941,24 +916,22 @@ there may be none — **do not write one now.**
 
 The `- Budget:` line is specified once, in Ledger format → `progress.md` → `- Budget:`: four required slots (`subagent-runs`, `gate-rounds`, `wall-clock`, `tokens`), one physical line, a note on any slot, `justification=` whenever a `gate-rounds` value exceeds 1, and the acceptance gate's three counts kept separate. Write it as that section gives it.
 
-Set the `queue.md` row to `done` (or `blocked`/`deferred` with reason); note newly-unblocked
-issues. The ledger is gitignored — do NOT commit it. STOP (stop record: `iteration-end`), and end
-the stop message by telling the human to run `/clear` before invoking again: otherwise the next
-issue starts on this one's context and pays for it on every turn.
+Set the `queue.md` row to `done` (or `blocked`/`deferred` with reason); note newly-unblocked issues.
+The ledger is gitignored — do NOT commit it. STOP (stop record: `iteration-end`), and end the stop
+message by telling the human to run `/clear` before invoking again: otherwise the next issue starts
+on this one's context and pays for it on every turn.
 
 ### Escalation rubric (when unsure)
 Scope/priority/requirements — including any plan whose value story lacks a credible user or a
 checkable falsifier (step 3) — → `SCOPE_AGENT`, before implementing. Design/implementation →
 `DESIGN_AGENT`. Escalate to the HUMAN — a stop no step names takes (stop record: `unclassified`) —
-when those
-disagree/punt, ACs are unresolvable, an
-action is destructive/irreversible, a review finding is contested or is BLOCKING and unresolved
-(an EDITORIAL one raised before step 8's sweep escalates nothing — it is swept there; one raised
-after that sweep escalates like any other, by step 8's *"Once" is literal* rule), or the same step
-failed twice —
-**and, always-on, when the architect *decides*: a material redirect of the plan escalates exactly as
-a punt does** (step 5). "Only when those disagree/punt" would read a decisive rewrite as a reason to
-proceed, which inverts the point of the gate.
+when those disagree/punt, ACs are unresolvable, an action is destructive/irreversible, a review
+finding is contested or is BLOCKING and unresolved (an EDITORIAL one raised before step 8's sweep
+escalates nothing — it is swept there; one raised after that sweep escalates like any other, by step
+8's *"Once" is literal* rule), or the same step failed twice — **and, always-on, when the architect
+*decides*: a material redirect of the plan escalates exactly as a punt does** (step 5). "Only when
+those disagree/punt" would read a decisive rewrite as a reason to proceed, which inverts the point
+of the gate.
 
 **And, always-on again, when a BLOCKING review finding raises a design question: consult
 `DESIGN_AGENT` for a scope ruling and STOP with it, at the moment the finding is returned** (step 8).
@@ -980,19 +953,19 @@ escalate. Do not paraphrase those branches from memory; they differ, and the dif
 
 ### Guardrails
 One PR at a time (no stacked PRs). **Stuck = the same error SIGNATURE recurs** — grep the FULL
-`progress.md` (not just the tail) for the signature: an identical CI failure, or the same
-tool+args failing again — NOT merely re-entering a status (a legitimate `/clear`-resume
-re-enters `implementing` and must not be flagged). **A `- gate-fallback:` line is likewise not a stuck
-signature** — a standing misbinding recurs by design until the human repairs the config (Gate-outcome
-invariant), so exclude those lines from the repeat check and re-surface the config defect instead;
-`- gate-error:` lines *are* in scope. On a genuine repeat: stop, escalate, and mark `blocked` (Notes
-`gate-error: <gate>` where the repeating signature is a `- gate-error:` line — Gate-outcome
-invariant). Move on to another row only if this one has no open PR; otherwise report and STOP (stop
-record:
-`stuck`, or (stop record: `gate-error`) where the signature is a `- gate-error:` line) — one
-PR at a time. Respect any iteration/budget cap (`iteration-cap:`/`subagent-cap:` in the
-`queue.md` header): checked at iteration start (step 1) against the ledger — **advisory in manual
-re-invoke (journaled + surfaced, not gating), halted by the driver**.
+`progress.md` (not just the tail) for the signature: an identical CI failure, or the same tool+args
+failing again — NOT merely re-entering a status (a legitimate `/clear`-resume re-enters
+`implementing` and must not be flagged). **A `- gate-fallback:` line is likewise not a stuck
+signature** — a standing misbinding recurs by design until the human repairs the config
+(Gate-outcome invariant), so exclude those lines from the repeat check and re-surface the config
+defect instead; `- gate-error:` lines *are* in scope. On a genuine repeat: stop, escalate, and mark
+`blocked` (Notes `gate-error: <gate>` where the repeating signature is a `- gate-error:` line —
+Gate-outcome invariant). Move on to another row only if this one has no open PR; otherwise report
+and STOP (stop record: `stuck`, or (stop record: `gate-error`) where the signature is a
+`- gate-error:` line) — one PR at a time. Respect any iteration/budget cap
+(`iteration-cap:`/`subagent-cap:` in the `queue.md` header): checked at iteration start (step 1)
+against the ledger — **advisory in manual re-invoke (journaled + surfaced, not gating), halted by
+the driver**.
 
 ### Tool surface — and what you must NOT do
 Hard limits — never force-push;
@@ -1172,9 +1145,8 @@ environment, never by this engine. Record what you passed in the `- Budget:` lin
 ## Ledger format
 
 Create `LEDGER_ROOT/<run-slug>/` (e.g. `.claude/loop/<run-slug>/`) containing three artifacts. The
-stop record sits beside the run directories, not in one
-(The stop record, below).
-The orchestrator is the only writer except where noted.
+stop record sits beside the run directories, not in one (The stop record, below). The orchestrator
+is the only writer except where noted.
 
 ### `queue.md` — work list (authoritative status)
 Dependency-ordered. One row per issue. **`Route` and `Status` are separate columns** (a row
@@ -1198,11 +1170,10 @@ flips it back to `routed`). While any `hold` **or `parked`** row remains the run
 (Convergence distinguishes the resting `RUN PARKED` state from terminal `RUN COMPLETE`), but neither
 blocks selecting other queued work (steps 0–1).
 
-**The three sets above are CLOSED, and a Status outside them escalates.** A row whose Status is
-none of them is **unrecognized**: do not classify it, do not resume it, do not select it — **STOP
-and ask the human** (stop record: `ledger-state`), naming the row and quoting the literal string you
-found. Step 0.3 and Resume
-apply this rule; the sets it closes over are the ones enumerated above.
+**The three sets above are CLOSED, and a Status outside them escalates.** A row whose Status is none
+of them is **unrecognized**: do not classify it, do not resume it, do not select it — **STOP and ask
+the human** (stop record: `ledger-state`), naming the row and quoting the literal string you found.
+Step 0.3 and Resume apply this rule; the sets it closes over are the ones enumerated above.
 
 - **Read the `queue.md` Status column only.** Not Notes, and not `progress.md`'s `RUN …` sentinels.
   `awaiting:`, `kept:` and `gate-error:` are **Notes** values, not statuses — a gate-errored row's
@@ -1469,13 +1440,13 @@ only legal rendering asserts success is a template that pressures you to assert 
   never have changed did not. **The clean-status half is the load-bearing half**: it is the only part
   verifiable after the fact, and the only part that catches a leak the counts would report as
   balanced.
-- **`- Restore: finding — <what is still in the tree, and where>`** — the two counts disagree, or the
-  parent is dirty for a reason that is not a leftover copy. Either way a mutation is still live. This
-  is a **blocking finding, reported as prominently as a bug**: repair from the snapshot, re-check,
-  and **do not commit while it stands**. If the snapshot itself is what went missing, you have lost
-  the safe repair — escalate to the human (stop record: `acceptance-escalation`) rather than
-  reaching for `git checkout`/`git restore`,
-  which is the move that destroys uncommitted work (AC-verifier → Part 2).
+- **`- Restore: finding — <what is still in the tree, and where>`** — the two counts disagree, or
+  the parent is dirty for a reason that is not a leftover copy. Either way a mutation is still live.
+  This is a **blocking finding, reported as prominently as a bug**: repair from the snapshot,
+  re-check, and **do not commit while it stands**. If the snapshot itself is what went missing, you
+  have lost the safe repair — escalate to the human (stop record: `acceptance-escalation`) rather
+  than reaching for `git checkout`/`git restore`, which is the move that destroys uncommitted work
+  (AC-verifier → Part 2).
 - **`- Restore: n/a: no mutation applied`** — no mutation was applied, so there was nothing to give
   back. This is the **not-due** case (AC-verifier → Part 2, questions 1 and 2) and the **limit case**,
   where no pass runs at all. It is **not** available to a pass that ran: a due pass that applied
@@ -1640,13 +1611,11 @@ invocation.
 ### The stop record — `LEDGER_ROOT/stops.jsonl`
 
 **Every time you stop for the human, append one stop record as the last action before the stop
-message.** It is one line of JSON in
-`LEDGER_ROOT/stops.jsonl`: one file across runs, beside the run directories rather than inside one,
-because the first stop of a new run (step 0.1's backlog question) comes before any run directory
-exists. **It is not run state.** Step 0.1 finds runs as `LEDGER_ROOT/<run>/` directories, and this
-file is never one. Create `LEDGER_ROOT` if it is absent. Like the rest of the ledger it is
-gitignored
-and never committed.
+message.** It is one line of JSON in `LEDGER_ROOT/stops.jsonl`: one file across runs, beside the run
+directories rather than inside one, because the first stop of a new run (step 0.1's backlog
+question) comes before any run directory exists. **It is not run state.** Step 0.1 finds runs as
+`LEDGER_ROOT/<run>/` directories, and this file is never one. Create `LEDGER_ROOT` if it is absent.
+Like the rest of the ledger it is gitignored and never committed.
 
 **What it is for, and what it is not.** It tells a reader that is not a human, such as a replicate
 harness or a headless driver, which stop this is, what replies it offers, and which one this engine
@@ -1661,8 +1630,7 @@ not any gate.** Live git/PR state and `queue.md` stay the source of truth.
 - Where the stop journals a `- gate-error:` line, the order is that line, then the record, then the
   message.
 - A stop made without this section loaded writes no record. A reader treats that as unknown, which
-  is
-  the safe direction.
+  is the safe direction.
 
 **Fields**, as one object:
 
@@ -1695,7 +1663,7 @@ units names its kind as `(stop record: <kind>)`, with the kind in backticks.
 | `acceptance-escalation` | step 10, including a source-changing fix, a dirty round 2, and the in-tree rung | `answer` | `none` |
 | `rearm-escalation` | Gates → currency, a re-arm no step owns | `answer` | `none` |
 | `merge-escalation` | step 11, any stop there that is neither a head check (`remote`) nor the routine merge gate | `merge`: "merge"; `hold`: "hold"; `answer` | `none` |
-| `merge-gate` | step 11, the routine merge gate: the human merge gate on a row that is not `hold`, with no finding of any gate contested or unresolved and nothing this step names escalating. Anything else, or if you cannot tell, is `merge-escalation`. | `merge`: "merge"; `hold`: "hold"; `change`: the change you want | `merge` |
+| `merge-gate` | step 11, the routine merge gate: the human merge gate on a row that is not `hold`, with no finding of any gate contested or unresolved and no stop this step marks `merge-escalation`. An always-escalate condition that only keeps the human merge gate (`feat:`/breaking, risky/irreversible, security surface) leaves it `merge-gate`. Anything else, or if you cannot tell, is `merge-escalation`. | `merge`: "merge"; `hold`: "hold"; `change`: the change you want | `merge` |
 | `gate-error` | any stop that journals a `- gate-error:` line | `answer` | `none` |
 | `load-failure` | a unit not loaded (preamble) | `answer` | `none` |
 | `stuck` | Guardrails, a repeated error signature that is not a `- gate-error:` line (one that is, is `gate-error`) | `answer` | `none` |
@@ -1709,30 +1677,28 @@ Where the table describes a reply rather than quoting it, the human types their 
 **Choosing the kind: default-deny toward the stop a reader must not answer.** **Where the stop's
 site names a kind, that kind is the record's**, except that a routine kind named at a site is taken
 only when no non-routine kind also fits. The rest of this paragraph decides a stop whose site names
-none. Take a routine kind
-(`init-backlog`, `plan-gate`, `design-question`, `merge-gate`, `iteration-end`) only when no other
-kind fits. Where the stop journals a `- gate-error:` line, the kind is `gate-error`. Otherwise,
-where
-several kinds fit or you cannot tell which, take one that is not routine, and where none fits,
-`unclassified`. So a merge gate with an unknown editorial count is `merge-escalation`, and a dirty
-round 2 that also raises a design question is `review-cap`.
+none. Take a routine kind (`init-backlog`, `plan-gate`, `design-question`, `merge-gate`,
+`iteration-end`) only when no other kind fits. Where the stop journals a `- gate-error:` line, the
+kind is `gate-error`. Otherwise, where several kinds fit or you cannot tell which, take one that is
+not routine, and where none fits, `unclassified`. So a merge gate with an unknown editorial count is
+`merge-escalation`, and a dirty round 2 that also raises a design question is `review-cap`.
 
 **Recommending: by the kind's rule, never by the message.** `recommended` is the table's rule for
-the
-kind, applied as written. It never comes from how you worded the stop message, which varies from run
-to run. Where the rule's condition does not hold, or you cannot tell whether it does, it is `none`.
+the kind, applied as written. It never comes from how you worded the stop message, which varies from
+run to run. Where the rule's condition does not hold, or you cannot tell whether it does, it is
+`none`.
 
 **Reading it: the rule for any reader, default-deny.** A reader may answer a stop only from a
-readable record that is **the only line appended since the reader last read the file, and the
-file's last line**. The reader last read it at its last reply, or at the invocation's start for its
-first stop; a file that did not exist then counts as empty. Anything else is **unknown, and an
-unknown stop is one the reader cannot answer**: no new record, more than one new line, a file that
-got shorter, a line that does not parse, a `v` or `kind` this section does not define,
-`unclassified`, options whose `id`s differ from the kind's row, a `recommended` other than `none`
-or the one `id` that row's rule can recommend, a `recommended` that is not one of the record's
-`options`, or an `issue` or `status` that disagrees with that issue's row in
-`LEDGER_ROOT/<run>/queue.md`, including a non-`null` `issue` or `status` with a `null` `run`, and a
-`queue.md` the reader cannot read. **If a reader cannot tell, the stop is unknown.**
+readable record that is **the only line appended since the reader last read the file, and the file's
+last line**. The reader last read it at its last reply, or at the invocation's start for its first
+stop; a file that did not exist then counts as empty. Anything else is **unknown, and an unknown
+stop is one the reader cannot answer**: no new record, more than one new line, a file that got
+shorter, a line that does not parse, a `v` or `kind` this section does not define, `unclassified`,
+options whose `id`s differ from the kind's row, a `recommended` other than `none` or the one `id`
+that row's rule can recommend, a `recommended` that is not one of the record's `options`, or an
+`issue` or `status` that disagrees with that issue's row in `LEDGER_ROOT/<run>/queue.md`, including
+a non-`null` `issue` or `status` with a `null` `run`, and a `queue.md` the reader cannot read. **If
+a reader cannot tell, the stop is unknown.**
 
 **A reader that answers sends the recommended option's `reply` verbatim, never its `id`.** A reader
 that applies a round ceiling treats a `null` count on a record with a non-`null` `issue` as unknown.
@@ -1812,19 +1778,18 @@ recorded architect outcome — however this project records it — a written fro
 `## Approach`. The carry-forward
 rule for gates decided in a prior iteration applies to rows that re-enter *past* step 5; this one
 has not left it.
-1. it records the architect's outcome — check for an existing record, do not double-post.
-   **Look wherever *this* project records architect decisions, not only in issue comments.** The
-   surfaces in use across real consumers are an **issue comment**, an **issue-body marker** (a line
-   in the body itself, e.g. "Architect review complete — approved <date>"), and a **decision-log
-   entry** in the repo. A project may use more than one, and some use no comments at all — so
-   "no comment found" is **not** evidence the architect never ran, and treating it as such
-   re-invokes a gate that already ran and, worse, invites the back-dated freeze that (2) below bars.
-   If you cannot establish which surface this project uses, that is a question for the human (stop
-   record: `ledger-state`), not a
-   reason to re-invoke.
-   **But do not treat the record as the whole of the step:** if a record exists and `## Approach`
-   does not yet reflect its `blocking`/`important` outcome, the crash landed between the two, so
-   **apply the outcome now** (step 4) before reaching step 5;
+1. it records the architect's outcome — check for an existing record, do not double-post. **Look
+   wherever *this* project records architect decisions, not only in issue comments.** The surfaces
+   in use across real consumers are an **issue comment**, an **issue-body marker** (a line in the
+   body itself, e.g. "Architect review complete — approved <date>"), and a **decision-log entry** in
+   the repo. A project may use more than one, and some use no comments at all — so "no comment
+   found" is **not** evidence the architect never ran, and treating it as such re-invokes a gate
+   that already ran and, worse, invites the back-dated freeze that (2) below bars. If you cannot
+   establish which surface this project uses, that is a question for the human (stop record:
+   `ledger-state`), not a reason to re-invoke. **But do not treat the record as the whole of the
+   step:** if a record exists and `## Approach` does not yet reflect its `blocking`/`important`
+   outcome, the crash landed between the two, so **apply the outcome now** (step 4) before reaching
+   step 5;
 2. it freezes `## Approach as reviewed (frozen before the design gate) — write-once, do not edit`
    into `issue-<N>.plan.md`
    **before** invoking the agent — **if that block exists, leave it exactly as it is; and if the
@@ -1854,16 +1819,15 @@ always; **if (a) escalates, stop there — (b) is not reached**; otherwise apply
 
 **(a) The unfinished-mutation check, which runs on every resume whatever the row's status.** Before
 any other work on the tree, run `git worktree list` and list the system temp dir for a retained
-snapshot directory (`mutate-verify-*`). **If either is present, read the
-`accepting` unit now** (phase index; load
-protocol) **and hand off to AC-verifier → Part 2, *Interrupted-pass
-recovery*, which owns the diagnosis, the repair, and when to escalate — do not re-derive it here.**
-**If the unit is not loaded, or you cannot tell whether either is present, STOP and escalate to the
-human (where the unit is not loaded, stop record: `load-failure`; where you cannot tell, stop
-record: `ledger-state`): touch nothing in the tree, and never `git restore`.**
-Once Part 2's recovery completes **without escalating**, remove
-any leftover copy per Part 2 and Tool surface's **collect-then-remove** duty — the copy's contents
-are sometimes the deliverable, so that duty governs and this paragraph does not override it.
+snapshot directory (`mutate-verify-*`). **If either is present, read the `accepting` unit now**
+(phase index; load protocol) **and hand off to AC-verifier → Part 2, *Interrupted-pass recovery*,
+which owns the diagnosis, the repair, and when to escalate — do not re-derive it here.** **If the
+unit is not loaded, or you cannot tell whether either is present, STOP and escalate to the human
+(where the unit is not loaded, stop record: `load-failure`; where you cannot tell, stop record:
+`ledger-state`): touch nothing in the tree, and never `git restore`.** Once Part 2's recovery
+completes **without escalating**, remove any leftover copy per Part 2 and Tool surface's
+**collect-then-remove** duty — the copy's contents are sometimes the deliverable, so that duty
+governs and this paragraph does not override it.
 
 **(b) What to do with uncommitted changes (a) did not account for — the one place the row's status
 sets the default.**
@@ -1874,9 +1838,9 @@ sets the default.**
   that is attributable and **kept** — step 10 mandates a window in which such a fix is written and
   not yet committed, so expect to meet it here.
 - **Where you cannot attribute it, STOP and ask the human — do not `git restore` it.** (stop record:
-  `ledger-state`) The same
-  inability to attribute it is an inability to recover it, and keeping it is equally wrong.
-  **Not-keeping and destroying are different actions, and only the human chooses the second.**
+  `ledger-state`) The same inability to attribute it is an inability to recover it, and keeping it
+  is equally wrong. **Not-keeping and destroying are different actions, and only the human chooses
+  the second.**
 - **On any other resume (`implementing` above all): keep and continue where you can place the
   changes in the plan.** An interrupted implement step leaves *legitimate* work in progress, and
   **incomplete is expected here — never on its own a reason to discard.** Use `git restore`/stash
@@ -1995,18 +1959,18 @@ forms, because only one of them is a recurrence signal:
   misbinding recurs *by design* on every iteration until the human repairs the config, so it must
   never trip the repeat check or mark the row `blocked`. Surface it as a config defect each time.
 - **Stopped and escalated** (stop record: `gate-error`) (dynamic, or static with no fallback
-  defined) → append
-  `- gate-error: <gate> — <failing tool or command> — <first line of the error>`, **before** you
-  stop. The fixed shape is the point: Guardrails greps the FULL journal — **across rows, not within
-  one** — so **elide volatile arguments** (PR/issue numbers, SHAs, branch names, temp paths) or the
-  same standing defect signs differently on the next issue and never reads as recurring. Write
-  `no-stderr` where the failure emitted none. A **first** failure leaves the row at its current
-  pipeline status, taking **no** terminal (`done`/`deferred`/`blocked`) **and no resting**
-  (`hold`/`parked`) status — both would put it outside the resume scan, and the point is that Resume
-  re-enters it (the step-5 plan-gate pattern). A **recurring** signature is *stuck* (Guardrails) →
-  mark the row `blocked` with Notes `gate-error: <gate>`. Like `blocked: too-large`, this is **not**
-  a dependency block: step 1 never re-selects it, and it waits on the human. **If that row already
-  has an open PR, do not "move on" to another row** — one PR at a time still binds; report and STOP.
+  defined) → append `- gate-error: <gate> — <failing tool or command> — <first line of the error>`,
+  **before** you stop. The fixed shape is the point: Guardrails greps the FULL journal — **across
+  rows, not within one** — so **elide volatile arguments** (PR/issue numbers, SHAs, branch names,
+  temp paths) or the same standing defect signs differently on the next issue and never reads as
+  recurring. Write `no-stderr` where the failure emitted none. A **first** failure leaves the row at
+  its current pipeline status, taking **no** terminal (`done`/`deferred`/`blocked`) **and no
+  resting** (`hold`/`parked`) status — both would put it outside the resume scan, and the point is
+  that Resume re-enters it (the step-5 plan-gate pattern). A **recurring** signature is *stuck*
+  (Guardrails) → mark the row `blocked` with Notes `gate-error: <gate>`. Like `blocked: too-large`,
+  this is **not** a dependency block: step 1 never re-selects it, and it waits on the human. **If
+  that row already has an open PR, do not "move on" to another row** — one PR at a time still binds;
+  report and STOP.
 
 **A gate that did not run — static or dynamic — is never recorded as a gate that passed.**
 
@@ -2025,32 +1989,30 @@ is Resume's rule, not this one.
 local tree and a gate that reads the remote certify the same commit only while the two heads agree.
 CI, a labeled review, and the human's merge approval are the remote-reading gates this pipeline
 knows. **Whether a gate reads the remote is a property of its binding: if you cannot tell, it
-does.** Step 7 sets when commits are pushed, and the head check stops a label (step 9)
-or a merge (step 11) on heads that disagree. **The head check is
-`git fetch && git rev-list --left-right --count @{u}...HEAD`, and it passes only when it succeeds and
-reports both counts as `0`.** Anything else — commits on either side, or an error — is a STOP (stop
-record: `remote`), or (stop record: `gate-error`) where it
-errored: escalate, journaling an error as
-`- gate-error: remote-currency — <the command that failed> — <first line of the error>` with
-volatile arguments elided (Gate-outcome invariant). **Run nothing that moves either head to make it
-pass**: git answers a rejected push by suggesting a pull, and anything that brings the remote's
-commits into the local tree carries commits no gate certified through the check that exists to keep
-them out.
+does.** Step 7 sets when commits are pushed, and the head check stops a label (step 9) or a merge
+(step 11) on heads that disagree. **The head check is
+`git fetch && git rev-list --left-right --count @{u}...HEAD`, and it passes only when it succeeds
+and reports both counts as `0`.** Anything else — commits on either side, or an error — is a STOP
+(stop record: `remote`), or (stop record: `gate-error`) where it errored: escalate, journaling an
+error as `- gate-error: remote-currency — <the command that failed> — <first line of the error>`
+with volatile arguments elided (Gate-outcome invariant). **Run nothing that moves either head to
+make it pass**: git answers a rejected push by suggesting a pull, and anything that brings the
+remote's commits into the local tree carries commits no gate certified through the check that exists
+to keep them out.
 
 **The remedy, before the detail: re-run the re-armed gate, or STOP and escalate to the human. Never
 journal or merge on the superseded verdict.** Where the gate's own step states what a re-run costs,
 follow it; **where no step states one, escalate — an unowned re-arm is escalated, never absorbed.**
-(stop record: `rearm-escalation`)
-A step-9 fix re-arming code review is *owned*: step 8 states its cost, so it is re-checked under
-**step 8's own round budget** by a fresh checker (Fresh-re-check invariant), not escalated. **A
-budget already spent does not make it owned anyway** — if step 8 used both rounds, nothing remains
-to certify the re-arm, so it becomes an unowned re-arm and **escalates**. Ownership is a live round,
-not a step that once had one; a round invented to fit is a cap that does not bind (step 10).
-Escalation is for a re-arm no step owns — at the acceptance gate, every source-changing fix, per
-step 10's three constraints.
-And **commit and push the change first** (step 7), under step 6's explicit-path staging rule: the
-acceptance gate reads the working tree, so an uncommitted fix can be **detected** there and still be absent from
-what merges — **detecting is not certifying** (step 8).
+(stop record: `rearm-escalation`) A step-9 fix re-arming code review is *owned*: step 8 states its
+cost, so it is re-checked under **step 8's own round budget** by a fresh checker (Fresh-re-check
+invariant), not escalated. **A budget already spent does not make it owned anyway** — if step 8 used
+both rounds, nothing remains to certify the re-arm, so it becomes an unowned re-arm and
+**escalates**. Ownership is a live round, not a step that once had one; a round invented to fit is a
+cap that does not bind (step 10). Escalation is for a re-arm no step owns — at the acceptance gate,
+every source-changing fix, per step 10's three constraints. And **commit and push the change first**
+(step 7), under step 6's explicit-path staging rule: the acceptance gate reads the working tree, so
+an uncommitted fix can be **detected** there and still be absent from what merges — **detecting is
+not certifying** (step 8).
 
 **It holds whatever produced the change** — the rule is about the *change*, never about its author.
 The sources below are the ones this pipeline is known to produce; treat the list as **sufficient,
