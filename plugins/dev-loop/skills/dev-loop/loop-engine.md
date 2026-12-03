@@ -355,13 +355,12 @@ risky/irreversible; SCOPE/DESIGN agents disagree or punt; or you are otherwise u
 proceed (journal `- Human gate: plan auto-approved (<why>)`, Ledger format → progress.md). **Under
 `plan-gate: always` there is no "otherwise"** — every issue stops, and
 "auto-approved" is never a legitimate journal entry for this gate. Route scope/value questions to
-`SCOPE_AGENT` and design
-questions to `DESIGN_AGENT` BEFORE escalating to the human — **instructing either verdict-first**
-(Verdict-first invariant, under Gates), since a consult that first runs *here* is an architect pass
-on this engine's own terms (below) and owes the same instruction step 4 gives. Under either value —
-`always` removes the judgment call about *stopping*, never the consultations that inform what you
-present. On approval — the human's, or under `conditional` only, an auto-approval — advance the row
-to `plan-approved`.
+`SCOPE_AGENT` and design questions to `DESIGN_AGENT` BEFORE escalating to the human — **instructing
+either verdict-first** (Verdict-first invariant, under Gates), since a consult that first runs
+*here* is an architect pass on this engine's own terms (below) and owes the same instruction step 4
+gives. Under either value — `always` removes the judgment call about *stopping*, never the
+consultations that inform what you present. On approval — the human's, or under `conditional` only,
+an auto-approval — advance the row to `plan-approved`.
 
 **One stop condition is ALWAYS-ON.** The conditions above are judgment calls; this one is not, and
 it fires under **every** mode **and both `plan-gate:` values**. Route graduation cannot reach it —
