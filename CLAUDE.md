@@ -288,7 +288,8 @@ the real loader and asserts **zero stderr warnings**, which is the assertion tha
 - `${CLAUDE_PLUGIN_ROOT}` (this installed plugin) and `${CLAUDE_PROJECT_DIR}` (the consuming repo)
   are not interchangeable — the engine and hook both depend on the distinction.
 - The loop ledger (`queue.md`, `progress.md`, `issue-<N>.plan.md`, and `stops.jsonl` beside the run
-  directories) lives under the *consuming* project's `LEDGER_ROOT` and is gitignored there. **As of 2026-07-28 this repo is also a consumer**
+  directories) lives under the *consuming* project's `LEDGER_ROOT` and is gitignored there.
+  **As of 2026-07-28 this repo is also a consumer**
   (see "Dogfooding this repo" below), so a ledger does live here, under `.claude/loop/` and
   gitignored. It is still never committed. `.claude/loop.config.md` — the binding seam — *is*
   committed, like any consumer's.

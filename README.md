@@ -747,8 +747,8 @@ coverage.
   you, so the loop can't quietly rewrite its own gates to match its reading of them.
 
 **The ledger is local and never committed.** Working state (`queue.md`, `progress.md`,
-`issue-<N>.plan.md`, and the stop record `stops.jsonl`) is written under `.claude/loop/` in your repo, which `/init-loop`
-adds to `.gitignore`. It lives on disk so a fresh invocation resumes correctly after a
+`issue-<N>.plan.md`, and the stop record `stops.jsonl`) is written under `.claude/loop/` in your
+repo, which `/init-loop` adds to `.gitignore`. It lives on disk so a fresh invocation resumes correctly after a
 `/clear`, and it stays out of your history.
 
 **It runs your commands, not ours.** `LINT_CMD` / `TYPE_CMD` / `TEST_CMD` /
