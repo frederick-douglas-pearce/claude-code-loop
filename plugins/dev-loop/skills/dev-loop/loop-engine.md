@@ -353,8 +353,9 @@ user, or no checkable falsifier — as itself a reason to STOP**, not just ambig
 `plan-gate`) when: the value story doesn't hold; acceptance criteria are ambiguous; the change is
 risky/irreversible; SCOPE/DESIGN agents disagree or punt; or you are otherwise unsure. Otherwise
 proceed (journal `- Human gate: plan auto-approved (<why>)`, Ledger format → progress.md). **Under
-`plan-gate: always` there is no "otherwise"** — every issue stops, and "auto-approved" is never a
-legitimate journal entry for this gate. Route scope/value questions to `SCOPE_AGENT` and design
+`plan-gate: always` there is no "otherwise"** — every issue stops, and
+"auto-approved" is never a legitimate journal entry for this gate. Route scope/value questions to
+`SCOPE_AGENT` and design
 questions to `DESIGN_AGENT` BEFORE escalating to the human — **instructing either verdict-first**
 (Verdict-first invariant, under Gates), since a consult that first runs *here* is an architect pass
 on this engine's own terms (below) and owes the same instruction step 4 gives. Under either value —
