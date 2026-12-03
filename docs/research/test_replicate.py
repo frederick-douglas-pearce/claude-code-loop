@@ -767,7 +767,8 @@ class InstallCheckTests(Tmp):
 
 
 class VersionDirTests(Tmp):
-    RUN = ["run", "--fixture", PILOT, "--replicate-id", "r1", "--plugin-src", ".",
+    RUN = ["run", "--fixture", PILOT, "--fixture-tree-sha256", "0" * 64,
+           "--replicate-id", "r1", "--plugin-src", ".",
            "--plugin-commit", "HEAD", "--claude-bin", "/x/claude", "--claude-version", "v",
            "--model", S55, "--effort", "medium", "--login", "someone"]
 
@@ -1452,6 +1453,8 @@ class RunBase(Tmp):
                  claude_version="v1", model=S55, effort="medium", login="me",
                  keep_sandbox=False, turn_timeout=60, uv_bin=None)
         a.update(kw)
+        # A real run passes the registered pin (#403); here it is the fixture's own.
+        a.setdefault("fixture_tree_sha256", R.snapshot_id(a["fixture"]))
         return R.argparse.Namespace(**a)
 
     def run_it(self, ops, exc=None, **kw):
@@ -3047,6 +3050,81 @@ class RequiresTests(RunBase):
         R.cmd_shakedown(a, ShakedownOps())
         rec = json.loads((self.tmp / "sk" / "s1" / "shakedown.json").read_text())
         self.assertEqual(rec["requires"], ["uv"])
+
+
+class FixturePinTests(RunBase):
+    """#403: `run` refuses, before creating anything, a fixture whose tree hash
+    differs from the registered value it was given."""
+
+    def fixture(self):
+        d = self.tmp / ("fx-%d" % next(_IDS))
+        shutil.copytree(PILOT, d)
+        return d
+
+    def refuses_creating_nothing(self, fixture, pin):
+        out = self.tmp / ("out-%d" % next(_IDS))
+        ops = FakeOps()
+        with mock.patch.object(R, "harness_provenance") as prov:
+            with self.assertRaisesRegex(R.Refused, "differs from the registered"):
+                R.cmd_run(self.args(fixture=str(fixture), out=str(out),
+                                    fixture_tree_sha256=pin), ops)
+        prov.assert_not_called()
+        self.assertEqual(ops.calls, [])
+        self.assertFalse(out.exists())
+
+    def test_a_stray_file_refuses(self):
+        d = self.fixture()
+        pin = R.snapshot_id(d)
+        stray = d / "repo" / "__pycache__"
+        stray.mkdir(parents=True)
+        (stray / "x.cpython-312.pyc").write_bytes(b"\0")
+        self.refuses_creating_nothing(d, pin)
+
+    def test_a_wrong_pin_refuses(self):
+        d = self.fixture()
+        self.assertNotEqual(R.snapshot_id(d), "0" * 64)
+        self.refuses_creating_nothing(d, "0" * 64)
+
+    def test_a_missing_pin_refuses(self):
+        d = self.fixture()
+        a = self.args(fixture=str(d), out=str(self.tmp / "o"))
+        del a.fixture_tree_sha256
+        with self.assertRaisesRegex(R.Refused, "differs from the registered"):
+            R.cmd_run(a, FakeOps())
+        self.assertFalse((self.tmp / "o").exists())
+
+    def test_the_registered_pin_runs_and_is_recorded(self):
+        d = self.fixture()
+        pin = R.snapshot_id(d)
+        env = self.run_it(FakeOps(), fixture=str(d), fixture_tree_sha256=pin)
+        self.assertEqual(env["fixture_tree_sha256"], pin)
+        self.assertIn("repos_deleted", env)
+
+    def test_the_flag_is_required_and_checked_at_parse_time(self):
+        out = self.tmp / "out"
+        run = list(VersionDirTests.RUN)
+        i = run.index("--fixture-tree-sha256")
+        without = run[:i] + run[i + 2:]
+        cases = [without + ["--out", str(out)]]
+        for bad in ("A" * 64, "0" * 63, "0" * 65, "g" * 64, "0" * 63 + "\n", ""):
+            cases.append(run[:i + 1] + [bad] + run[i + 2:] + ["--out", str(out)])
+        for argv in cases:
+            with self.subTest(argv=argv[i:i + 2]):
+                with self.assertRaises(SystemExit) as cm:
+                    quiet_main(argv)
+                self.assertEqual(cm.exception.code, 2)
+                self.assertFalse(out.exists())
+
+    def test_the_arg_accepts_what_snapshot_id_writes(self):
+        pin = R.snapshot_id(PILOT)
+        self.assertEqual(R.fixture_tree_sha256_arg(pin), pin)
+
+    def test_shakedown_takes_no_pin(self):
+        with self.assertRaises(SystemExit):
+            quiet_main(["shakedown", "--fixture", PILOT, "--replicate-id", "s1",
+                        "--out", str(self.tmp / "sk"), "--command", "true",
+                        "--fixture-tree-sha256", R.snapshot_id(PILOT)])
+        self.assertFalse((self.tmp / "sk").exists())
 
 
 class HaltTests(RunBase):

@@ -232,6 +232,21 @@ def check_requires(spec, args):
             raise Refused("fixture requires %s; pass --%s" % (r, REQUIRES[r].replace("_", "-")))
 
 
+def check_fixture_pin(spec, args):
+    """Refuse, before anything is created, a run whose fixture is not the one it
+    was registered as (#403). `--fixture-tree-sha256` is the registered value,
+    read from a `shakedown` record of the frozen fixture; `load_fixture` hashes
+    every file under the directory, gitignored ones included, so a stray
+    `__pycache__/` left by running the fixture's gates in place refuses here
+    rather than making a paid replicate inadmissible after the fact. Checked by
+    `run` only: `shakedown` is how the value is read, and it spends nothing."""
+    want = getattr(args, "fixture_tree_sha256", None)
+    got = spec["fixture_tree_sha256"]
+    if want != got:
+        raise Refused("fixture %s tree hash %s differs from the registered %s"
+                      % (spec["dir"], got, want))
+
+
 def ci_status_binding(repo_dir):
     """-> the fixture repo's `CI_STATUS_CMD` value, refusing unless it is exactly
     one row in `.claude/loop.config.md`, a single backtick span, free of shell
@@ -1609,6 +1624,7 @@ def build_clone(spec, rdir, rid):
 def cmd_run(a, ops=None):
     ops = ops or Ops()
     spec = load_fixture(a.fixture)
+    check_fixture_pin(spec, a)
     check_stops(spec)
     check_requires(spec, a)
     provenance = harness_provenance()           # refuses before anything is created
@@ -2253,7 +2269,9 @@ def cmd_shakedown(a, ops=None):
     whether a fixture's gates can run at all. It refuses to start while a token
     is in the harness environment (`SHAKEDOWN_REFUSE_ENV`), and the sandbox gets
     none. It records the harness commit but certifies nothing, so a dirty tree
-    is not refused. A base mismatch is refused exactly as `run` refuses it."""
+    is not refused. A base mismatch is refused exactly as `run` refuses it. It
+    takes no `--fixture-tree-sha256`: its record is where that value is read
+    (#403)."""
     leaked = [v for v in SHAKEDOWN_REFUSE_ENV if os.environ.get(v)]
     if leaked:
         raise Refused("%s set in the harness environment; a shakedown carries no token"
@@ -2334,6 +2352,15 @@ def uv_bin_arg(s):
     return os.path.realpath(s)
 
 
+def fixture_tree_sha256_arg(s):
+    """--fixture-tree-sha256 must be 64 lowercase hex characters, the form
+    `snapshot_id` writes, checked at parse time so nothing is created for a
+    malformed one (#403)."""
+    if not re.fullmatch(r"[0-9a-f]{64}", s, re.ASCII):
+        raise argparse.ArgumentTypeError("%r is not a lowercase sha256 hex digest" % s)
+    return s
+
+
 def version_dir_arg(s):
     """--version-dir must be an `x.y.z` era directory, checked at parse time: a
     typo otherwise surfaces only after a paid replicate has started (#357)."""
@@ -2347,6 +2374,9 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--fixture", required=True)
+    r.add_argument("--fixture-tree-sha256", required=True, type=fixture_tree_sha256_arg,
+                   help="the fixture's registered fixture_tree_sha256, from a shakedown "
+                        "record; run refuses before anything is created on a mismatch (#403)")
     r.add_argument("--replicate-id", required=True)
     r.add_argument("--out", required=True)
     r.add_argument("--plugin-src", required=True, help="claude-code-loop checkout")
