@@ -3608,8 +3608,10 @@ class StopRecordKindIdentityTests(unittest.TestCase):
     """The stop record's kind set and its stop-site markers name the same things (#411).
 
     Core defines the stop record once, under ``### The stop record`` in
-    Ledger format, with a closed table of kinds. Each stop site in core, the units
-    and ``SKILL.md`` names its kind as ``(stop record: `<kind>`)``. Two directions:
+    Ledger format, with a closed table of kinds. Each stop site in core and the
+    units names its kind as ``(stop record: `<kind>`)``; ``SKILL.md`` is scanned too,
+    so a marker placed there must name a defined kind, but its stops restate core's
+    and carry none. Two directions:
 
     * every marker names a kind the table defines -- a typo'd or retired kind at a
       stop site would otherwise write a record every reader treats as unknown;
@@ -3673,10 +3675,10 @@ class StopRecordKindIdentityTests(unittest.TestCase):
         texts.append(_SKILL.read_text(encoding="utf-8"))
         return self._MARKER.findall(self._normalize(_SOURCE_JOIN.join(texts)))
 
-    def test_the_definition_lives_in_core_only(self) -> None:
+    def test_the_definition_heading_is_in_core_only(self) -> None:
         for path in (*_engine_sources()[1:], _SKILL):
             self.assertNotIn(self._HEADING, path.read_text(encoding="utf-8"),
-                             "%s restates the stop-record definition" % path.name)
+                             "%s carries the stop-record definition heading" % path.name)
 
     def test_the_issue_named_kinds_are_defined(self) -> None:
         missing = self._REQUIRED_KINDS - self._kinds()

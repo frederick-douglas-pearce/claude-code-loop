@@ -147,10 +147,11 @@ never committed:
 - **`issue-<N>.plan.md`** — the per-issue plan, including the approach frozen before the architect
   saw it, which is what the plan gate diffs against.
 
-Beside the run directories, **`stops.jsonl`** holds one machine-readable line per human stop: which
-stop it is, the replies it offers, and the one the engine recommends. It is for a reader that is not
-a human, such as a test harness. The stop message you see is unchanged, and the engine itself never
-reads the file.
+Beside the run directories, **`stops.jsonl`** holds one machine-readable line for each human stop
+the engine records: which stop it is, the replies it offers, and the one the engine recommends, if
+any. A stop with no line is one a reader must not answer. It is for a reader that is not a human,
+such as a test harness. The stop message you see is unchanged, and the engine itself never reads the
+file.
 
 ## Design: three layers
 

@@ -17,7 +17,8 @@ Run the AC-verifier (below): a fresh check that the diff
 satisfies EVERY acceptance
 criterion — verify state, not your claim. If gaps, fix and re-verify **once**: round 1 was the
 gate's own first run, so that re-verify is **round 2 of this gate's 2-round cap**, and if it comes
-back dirty, escalate (stop record: `acceptance-escalation`). **The re-verify is a fresh instance, never the author of the fix**
+back dirty, escalate (stop record: `acceptance-escalation`). **The re-verify is a fresh instance,
+never the author of the fix**
 (Fresh-re-check invariant, under Gates: a new spawn, not you and not the round-1 agent
 re-contacted). Spawn the verifier, and a Class A re-verify, with the `model` and `effort`
 `MODEL_TIERS` resolves for role `ac-verify` (core → Tool surface → Model tiers).
@@ -80,7 +81,8 @@ failing the other.
    (`main` is the assumed base branch; a project whose trunk is named otherwise adjusts it here —
    parameterizing it is a pending change.) **If `$BASE` is empty** — the base ref does not resolve,
    or the histories are unrelated, which exits non-zero with *no* stderr at all — STOP and escalate
-   **to the human** (stop record: `gate-error`). That is an environment fault, not an AC gap, so it does **not** consume one of this
+   **to the human** (stop record: `gate-error`). That is an environment fault, not an AC gap, so it
+   does **not** consume one of this
    gate's two rounds; journal the failing command as a `- gate-error:` line (Gate-outcome invariant)
    and do NOT run the diff.
 
@@ -274,10 +276,12 @@ explicit-path staging (step 6) **and** the restore journal (below) — and never
 alone.** But **do not take that rung on your own judgment.** It moves a deliberately-destructive
 operation onto the tree holding the human's uncommitted work, which is a destructive and
 irreversible action, so the Escalation rubric applies: **escalate to the human and let them choose
-it.** (stop record: `acceptance-escalation`) If they decline, the pass was due and produced no verdict, so emit
+it.** (stop record: `acceptance-escalation`) If they decline, the pass was due and produced no
+verdict, so emit
 `- gate-error: acceptance (Class B) — isolated copy unusable: <TEST_CMD unrunnable | change under
 verification not present | copy not attributed as a distinct tree> — <first line of the error>` and
-STOP (stop record: `gate-error`). **One gate-error shape covers all three preconditions**, so widening the ladder never needs a
+STOP (stop record: `gate-error`). **One gate-error shape covers all three preconditions**, so
+widening the ladder never needs a
 second spelling.
 
 **Note the ladder for an attribution failure specifically, because it is the one that usually
@@ -405,7 +409,8 @@ lets a result read as a different result:
 **Exit 4 has two shapes and they take opposite actions, which is why the row above sends you to the
 error text first.** Where the harness reports that it **refused** to restore because the file changed
 underneath it, the snapshot no longer describes that file: writing it back destroys whatever changed
-it, which is the one harm this entire envelope exists to prevent. **Escalate; do not restore.** (stop record: `acceptance-escalation`) Where
+it, which is the one harm this entire envelope exists to prevent. **Escalate; do not restore.**
+(stop record: `acceptance-escalation`) Where
 the restore merely failed, the snapshot still describes "before" and repairing from it is correct.
 The general rule, of which the missing-snapshot case (the `- Restore:` line) is the other instance:
 **a snapshot is safe repair material only while it still describes the file's pre-mutation state — a
@@ -457,7 +462,8 @@ or its ordering, which nothing pins.
 file is intact and restoring would be a no-op anyway — delete the snapshot and move on. Different has
 three causes — a live mutation, a human edit since the snapshot, or both — and the comparison cannot
 separate them. Inspect the difference: restore only where it is the mutation and nothing else, and
-**escalate wherever anything else is in there** (stop record: `ledger-state`), because that is the overtaken-snapshot case above.
+**escalate wherever anything else is in there** (stop record: `ledger-state`), because that is the
+overtaken-snapshot case above.
 A snapshot you cannot attribute to a specific file **in this repository** is never written anywhere.
 
 **One case the artifacts do not cover, stated plainly because a silent gap here is the whole
@@ -471,7 +477,8 @@ the Budget line). Say explicitly whether Class B was due, and if not, why.
 
 **A Class B finding is not merely recorded — it blocks, exactly as a Class A gap does.** Strengthen
 the guard (assert the *mechanism*, per the mechanism blockquote, not the outcome) and re-verify, within the
-same 2-round cap; past that, escalate (stop record: `acceptance-escalation`). **That re-verify is a fresh instance, never the author of the
+same 2-round cap; past that, escalate (stop record: `acceptance-escalation`). **That re-verify is a
+fresh instance, never the author of the
 strengthened guard** (Fresh-re-check invariant, under Gates) — this leg needs saying separately
 because it is the one place a *guard* is what got fixed, and a guard confirmed by the person who
 just wrote it is precisely the defect Class B exists to catch. Recording a finding and proceeding is
