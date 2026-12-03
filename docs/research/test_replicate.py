@@ -3106,7 +3106,7 @@ class FixturePinTests(RunBase):
         i = run.index("--fixture-tree-sha256")
         without = run[:i] + run[i + 2:]
         cases = [without + ["--out", str(out)]]
-        for bad in ("A" * 64, "0" * 63, "0" * 65, "g" * 64, "0" * 63 + "\n", ""):
+        for bad in ("A" * 64, "0" * 63, "0" * 65, "g" * 64, "0" * 64 + "\n", " " + "0" * 64, ""):
             cases.append(run[:i + 1] + [bad] + run[i + 2:] + ["--out", str(out)])
         for argv in cases:
             with self.subTest(argv=argv[i:i + 2]):
@@ -3114,6 +3114,16 @@ class FixturePinTests(RunBase):
                     quiet_main(argv)
                 self.assertEqual(cm.exception.code, 2)
                 self.assertFalse(out.exists())
+
+    def test_a_valid_run_argv_parses_and_carries_the_pin(self):
+        """The positive control for every `run` argv test that expects exit 2:
+        `VersionDirTests.RUN` parses, and its pin reaches `cmd_run` intact."""
+        out = self.tmp / "out"
+        with mock.patch.object(R, "cmd_run") as run:
+            self.assertEqual(quiet_main(VersionDirTests.RUN + ["--out", str(out)]), 0)
+        run.assert_called_once()
+        self.assertEqual(run.call_args[0][0].fixture_tree_sha256, "0" * 64)
+        self.assertFalse(out.exists())
 
     def test_the_arg_accepts_what_snapshot_id_writes(self):
         pin = R.snapshot_id(PILOT)

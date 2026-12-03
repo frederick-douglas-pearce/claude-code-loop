@@ -49,9 +49,7 @@ outcomes section 7 fixes cannot be dropped: without their instruments the instan
   roster, the same Claude Code version (`--claude-version`), the same `uv` binary on every pick
   (`--uv-bin`, or none), and the same fixture per pick (its `fixture_tree_sha256`).
 - Every `run` is given its pick's registered `fixture_tree_sha256` as `--fixture-tree-sha256`, and
-  refuses at load, before anything is created or spent, when the fixture's tree hash differs. A
-  stray file under the fixture directory (a `__pycache__/` from running its gates in place) is
-  gitignored, so `harness_tree_clean` does not show it; this refusal does.
+  refuses at load, before anything is created or spent, when the fixture's tree hash differs.
 - Every replicate runs from a checkout whose HEAD is a harness commit the instance registers. A
   certifying record names that commit, as `replicate-pilot-2026-11.md` and
   `replicate-repilot-2026-11.md` do for earlier ones, and its `replicate.py` writes the `stop/`
