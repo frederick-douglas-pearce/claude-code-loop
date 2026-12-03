@@ -147,6 +147,11 @@ never committed:
 - **`issue-<N>.plan.md`** — the per-issue plan, including the approach frozen before the architect
   saw it, which is what the plan gate diffs against.
 
+Beside the run directories, **`stops.jsonl`** holds one machine-readable line per human stop: which
+stop it is, the replies it offers, and the one the engine recommends. It is for a reader that is not
+a human, such as a test harness. The stop message you see is unchanged, and the engine itself never
+reads the file.
+
 ## Design: three layers
 
 The plugin keeps a strict split between what is generic, what is per project, and what loads first:
@@ -741,7 +746,7 @@ coverage.
   you, so the loop can't quietly rewrite its own gates to match its reading of them.
 
 **The ledger is local and never committed.** Working state (`queue.md`, `progress.md`,
-`issue-<N>.plan.md`) is written under `.claude/loop/` in your repo, which `/init-loop`
+`issue-<N>.plan.md`, and the stop record `stops.jsonl`) is written under `.claude/loop/` in your repo, which `/init-loop`
 adds to `.gitignore`. It lives on disk so a fresh invocation resumes correctly after a
 `/clear`, and it stays out of your history.
 
