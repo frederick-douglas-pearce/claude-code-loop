@@ -48,6 +48,8 @@ outcomes section 7 fixes cannot be dropped: without their instruments the instan
 - Both arms run the same `MODEL_TIERS` value, the same `(model, effort)` stratum, the same subagent
   roster, the same Claude Code version (`--claude-version`), the same `uv` binary on every pick
   (`--uv-bin`, or none), and the same fixture per pick (its `fixture_tree_sha256`).
+- Every `run` is given its pick's registered `fixture_tree_sha256` as `--fixture-tree-sha256`, and
+  refuses at load, before anything is created or spent, when the fixture's tree hash differs.
 - Every replicate runs from a checkout whose HEAD is a harness commit the instance registers. A
   certifying record names that commit, as `replicate-pilot-2026-11.md` and
   `replicate-repilot-2026-11.md` do for earlier ones, and its `replicate.py` writes the `stop/`
@@ -119,8 +121,9 @@ below is shown to hold. If a line cannot be checked, the replicate is inadmissib
 - `environment.json`'s `harness_commit` is a harness commit the instance registers, and
   `harness_tree_clean` is true.
 - `plugin_commit`, `version_dir`, `cli_version`, `parent`, `fixture_sha256`,
-  `fixture_tree_sha256`, `uv_version`, and `uv_sha256` equal the registered pins. A registered
-  none is met only by null fields.
+  `fixture_tree_sha256`, `uv_version`, and `uv_sha256` equal the registered pins (section 3's
+  `--fixture-tree-sha256` refuses a tree mismatch before the run; this line still checks it
+  after). A registered none is met only by null fields.
 - The `MODEL_TIERS` row in the fixture's `loop.config.md` is the registered value.
   `environment.json`'s `model_tiers` is copied from `fixture.json`, so it does not show this.
 - The `queue.md` header in the captured ledger (`stop/ledger/`) reads `mode: calibration`.
