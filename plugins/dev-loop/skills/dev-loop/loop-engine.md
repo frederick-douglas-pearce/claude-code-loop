@@ -456,7 +456,7 @@ that includes files you did not write. The window is **not** "while the agent ru
 worktree outlives the agent that wrote to it (Tool surface), so the exposure runs until the parent
 removes it. So: **name the paths you mean**, and **read `git diff --cached` before every commit**
 rather than trusting what you meant to stage. It applies at every commit boundary — step 7, the fix
-commits at step 8, **the editorial sweep's own commit at the close of step 8**, **and the acceptance
+commits at step 8 (by path only — step 8), **the editorial sweep's own commit at the close of step 8**, **and the acceptance
 gate's own fix commits at step 10** — not just the first.
 (Step 9 defines no commit of its own; where a security finding needs code, it is fixed and committed
 under step 8's rule.)
@@ -684,22 +684,38 @@ human before any fix for it is applied (below)** — act on that stop before act
 Decline any **other** finding you do not implement, with a one-line rationale; the exception above
 is a stop, never a decline — **and record each decline, with that rationale, in the gate-decision
 block where this round resolves** (Ledger format → progress.md), exactly as an architect decline is
-recorded in the plan text. A later round is *required* to receive the declines (Gates), and a
-decline is the one outcome that leaves **no trace in the diff** for that round to recover it from:
-unrecorded, it is invisible to every subsequent fresh instance. Then **commit and push the BLOCKING
-fixes** — pushed as soon as they are made (step 7), so a gate that reads the remote has them before
-it is armed — and **verify recs were applied — by a fresh checker, never by yourself.** If you
-*delegated* any fix, that agent wrote to its own copy: collect the diff, apply it, and **remove the
-copy before you commit** (Execution policy, Tool surface) — directing a fix is authorship, and it is
-also the one spawn at this gate that opens the staging window. This is the Fresh-re-check
-invariant's sharpest instance (see Gates): you wrote the fixes, so confirming them yourself is the
-author agreeing with himself, not a gate. **Commit before spawning it** — the checker reads a diff
-ending at `HEAD`, so an uncommitted fix is invisible to it. Under a scoped round that is worse than
-the F15 shape the acceptance gate had to fix, not milder: the checker is handed not the pre-fix code
-but an **empty** delta, which reports clean rather than reporting the wrong thing (hence the
-empty-delta fallback in the `reviewing` unit). Spawn **one lighter checker** — its inputs are fixed
-under Gates (Fresh-re-check invariant → the code-review bullet) and are not restated here — rather
-than re-running the full finder fan-out; that recipe carries its license to object too. Spawn it
+recorded in the plan text.
+
+**"Implement" means a fresh agent writes every fix, in its own copy of the tree — never you, and
+never in your tree.** The belief that wrote the text under review is still yours while you would
+write its fix, and a fix written under it is the next round's finding. Spawn **one fix agent per
+round** — not one per finding, never beside another writer — under Tool surface's isolation duties,
+with the brief the `reviewing` unit fixes (*The fix agent*); it carries the deletion-first mandate,
+which is not restated here. Spawn the fix agent with the `model` and `effort` `MODEL_TIERS` resolves
+for role `fix` (Tool surface → Model tiers). **If you cannot give it its own copy there is no fix to
+write: do not write one yourself — STOP and ask (stop record: `unclassified`).** On its return,
+**collect the diff by path and apply it, remove the copy, and only then stage** (Tool surface — the
+window closes when *you* remove the copy). **You never read the fix's hunks and never edit them.**
+Your read at this boundary is `git diff --cached --name-status`: every staged path must be one the
+agent's report names — a test path there re-arms step 6's hermetic trigger, as step 6 says — and
+**a staged path you cannot attribute to the report is not committed: unstage it and ask (stop
+record: `ledger-state`).** A fix that looks wrong to you is a question for the re-check, never an
+edit for you. **An agent that returns no report and leaves nothing in its copy has fixed nothing:**
+journal `- gate-error: code-review — fix agent — <first line of the error>` (`no-stderr` where
+there was none), escalate (stop record: `gate-error`), and never write the fix yourself. A partial
+copy is collected on Tool surface's terms and the re-check judges it. Record the agent's
+per-finding dispositions in the gate-decision block (Ledger format → progress.md) before you spawn
+the re-check.
+
+Then **commit and push the BLOCKING fixes** — pushed as soon as they are made (step 7), so a gate
+that reads the remote has them before it is armed — and **verify recs were applied — by a fresh
+checker, never by yourself and never by the fix agent.** Directing a fix is authorship, and the fix
+agent is this gate's one writing spawn, so its copy is what opens the staging window.
+(Fresh-re-check invariant, Gates.) **Commit before spawning the checker** — the checker reads a
+diff ending at `HEAD`, so an uncommitted fix is invisible to it and an empty delta reports clean
+(the `reviewing` unit's empty-delta fallback exists for that). Spawn **one lighter checker** — its
+inputs are fixed under Gates (Fresh-re-check invariant → the code-review bullet) and are not restated
+here — rather than re-running the full finder fan-out; that recipe carries its license to object too. Spawn it
 with the `model` and `effort` `MODEL_TIERS` resolves for role `recheck` (Tool surface → Model
 tiers). Bounded to 2 rounds (round 1 being the review itself, that re-check being round 2) —
 contested findings, and **any BLOCKING finding** the re-check returns, whether one round 1 raised or
@@ -724,8 +740,8 @@ the escalation the human relies on is quietly conditional again.
   Route graduation does not reach it either — `escalation-only` loosens the merge gate only.
 - **The moment is when the finding is returned** — *before* any fix for it is applied, before the
   fix commit, and before the next round is spawned. **Read this against the implement-and-re-check
-  paragraph above rather than in file order:** that paragraph sequences fix → commit → fresh
-  re-check, and running it first on a design-question finding satisfies every word here while
+  paragraphs above rather than in file order:** they sequence fix → commit → fresh
+  re-check, and running them first on a design-question finding satisfies every word here while
   defeating the point. The trigger above names *"whether a fix belongs in this change at all"* as a
   design question, so a fix committed before the human is asked has answered their question for them.
 - **What the ruling returns**, verdict-first — state this at the invoke site, since `DESIGN_AGENT`
@@ -928,7 +944,8 @@ checkable falsifier (step 3) — → `SCOPE_AGENT`, before implementing. Design/
 when those disagree/punt, ACs are unresolvable, an action is destructive/irreversible, a review
 finding is contested or is BLOCKING and unresolved (an EDITORIAL one raised before step 8's sweep
 escalates nothing — it is swept there; one raised after that sweep escalates like any other, by step
-8's *"Once" is literal* rule), or the same step failed twice — **and, always-on, when the architect
+8's *"Once" is literal* rule), the same step failed twice, or the round ceiling is reached (Gates) —
+**and, always-on, when the architect
 *decides*: a material redirect of the plan escalates exactly as a punt does** (step 5). "Only when
 those disagree/punt" would read a decisive rewrite as a reason to proceed, which inverts the point
 of the gate.
@@ -1110,16 +1127,15 @@ what that role resolves to. The binding is a list of entries, one per line, `<ro
 <tier>[@<effort>]`:
 
 ```
-role ∈ scope | design | finder | recheck | ac-verify | mutation | hermetic
+role ∈ scope | design | finder | fix | recheck | ac-verify | mutation | hermetic
 tier ∈ inherit | haiku | sonnet | opus | fable
 effort ∈ low | medium | high | xhigh | max
 ```
 
 `scope` is every `SCOPE_AGENT` consult and `design` every `DESIGN_AGENT` consult. Every other role
 belongs to the spawn whose site names it, and the site, not this passage, says which. **A spawn with
-no role gets neither parameter: one whose site names no role, a delegated fix writer among them, and
-any spawn whose role you cannot tell.** `fix` and `implement` are reserved: no spawn resolves under
-them in this version.
+no role gets neither parameter: one whose site names no role, and any spawn whose role you cannot
+tell.** `implement` is reserved: no spawn resolves under it in this version.
 
 Before reading a line, drop surrounding whitespace, one leading list marker, and code-span
 backticks; in a table cell, `<br>` separates lines. An entry belongs to the token before its first
@@ -1402,6 +1418,13 @@ and nothing any step reads back. Write it inside the result, in the vocabulary a
 
 **Record it even when the answer is boring** — `claims=0` on a round that found things is a real observation, and a slot written only when it looks interesting measures nothing.
 
+**With each dirty round, record the fix agent's dispositions** — one per BLOCKING finding, in the
+agent's own vocabulary (`fixed: deleted | substituted | re-wrapped | code` or `declined —
+<reason>`; the `reviewing` unit, *The fix agent*), written when the fix resolves and before the
+re-check is spawned, beside the round's declines. A disposition held only in your context is lost
+to the `/clear` that most often sits between a fix and its re-check, and the re-check is owed the
+declines among them.
+
 The **`- Editorial:`** line records step 8's editorial sweep — what was applied **without
 re-review**, and to what. **Write it at step 8, when
 the sweep resolves — not at step 12**. It is **owed by an iteration whose step 8 closes**; an
@@ -1495,6 +1518,9 @@ Fields:
   justified high-stakes iteration from review thrash, which is exactly the distinction the human
   needs when deciding whether to loosen a gate. **Expected whenever any `gate-rounds` value exceeds
   1** — the single-pass baseline — and *permitted* on any line.
+- **`ceiling=reached | not-reached`** — whether the round ceiling (Gates) stopped this iteration.
+  Recorded separately from `gate-rounds` because a total can sit at six without the stop having
+  fired, and only the stop is what a later reader is measuring.
 - **`ac-findings` / `post-gate-survivors`** — what the acceptance gate **found** in Class A, and
   what **escaped** it, recorded **separately** (Class B is its own slot, `mutation-survivors`,
   below — the gate's two *result classes* are `ac-findings` and `mutation-survivors`; this pairing
@@ -1556,7 +1582,7 @@ Fields:
   **`<role>:unread`** where it had an entry, or more than one, that you did not apply. That is a
   value token, never a parenthetical, which the note rule below would strip. Commas split the value;
   a note goes only after the whole value, and it **names every key the binding carries that is not a
-  role** (`finders`, `fix`), so a misspelled key is seen rather than absorbed. `models=n/a: no role
+  role** (`finders`), so a misspelled key is seen rather than absorbed. `models=n/a: no role
   spawned` where no spawn had a role. A gate invoked as a skill by name passes nothing and gets no
   entry. **A role missing from the slot, or the slot omitted, is unknown — never `inherit`.** Write
   `:` between role and tier, never `=`, so no reader counts a role as a gate round.
@@ -1660,6 +1686,7 @@ units names its kind as `(stop record: <kind>)`, with the kind in backticks.
 | `remote` | a failed push (step 7), or a head check that reports commits on either side (steps 9 and 11, Gates → currency); a head check that errors journals a `- gate-error:` line and is `gate-error` | `answer` | `none` |
 | `design-question` | step 8, a BLOCKING finding that raises a design question, at any round. Its scope ruling is this stop's content, not a stop of its own. | `apply-ruling`: "apply the ruling's fix set"; `redirect`: your ruling | `apply-ruling` only when a ruling with a minimal fix set is attached; otherwise `none` |
 | `review-cap` | step 8, a dirty round 2, a contested finding, or a finding the editorial sweep cannot take | `answer`: narrow, split, defer, or direct another round | `none` |
+| `round-ceiling` | Gates, the round ceiling: a round that would take this iteration past six across code review and acceptance, or a total you cannot count. The record's `rounds` is the split the stop message states, and each count is `null` where the total is unknown. | `answer`: revert, split, narrow, ship the clean part, abandon, or direct another round | `none` |
 | `acceptance-escalation` | step 10, including a source-changing fix, a dirty round 2, and the in-tree rung | `answer` | `none` |
 | `rearm-escalation` | Gates → currency, a re-arm no step owns | `answer` | `none` |
 | `merge-escalation` | step 11, any stop there that is neither a head check (`remote`) nor the routine merge gate | `merge`: "merge"; `hold`: "hold"; `answer` | `none` |
@@ -1681,7 +1708,8 @@ none. Take a routine kind (`init-backlog`, `plan-gate`, `design-question`, `merg
 `iteration-end`) only when no other kind fits. Where the stop journals a `- gate-error:` line, the
 kind is `gate-error`. Otherwise, where several kinds fit or you cannot tell which, take one that is
 not routine, and where none fits, `unclassified`. So a merge gate with an unknown editorial count is
-`merge-escalation`, and a dirty round 2 that also raises a design question is `review-cap`.
+`merge-escalation`, a dirty round 2 that also raises a design question is `review-cap`, and a stop
+the round ceiling makes (Gates) is `round-ceiling` whatever other kind also fits.
 
 **Recommending: by the kind's rule, never by the message.** `recommended` is the table's rule for
 the kind, applied as written. It never comes from how you worded the stop message, which varies from
@@ -1884,7 +1912,7 @@ Gate table:
 | Architect | `DESIGN_AGENT` | `ARCHITECT_TRIGGERS` or unsure — the **plan-informing** use, at step 4 or step 5. Step 8's scope ruling is a **separate gate**, its own row below | the agent's review, **recorded by you** wherever this project records architect decisions — issue comment, issue-body marker, or decision-log entry (Resume) |
 | Human (plan) | user | **every issue under `plan-gate: always`** (the default under `calibration`; absent or unrecognized reads as `always`); under `plan-gate: conditional`, on step 5's judgment conditions (enumerated there, not here). Under **both**, **always** when the architect materially changed the plan (step 5's frozen-vs-live diff — decisiveness escalates exactly as a punt does, and neither `mode:`, `plan-gate:`, nor route graduation reaches this one) | approve/redirect |
 | Build commands (`LINT_CMD`/`TYPE_CMD`/`TEST_CMD`/`HERMETIC_TEST_CMD`) | orchestrator | step 6, each per its own binding; `HERMETIC_TEST_CMD` additionally requires Route `code` **and** a change that adds or modifies a test, **whatever the binding says** — on such a row an absent or `TODO` binding is unknown, and unknown is due (the gate's four-state table) | **exit status per command**; non-zero blocks |
-| Code review | `CODE_REVIEW` (parallel finders you run — step 8); **the fix's re-check a fresh checker, not you** (Fresh-re-check invariant) | every issue; one light pass on `docs` | findings → fixes, each carrying a **finding class**: BLOCKING re-arms; EDITORIAL raised before step 8's sweep is swept there, and anything raised after that sweep escalates |
+| Code review | `CODE_REVIEW` (parallel finders you run — step 8); **the fix a fresh agent in its own copy, its re-check another fresh checker — neither you** (Fresh-re-check invariant) | every issue; one light pass on `docs` | findings → fixes, each carrying a **finding class**: BLOCKING re-arms; EDITORIAL raised before step 8's sweep is swept there, and anything raised after that sweep escalates |
 | Scope ruling | `DESIGN_AGENT` | step 8, whenever a **BLOCKING** finding raises a design question — **on every route, `docs` included**, at whatever round it arises. **Its due-ness is fixed in this row alone and is NOT governed by the Routing table's per-route column**, which scopes the plan-informing Architect gate above and never reaches this one; nor by `mode:`, `plan-gate:`, or route graduation | the ruling, presented **with** the stop it carries — never a verdict on the change, and never a review *round* |
 | Security | `SECURITY_REVIEW` (local or label) | by route (step 9) | clean/findings |
 | AC-verify | fresh subagent (+`VERIFY`); **any re-check a fresh instance too** (Fresh-re-check invariant) | every issue with acceptance criteria (step 10 is unconditional; the **mutation pass within it** is scoped — Routing table). **Last gate before merge**, so it certifies the merge candidate and owns the commit boundary for its own fixes | done/not-done + gaps, as **two separate counts**: Class A (AC-satisfaction) and Class B (mutation survivors); **either class blocks** |
@@ -2184,9 +2212,31 @@ status is for a row waiting on something outside this gate (an unmet dependency,
 `blocked: too-large` split, a recurring `gate-error:`), and a dirty round 2 waits on a human answer
 about *this* gate.
 
-Cost: **one extra subagent per dirty class per iteration** — so two
-at the acceptance gate when Class A and Class B are both dirty, since their inputs differ and cannot
-be merged into one checker. Bounded either way, and it cannot grow into an unbounded ladder.
+**The ceiling — six rounds across code review and acceptance in one iteration, every round
+counted however it was opened.** The caps bound each gate and nothing bounds the cycle: a fix at
+one gate re-arms another, so an iteration can spend a round at every stop and never trip a cap.
+Keep the running total — every round this iteration has run at either gate, each `- Code-review:`
+element and each acceptance verify or re-verify, re-arm re-checks and human-directed rounds
+included; **if you cannot tell which rounds are this iteration's, the total is unknown, and unknown
+is at the ceiling.** Before spawning any round of either gate, add one: **a total that would exceed
+six is a round you do not spawn.** STOP (stop record: `round-ceiling`) and put it to the human with
+the state — the total and its split, each round's `claims=`, and where the last round's findings
+sit: in the previous fix's hunks, in one acceptance-criteria cluster, in prose rather than code —
+and the options that end a cycle: revert the hunk the findings cluster in; split the change along
+that seam; a subtractive scope ruling from `DESIGN_AGENT`; ship what is clean, with the residuals
+named for the human to file; abandon. Another round is the option this stop exists to interrupt —
+list it last. **A direction given before this stop does not carry past it:** "keep going until
+clean" is spent at the ceiling, and **past it no re-arm is owned** — a round that would exceed six
+is spawned under no step's budget; it escalates (Currency). The human remains the budget authority:
+a round they direct *at* this stop runs, counts, and stops again if dirty. It is a handoff on the
+cap's terms above — not a verdict, not `blocked`. Record `ceiling=reached` on the `- Budget:` line
+(progress.md → the Budget line), and the human's answer as a human decision, never as a gate
+passing (Currency).
+
+Cost: **one extra subagent per dirty class per iteration, plus one fix agent per dirty code-review
+round (step 8)** — so two re-checkers at the acceptance gate when Class A and Class B are both
+dirty, since their inputs differ and cannot be merged into one checker. Bounded either way, and it
+cannot grow into an unbounded ladder.
 
 **Journaling it.** A fresh re-check is a distinct subagent invocation, so it increments
 `subagent-runs` (one run = one subagent invocation — progress.md → the Budget line).

@@ -120,10 +120,13 @@ engine is authoritative; on any conflict, follow the engine — but never do les
   and its `reviewing` unit. **Reading this without `loop-engine.md` loaded, treat every finding as BLOCKING**: you cannot apply a
   classification you have not read, and "it looked editorial" is not one. The class is emitted by the
   gate agent and you may only ever raise it, never lower it.
-- **A fix for a gate finding is re-checked by a fresh instance, never by its author.** After you fix
-  what a gate found, the re-check is a **new spawn** — not you re-reading your own diff, and not the
-  round-1 agent re-contacted. If the fresh re-check is still dirty, **escalate to the human** rather
-  than iterating.
+- **A code-review fix is written by a fresh agent in its own copy of the tree, never by you, and
+  re-checked by another fresh instance, never by its author.** If you cannot isolate a writer, do
+  not write the fix yourself — stop and ask. After any gate's fix, the re-check is a **new spawn** —
+  not you re-reading the diff, and not the round-1 agent re-contacted. If the fresh re-check is
+  still dirty, **escalate to the human** rather than iterating — and **never spawn a round that
+  would take this iteration past six across code review and acceptance**, whatever you were told
+  earlier; if you cannot count them, you are at the ceiling: stop and ask.
 - **Pass a spawn's `model` or `effort` only as `loop-engine.md`'s `MODEL_TIERS` passage resolves
   them.** Reading this without that passage loaded, pass neither: inheriting is the behavior of a
   project that never set the binding.
