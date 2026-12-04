@@ -696,12 +696,11 @@ for role `fix` (Tool surface → Model tiers). **If you cannot give it its own c
 write: do not write one yourself — STOP and ask (stop record: `unclassified`).** On its return,
 **collect the diff by path and apply it, remove the copy, and only then stage** (Tool surface — the
 window closes when *you* remove the copy). **You never read the fix's hunks and never edit them.**
-Your read at this boundary is `git diff --cached --name-status`: every staged path must be one the
-agent's report names — a test path there re-arms step 6's hermetic trigger, as step 6 says — and
-**a staged path you cannot attribute to the report is not committed: unstage it and ask (stop
-record: `ledger-state`).** Every path a `fixed:` line names must be staged; if one is not, stop and
-ask (stop record: `ledger-state`). A fix that looks wrong to you is a question for the re-check, never
-an edit for you. **An agent that returns no report has fixed nothing:** journal `- gate-error:
+Your read at this boundary is `git diff --cached --name-status`: every staged path must be one a
+`fixed:` line names — a test path there re-arms step 6's hermetic trigger, as step 6 says — and
+**a staged path you cannot attribute to a `fixed:` line is not committed: unstage it and ask (stop
+record: `ledger-state`).** A fix that looks wrong to you is a question for the re-check, never an
+edit for you. **An agent that returns no report has fixed nothing:** journal `- gate-error:
 code-review — fix agent — <first line of the error>` (`no-stderr` where there was none), escalate
 (stop record: `gate-error`), and never write the fix yourself. A partial copy is collected on Tool
 surface's terms. Record the agent's per-finding dispositions in the gate-decision block (Ledger

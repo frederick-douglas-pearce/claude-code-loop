@@ -306,7 +306,7 @@ HEAD`**; before you apply anything, confirm the copy's HEAD is that SHA and its 
 --show-toplevel` differs from yours. **A diff whose base you cannot confirm is `unproven` and is not
 applied.** The agent commits nothing: its working tree against that base is the whole deliverable,
 so collection is one `git diff HEAD` and a copy of each file `git ls-files --others
---exclude-standard` lists that a `fixed:` line names.
+--exclude-standard` lists.
 
 **What the brief carries** — as text, since the agent reads nothing in this engine:
 1. **the finding list, verbatim** — every BLOCKING finding you are implementing, each with its
