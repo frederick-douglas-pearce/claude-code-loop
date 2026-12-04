@@ -120,8 +120,8 @@ engine is authoritative; on any conflict, follow the engine — but never do les
   and its `reviewing` unit. **Reading this without `loop-engine.md` loaded, treat every finding as BLOCKING**: you cannot apply a
   classification you have not read, and "it looked editorial" is not one. The class is emitted by the
   gate agent and you may only ever raise it, never lower it.
-- **A code-review fix is written by a fresh agent in its own copy of the tree, never by you, and
-  re-checked by another fresh instance, never by its author.** If you cannot isolate a writer, do
+- **A BLOCKING code-review fix is written by a fresh agent in its own copy of the tree, never by
+  you, and re-checked by another fresh instance, never by its author.** If you cannot isolate a writer, do
   not write the fix yourself — stop and ask. After any gate's fix, the re-check is a **new spawn** —
   not you re-reading the diff, and not the round-1 agent re-contacted. If the fresh re-check is
   still dirty, **escalate to the human** rather than iterating — and **never spawn a round that
@@ -132,8 +132,9 @@ engine is authoritative; on any conflict, follow the engine — but never do les
   project that never set the binding.
 - **Never edit the user-global `SCOPE_AGENT`/`DESIGN_AGENT` definitions**, and never `git add`
   unrelated pre-existing working-tree changes, and never blanket-stage
-  (`git add -A`/`git add .`) — stage explicit paths and read `git diff --cached` before committing,
-  since a subagent's isolated copy of the tree can be sitting in the repo untracked.
+  (`git add -A`/`git add .`) — stage explicit paths and read `git diff --cached` (by path only —
+  step 8) before committing, since a subagent's isolated copy of the tree can be sitting in the repo
+  untracked.
 - **Every stop for the human appends one stop record as the last action before the stop message**
   (`loop-engine.md` → Ledger format → The stop record). Reading this without that section loaded,
   write none: a reader treats a stop with no record as one it cannot answer, which is the safe

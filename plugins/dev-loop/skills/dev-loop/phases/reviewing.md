@@ -305,15 +305,14 @@ to check out the round's anchor** — the head the round ran on — **detached, 
 HEAD`**; before you apply anything, confirm the copy's HEAD is that SHA and its `git rev-parse
 --show-toplevel` differs from yours. **A diff whose base you cannot confirm is `unproven` and is not
 applied.** The agent commits nothing: its working tree against that base is the whole deliverable,
-so collection is one `git diff`.
+so collection is one `git diff` and one `git ls-files --others --exclude-standard`.
 
 **What the brief carries** — as text, since the agent reads nothing in this engine:
 1. **the finding list, verbatim** — every BLOCKING finding you are implementing, each with its
    `file:line` and the finder's own words — and nothing of yours: not why you think each defect
    happened, not a draft fix, not a commit message, not what the fix should say;
 2. **the base** — the anchor SHA, with the checkout-and-confirm instruction above;
-3. **the plan** (`issue-<N>.plan.md`, which holds the acceptance criteria verbatim) and the round's
-   diff range, to read in the copy;
+3. the round's diff range, to read in the copy, and **the issue's acceptance criteria, verbatim**;
 4. **the mandate, verbatim:** *A finding that turns on a claim — false, stale, unresolvable,
    self-contradictory, or misdescribing what it sits on — is fixed by deleting the smallest clause
    that carries the claim, by substituting a value you reproduced in this tree, or by a mechanical
