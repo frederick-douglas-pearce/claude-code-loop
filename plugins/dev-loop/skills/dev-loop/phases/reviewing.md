@@ -286,8 +286,8 @@ carries:
 > never a second sweep.
 
 **Stated that way on purpose: as a rule about ordering, not an enumeration of the ways it can
-happen.** This gate can be re-armed from *downstream* — a step-9 security fix that commits under this
-step's rule, a CI fix, a change the human asked for at the merge gate, a step-10 fix — and that list
+happen.** This gate can be re-armed from *downstream* — a step-9 security fix, a CI fix, a change the
+human asked for at the merge gate, a step-10 fix — and that list
 is the currency clause's own, which is **sufficient, not exhaustive** (Gates → currency). Naming one
 member here and letting the rest fall through to the unqualified bound would be the enumerable-safe-set
 trap in its fail-open direction: a round re-armed by something unnamed would sweep again. **Whatever
@@ -305,7 +305,8 @@ to check out the round's anchor** — the head the round ran on — **detached, 
 HEAD`**; before you apply anything, confirm the copy's HEAD is that SHA and its `git rev-parse
 --show-toplevel` differs from yours. **A diff whose base you cannot confirm is `unproven` and is not
 applied.** The agent commits nothing: its working tree against that base is the whole deliverable,
-so collection is one `git diff` and one `git ls-files --others --exclude-standard`.
+so collection is one `git diff HEAD` and a copy of each file `git ls-files --others
+--exclude-standard` lists that a `fixed:` line names.
 
 **What the brief carries** — as text, since the agent reads nothing in this engine:
 1. **the finding list, verbatim** — every BLOCKING finding you are implementing, each with its

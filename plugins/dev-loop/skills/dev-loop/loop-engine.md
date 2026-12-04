@@ -459,7 +459,7 @@ rather than trusting what you meant to stage. It applies at every commit boundar
 commits at step 8 (by path only — step 8), **the editorial sweep's own commit at the close of step 8**, **and the acceptance
 gate's own fix commits at step 10** — not just the first.
 (Step 9 defines no commit of its own; where a security finding needs code, you fix it and commit it
-under this step's rule, not step 8's.)
+under step 6's explicit-path staging rule, not step 8's.)
 
 **Know what you are looking for**, because the worst case does not look like the mess it is. A
 blanket `git add` over an isolated worktree nested in the repository does **not** stage its files:
@@ -699,8 +699,8 @@ window closes when *you* remove the copy). **You never read the fix's hunks and 
 Your read at this boundary is `git diff --cached --name-status`: every staged path must be one the
 agent's report names — a test path there re-arms step 6's hermetic trigger, as step 6 says — and
 **a staged path you cannot attribute to the report is not committed: unstage it and ask (stop
-record: `ledger-state`).** Every path the report names must be staged; if one is not, stop and ask
-(stop record: `ledger-state`). A fix that looks wrong to you is a question for the re-check, never
+record: `ledger-state`).** Every path a `fixed:` line names must be staged; if one is not, stop and
+ask (stop record: `ledger-state`). A fix that looks wrong to you is a question for the re-check, never
 an edit for you. **An agent that returns no report has fixed nothing:** journal `- gate-error:
 code-review — fix agent — <first line of the error>` (`no-stderr` where there was none), escalate
 (stop record: `gate-error`), and never write the fix yourself. A partial copy is collected on Tool
@@ -2058,9 +2058,8 @@ not exhaustive**, and extend it rather than reading an unlisted source as exempt
 **Review and security fixes (steps 8 and 9) do not re-arm the *acceptance* gate** — it runs
 downstream of them, which is the gate order's payoff, and re-running it for them is the waste this
 rule must not create. **They still re-arm gates that ran before them**, and two cases are live: a
-test added at step 8 re-arms step 6's hermetic trigger (step 6), and a step-9 security fix commits
-under step 8's rule, so it lands after code review certified the head and that verdict does not
-reach it.
+test added at step 8 re-arms step 6's hermetic trigger (step 6), and a step-9 security fix lands
+after code review certified the head and that verdict does not reach it.
 
 **Scope it by what the change touches.** A change touching neither source nor tests — a citation, a
 doc line — re-arms nothing, the same line step 10 already draws for its own fixes. A **test-only**
