@@ -694,8 +694,9 @@ with the brief the `reviewing` unit fixes (*The fix agent*); it carries the dele
 which is not restated here. Spawn the fix agent with the `model` and `effort` `MODEL_TIERS` resolves
 for role `fix` (Tool surface → Model tiers). **If you cannot give it its own copy there is no fix to
 write: do not write one yourself — STOP and ask (stop record: `unclassified`).** On its return,
-**collect the diff by path and apply it, remove the copy, and only then stage** (Tool surface — the
-window closes when *you* remove the copy). **You never read the fix's hunks and never edit them.**
+**collect the diff and apply it, remove the copy, and only then stage every path you collected**
+(Tool surface — the window closes when *you* remove the copy). **You never read the fix's hunks
+and never edit them.**
 Your read at this boundary is `git diff --cached --name-status`: every staged path must be one a
 `fixed:` line names — a test path there re-arms step 6's hermetic trigger, as step 6 says — and
 **a staged path you cannot attribute to a `fixed:` line is not committed: unstage it and ask (stop

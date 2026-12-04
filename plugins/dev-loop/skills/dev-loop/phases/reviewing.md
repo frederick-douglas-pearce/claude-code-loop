@@ -305,7 +305,7 @@ to check out the round's anchor** — the head the round ran on — **detached, 
 HEAD`**; before you apply anything, confirm the copy's HEAD is that SHA and its `git rev-parse
 --show-toplevel` differs from yours. **A diff whose base you cannot confirm is `unproven` and is not
 applied.** The agent commits nothing: its working tree against that base is the whole deliverable,
-so collection is one `git diff HEAD` and a copy of each file `git ls-files --others
+so collection is one `git diff --binary HEAD` and a copy of each file `git ls-files --others
 --exclude-standard` lists.
 
 **What the brief carries** — as text, since the agent reads nothing in this engine:
@@ -327,10 +327,10 @@ so collection is one `git diff HEAD` and a copy of each file `git ls-files --oth
    it and never by weakening a test. Grep for inbound references before deleting. Touch nothing no
    finding reaches. Commit nothing. Spawn nothing.*
 5. **what it returns, verdict-first** (Verdict-first invariant): one line per finding — `fixed:
-   deleted | substituted | re-wrapped | code — <paths>` or `declined — <reason>` — before any
-   explanation; and the Relay invariant's sentence verbatim: *mark each statement you return as
-   REPRODUCED — you ran it, read it, or compared it in the material given to you — or INFERRED,
-   for anything about an artifact you were not given.*
+   deleted | substituted | re-wrapped | code — <every path you changed for it>` or `declined —
+   <reason>` — before any explanation; and the Relay invariant's sentence verbatim: *mark each
+   statement you return as REPRODUCED — you ran it, read it, or compared it in the material given
+   to you — or INFERRED, for anything about an artifact you were not given.*
 
 **What you do with the return.** A `declined` finding is a decline for every purpose core's decline
 rule fixes: record it with the agent's reason beside your own declines in the gate-decision block,
