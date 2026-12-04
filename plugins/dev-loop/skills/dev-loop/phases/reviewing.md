@@ -271,9 +271,9 @@ sweep's edits, at no extra round.
    promote.** Every such path is one the currency clause's existing exemption already covers — the
    swept set is a **subset** of the exempt set, never a widening of it (Gates → currency) — so the
    sweep re-arms nothing **by definition**. It is not given an exemption of its own and **must never
-   be given one**. Inherit that clause's default-deny with it: **if you
-   cannot tell whether a path is source or a test, it is — do not sweep it.** If a sweep edit would
-   land anywhere outside that set, **a finding was misclassified: escalate, do not apply.**
+   be given one**. Inherit that clause's default-deny with it: **if you cannot tell whether a path
+   is source or a test, it is — do not sweep it.** If a sweep edit would land anywhere outside that
+   set, **a finding was misclassified: escalate, do not apply.** (stop record: `review-cap`)
 3. **Journal what it applied** — the `- Editorial:` line (Ledger format → progress.md), whose
    enumerated spellings include the case where there was nothing to sweep.
 
@@ -282,7 +282,8 @@ carries:
 
 > **Before the sweep has run**, an EDITORIAL finding joins it: it re-arms nothing and escalates
 > nothing. **After the sweep has run, there is no sweep left** — so **every** finding a later round
-> returns, of **either** class, **escalates with the re-arm**. There is never a second sweep.
+> returns, of **either** class, **escalates with the re-arm** (stop record: `review-cap`). There is
+> never a second sweep.
 
 **Stated that way on purpose: as a rule about ordering, not an enumeration of the ways it can
 happen.** This gate can be re-armed from *downstream* — a step-9 security fix that commits under this

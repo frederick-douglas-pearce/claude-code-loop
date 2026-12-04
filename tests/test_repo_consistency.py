@@ -3604,6 +3604,99 @@ class LensDifferentialAgreementTests(unittest.TestCase):
             "to review.")
 
 
+class StopRecordKindIdentityTests(unittest.TestCase):
+    """The stop record's kind set and its stop-site markers name the same things (#411).
+
+    Core defines the stop record once, under ``### The stop record`` in
+    Ledger format, with a closed table of kinds. Each stop site in core and the
+    units names its kind as ``(stop record: `<kind>`)``; ``SKILL.md`` is scanned too,
+    so a marker placed there must name a defined kind, but its stops restate core's
+    and carry none. Two directions:
+
+    * every marker names a kind the table defines -- a typo'd or retired kind at a
+      stop site would otherwise write a record every reader treats as unknown;
+    * every kind the table defines is named by at least one marker outside the
+      definition -- a kind with no site is a table row nothing writes.
+
+    **What this pins is identity, never truth** (``tests/CLAUDE.md`` -> the ceiling
+    on a prose guard). It reads AC6 of #411 as "each kind has a site and each site
+    names a kind". It cannot tell whether a passage carrying a marker *is* a stop,
+    whether a stop somewhere carries no marker, whether the marker names the right
+    kind for that stop, or whether the orchestrator writes the record at all.
+    Those are review's; the backstop is the reader's default-deny rule, which treats
+    a missing record as a stop it cannot answer.
+    """
+
+    _HEADING = "### The stop record"
+    _MARKER = re.compile(r"stop record: `([^`]+)`")
+    # AC2 of #411, mapped to kinds: the plan gate; the round-1 design-question
+    # stop and a scope ruling (one kind -- the ruling is that stop's content);
+    # the review cap; a step-10 escalation; a step-11 escalation; the routine
+    # merge gate; a gate-error. Plus the writer's default-deny kind.
+    _REQUIRED_KINDS = frozenset({
+        "plan-gate", "design-question", "review-cap", "acceptance-escalation",
+        "merge-escalation", "merge-gate", "gate-error", "unclassified",
+    })
+
+    @staticmethod
+    def _normalize(text: str) -> str:
+        return re.sub(r"\s+", " ", text)
+
+    def _split_core(self) -> tuple[str, str]:
+        """Return (the definition section, core with that section removed)."""
+        lines = _ENGINE.read_text(encoding="utf-8").splitlines(keepends=True)
+        starts = [i for i, line in enumerate(lines) if line.startswith(self._HEADING)]
+        self.assertEqual(len(starts), 1,
+                         "expected exactly one %r heading in loop-engine.md" % self._HEADING)
+        start = starts[0]
+        end = next((i for i in range(start + 1, len(lines))
+                    if lines[i].startswith(("## ", "### "))), len(lines))
+        return "".join(lines[start:end]), "".join(lines[:start] + lines[end:])
+
+    def _kinds(self) -> set[str]:
+        section, _ = self._split_core()
+        rows = section.splitlines()
+        headers = [i for i, row in enumerate(rows) if row.startswith("| Kind |")]
+        self.assertEqual(len(headers), 1, "expected one kind table in the stop-record section")
+        kinds: set[str] = set()
+        for row in rows[headers[0] + 2:]:
+            if not row.startswith("|"):
+                break
+            match = re.match(r"\|\s*`([^`]+)`\s*\|", row)
+            self.assertIsNotNone(match, "kind table row without a backticked kind: %r" % row)
+            kinds.add(match.group(1))
+        self.assertGreater(len(kinds), 0, "no kinds extracted from the stop-record table")
+        return kinds
+
+    def _markers(self) -> list[str]:
+        _, core_rest = self._split_core()
+        texts = [core_rest]
+        texts += [path.read_text(encoding="utf-8") for path in _engine_sources()[1:]]
+        texts.append(_SKILL.read_text(encoding="utf-8"))
+        return self._MARKER.findall(self._normalize(_SOURCE_JOIN.join(texts)))
+
+    def test_the_definition_heading_is_in_core_only(self) -> None:
+        for path in (*_engine_sources()[1:], _SKILL):
+            self.assertNotIn(self._HEADING, path.read_text(encoding="utf-8"),
+                             "%s carries the stop-record definition heading" % path.name)
+
+    def test_the_issue_named_kinds_are_defined(self) -> None:
+        missing = self._REQUIRED_KINDS - self._kinds()
+        self.assertFalse(missing, "kinds #411 requires are missing from the table: %s"
+                         % sorted(missing))
+
+    def test_every_marker_names_a_defined_kind(self) -> None:
+        markers = self._markers()
+        self.assertGreater(len(markers), 0, "no stop-record markers found at any site")
+        undefined = sorted(set(markers) - self._kinds())
+        self.assertFalse(undefined, "stop sites name kinds the table does not define: %s"
+                         % undefined)
+
+    def test_every_defined_kind_has_a_stop_site(self) -> None:
+        unmarked = sorted(self._kinds() - set(self._markers()))
+        self.assertFalse(unmarked, "kinds no stop site names: %s" % unmarked)
+
+
 class SuiteImportClosureTests(unittest.TestCase):
     """The suite's import closure is stdlib-only, checked default-deny.
 

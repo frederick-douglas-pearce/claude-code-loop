@@ -9,8 +9,8 @@ __pycache__/
 *.py[cod]
 .venv/
 
-# NOTE: the loop ledger (queue.md / progress.md / issue-<N>.plan.md) lives in the
-# CONSUMING project under its LEDGER_ROOT. As of 2026-07-28 this repo is ALSO a
+# NOTE: the loop ledger (queue.md / progress.md / issue-<N>.plan.md, and stops.jsonl beside the
+# run dirs) lives in the CONSUMING project under its LEDGER_ROOT. As of 2026-07-28 this repo is ALSO a
 # consumer -- it dogfoods the plugin it develops -- so a ledger does live here and
 # is ignored below. `.claude/loop.config.md` (the binding seam) IS committed.
 

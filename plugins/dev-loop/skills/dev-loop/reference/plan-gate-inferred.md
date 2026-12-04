@@ -28,12 +28,12 @@ which is the property AC-level "once per run" is about.
 first and stopping suppresses the message permanently while the ledger shows full compliance;
 surfacing first and stopping merely re-emits next invocation, which is harmless.
 
-It takes its own dated block, headed `## <ISO8601> — plan-gate inference`. **Keep the literals `RUN
-COMPLETE`, `RUN PARKED` and `RUN RESUMED` out of the heading and the body**: step 0.1 greps the whole
-journal for those, and a block carrying one risks reading as a run-state sentinel or forcing that
-step to stop and ask. **If the unrecognized value you must quote itself contains one of the three,
-do not write the block — STOP and ask the human**, rather than choosing between quoting it faithfully
-and keeping the journal readable.
+It takes its own dated block, headed `## <ISO8601> — plan-gate inference`. **Keep the literals
+`RUN COMPLETE`, `RUN PARKED` and `RUN RESUMED` out of the heading and the body**: step 0.1 greps the
+whole journal for those, and a block carrying one risks reading as a run-state sentinel or forcing
+that step to stop and ask. **If the unrecognized value you must quote itself contains one of the
+three, do not write the block — STOP and ask the human** (stop record: `ledger-state`), rather than
+choosing between quoting it faithfully and keeping the journal readable.
 
 The block's shape — a skeleton, because the lines themselves are rendered **once**, below:
 
