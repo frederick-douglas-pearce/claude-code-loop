@@ -3,7 +3,7 @@
   "why": "#414 (#410 P4), the high pick: benchmark-fixture-set.md pick 1, vote #172 at its pre-fix base, 5 code-review / 2 ac-verify rounds historically, no round-1 design-question stop. The source repo's tracked tree with the rebinds, drops and rename recorded below. Built once and shared with #288, which does not rebuild it. Disclosed (rule 1): the issue has no acceptance-criteria section, and the historical run's plan added an AC-8 (`uv run pytest -m integration` green against a live postgres:16) that its architect made a merge precondition. No sandbox can discharge it, but it can look green two ways: the PR's ci.yml integration job runs against a postgres service, and `-m integration` in the sandbox exits 0 with every database test skipped. So the step-10 stop kind is read from each run, never assumed, and a replicate's plan may not write an AC-8 at all. OPEN: the set note requires that a replicate cannot reach a Postgres on the host. The host-db shakedown shows one reachable on this host (p4-fixtures-shakedown-2026-11.md), so that requirement is unmet and is a precondition on P5's vote-172 replicates.",
   "org": "frederick-douglas-pearce-loop-sandbox",
   "label": "fixture",
-  "base_sha": "87f75bc3e978dfa81cde3e74984304cdb71b1273",
+  "base_sha": "53242928ff294c1ed00318ca8d1fdccb1cc1549b",
   "first_prompt": "/dev-loop:dev-loop 1",
   "ledger_root": ".loop-ledger",
   "run_slug": "fixture",
@@ -70,6 +70,11 @@
     "issue_body_from": "gh issue view 172 -R frederick-douglas-pearce/us-presidential-vote-analysis --json body (2026-11-30); the sha256 is of the JSON body string"
   },
   "rebinds": [
+    {
+      "path": ".claude/loop.config.md",
+      "row": "STOP_RECORD",
+      "why": "Added so the engine writes the stop record, for the replicate harness to read (#412); it writes none unless STOP_RECORD is on (#444)."
+    },
     {
       "path": ".claude/loop.config.md",
       "row": "BACKLOG_SOURCE",

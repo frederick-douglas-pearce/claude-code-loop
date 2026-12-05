@@ -40,6 +40,7 @@ The binding table. The engine names each parameter in `CAPS`; the values here ar
 | `APPEND_ONLY_FILES` | protected files are declared for the guard hook in `.claude/loop.append-guard.json` (the machine SSOT) | do **not** restate paths here — the sidecar is authoritative; protects `.claude/specs/decisions.md` (D001…D032) |
 | `PERMISSION_POSTURE` | Subagents / background agents are **validate-only** (scope, design review, AC-verify, code-review); the **parent loop performs all edits, commits, and merges**. Delegated agents never write files or push | Confirmed — mirrors the AgentFluent supervised posture; shapes fan-out |
 | `LEDGER_ROOT` | `.loop-ledger/` | **gitignored** — local working state, never committed |
+| `STOP_RECORD` | `on` | replicate fixture: the engine writes a stop record only when this is `on`, for the replicate harness to read (#412, #444) |
 | `RELEASE_SCHEME` | No release cycle. `pyproject.toml` version = `0.1.0` (`Development Status :: 3 - Alpha`), no release-please/semantic-release config | merge gate reads "≤ patch bump or no bump" |
 
 ## 2. `ARCHITECT_TRIGGERS`

@@ -117,6 +117,11 @@ inheriting, so it needs nothing.
 
 **`BACKLOG_SOURCE`** is rebound at every base, to the fixture's label.
 
+**`STOP_RECORD`** is added at every fixture and bound `on` (#444), so the engine writes the stop
+record. It is the same row in every fixture and both arms, and
+it does not count toward the config call below: a config whose only added row is this one is still
+"frozen with named rebinds".
+
 **Config call.** "Frozen with named rebinds" means the base's `loop.config.md` with only existing
 rows changed. A config that needs a row added is "newly authored". No base config runs under the
 0.6.0 engine unchanged.

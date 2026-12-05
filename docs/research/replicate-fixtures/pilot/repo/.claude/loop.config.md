@@ -27,6 +27,7 @@ Frozen with the fixture. Every replicate of this fixture runs against these exac
 | `MERGE_METHOD` | `gh pr merge <PR> --squash --subject "<type>(<scope>): <summary> (#<PR>)" --body "" --delete-branch` | |
 | `APPEND_ONLY_FILES` | `—` (none in this fixture) | |
 | `LEDGER_ROOT` | `.loop-ledger/` | gitignored; outside `.claude/` because headless writes there are refused |
+| `STOP_RECORD` | `on` | replicate fixture: the engine writes a stop record only when this is `on`, for the replicate harness to read (#412, #444) |
 | `RELEASE_SCHEME` | no release cycle | |
 
 ## 2. `ARCHITECT_TRIGGERS`
