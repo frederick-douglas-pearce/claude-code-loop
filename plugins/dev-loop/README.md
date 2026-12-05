@@ -90,9 +90,9 @@ to last so that it certifies the commit that actually merges.
 | **5. Plan gate** | Presents the plan with its value framing. | every issue under `plan-gate: always` (the default under `calibration`); under `conditional`, on a failed value story, ambiguity, risk, agent disagreement or a punt, or doubt; **always** if the architect materially changed the plan |
 | **6. Implement** | Branch, code, tests and docs. Lint, type and test each pass on their own exit status; the offline tier runs where you bound one. | — |
 | **7. Commit + PR** | Stages explicit paths only, pushes the branch, opens the PR from your template, journals an open record, waits for CI to go green. From then on, every commit is pushed as soon as it is made. | — |
-| **8. Code review** | Finder fan-out; findings classed blocking or editorial; blocking fixes committed and re-checked once by a fresh checker; editorial ones applied in one contained sweep. | a blocking finding raises a design question; a blocking finding survives the re-check |
+| **8. Code review** | Finder fan-out; findings classed blocking or editorial; blocking fixes written by a fresh agent in its own copy, committed, and re-checked once by another fresh checker; editorial ones applied in one contained sweep. | a blocking finding raises a design question; a blocking finding survives the re-check; the issue's sixth gate round across review and acceptance |
 | **9. Security** | By route: a local review, or a labeled review path when a sensitive surface is touched. Before labeling, checks that the remote branch matches the local one. | the local and remote branches disagree, or the head check cannot run |
-| **10. Acceptance** | A fresh AC-verifier, plus the mutation pass where it is due. The last gate before merge. | a finding of either class survives one re-verify; a fix here changed source no earlier gate saw |
+| **10. Acceptance** | A fresh AC-verifier, plus the mutation pass where it is due. The last gate before merge. | a finding of either class survives one re-verify; a fix here changed source no earlier gate saw; the issue's sixth gate round across review and acceptance |
 | **11. Merge** | Checks that the remote branch matches the local one, before deciding and again right before merging; then merges through `MERGE_METHOD`, with the PR's own branch deleted. | every merge under `mode: calibration` (the default) and on any route you have not graduated; the local and remote branches disagree, or the head check cannot run |
 | **12. Journal + stop** | Appends the close record — including a `- Budget:` line of subagent runs and gate rounds — marks the row `done`, and stops. | — |
 
@@ -715,13 +715,24 @@ itself as not applicable. Leaving the row off is not the same thing: on a change
 the gate, the loop cannot tell "no tier" from "a tier I was not told about", so it stops and asks
 you rather than assuming.
 
-**A fix is never checked by whoever wrote it.** When the loop fixes what a gate found — the
-acceptance gate above, or code review, on any route — a freshly spawned checker decides whether the
-fix worked: not the thread that wrote it, and not the checker that raised the finding. Each such
-gate gets **one** re-check; if it comes back dirty the loop stops and asks you, rather than
-iterating on itself. At code review, "dirty" means a **blocking** finding — an editorial one raised
-before that pass has run joins it, and neither re-arms the round nor stops for you. Once the pass has
-run there is no second one, so a finding of either kind after that point stops and asks you.
+**A code-review fix is never written by the thread that wrote the change, and no fix is checked by
+whoever wrote it.** When code review finds something, on any route, a freshly spawned agent writes
+the fix in a throwaway copy of your tree, under one rule: a wrong claim in prose or a comment is cut
+or replaced with something it verified in your tree, never reworded into a new claim, and a claim it
+cannot verify is deleted. The loop applies that diff by path, without reading or editing it, and
+commits it; then another fresh checker — not the thread, not the agent that wrote the fix, and not
+the checker that raised the finding — decides whether it worked. The acceptance gate's own fixes are
+re-checked the same way. Each such gate gets **one** re-check; if it comes back dirty the loop stops
+and asks you, rather than iterating on itself. At code review, "dirty" means a **blocking** finding
+— an editorial one raised before that pass has run joins it, and neither re-arms the round nor stops
+for you. Once the pass has run there is no second one, so a finding of either kind after that point
+stops and asks you.
+
+**Six gate rounds in one issue is the ceiling.** Across code review and acceptance, counting every
+round you release, the loop will not open a seventh: it stops, shows you where the findings cluster
+— in the last fix, in one acceptance criterion, in prose rather than code — and the options that end
+a cycle (revert that hunk, split the change, narrow it, ship the clean part), and lists another
+round last. You decide; a round you direct there runs and stops again if dirty.
 
 **A re-check reads what no round has read yet, not your whole pull request again.** The first round
 reads the entire change; a later one reads the range between the commit the previous round certified
@@ -836,7 +847,7 @@ effort. `MODEL_TIERS` lets you choose per role. Its value in `loop.config.md` is
 one per line, `<role>: <tier>[@<effort>]`:
 
 ```
-role ∈ scope | design | finder | recheck | ac-verify | mutation | hermetic
+role ∈ scope | design | finder | fix | recheck | ac-verify | mutation | hermetic
 tier ∈ inherit | haiku | sonnet | opus | fable
 effort ∈ low | medium | high | xhigh | max
 ```
@@ -844,11 +855,12 @@ effort ∈ low | medium | high | xhigh | max
 - `scope` and `design` are every consult of `SCOPE_AGENT` and `DESIGN_AGENT`.
 - `finder` is the code-review finders, including the pass that confirms each finding, so a
   cheaper `finder` also cheapens the step that decides which findings survive.
+- `fix` is the fresh agent that writes code-review fixes (step 8).
 - `recheck` is a fresh checker that reads a fix.
 - `ac-verify` is the acceptance verifier, and `mutation` a spawn made only for the mutation pass.
 - `hermetic` judges a fix to the offline test tier.
 
-`fix` and `implement` are reserved names that do nothing in this version.
+`implement` is a reserved name that does nothing in this version.
 
 `inherit` passes nothing, and `inherit@low` keeps the model while lowering the effort. A role with
 no entry inherits. So does a role whose entry the loop cannot read, and the run's `- Budget:` line

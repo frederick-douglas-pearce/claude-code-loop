@@ -60,6 +60,7 @@ units names its kind as `(stop record: <kind>)`, with the kind in backticks.
 | `remote` | a failed push (step 7), or a head check that reports commits on either side (steps 9 and 11, Gates → currency); a head check that errors journals a `- gate-error:` line and is `gate-error` | `answer` | `none` |
 | `design-question` | step 8, a BLOCKING finding that raises a design question, at any round. Its scope ruling is this stop's content, not a stop of its own. | `apply-ruling`: "apply the ruling's fix set"; `redirect`: your ruling | `apply-ruling` only when a ruling with a minimal fix set is attached; otherwise `none` |
 | `review-cap` | step 8, a dirty round 2, a contested finding, or a finding the editorial sweep cannot take | `answer`: narrow, split, defer, or direct another round | `none` |
+| `round-ceiling` | Gates, the round ceiling: a round that would take this iteration past six across code review and acceptance, or a total you cannot count. The record's `rounds` is the split the stop message states, and each count is `null` where the total is unknown. | `answer`: revert, split, narrow, ship the clean part, abandon, or direct another round | `none` |
 | `acceptance-escalation` | step 10, including a source-changing fix, a dirty round 2, and the in-tree rung | `answer` | `none` |
 | `rearm-escalation` | Gates → currency, a re-arm no step owns | `answer` | `none` |
 | `merge-escalation` | step 11, any stop there that is neither a head check (`remote`) nor the routine merge gate | `merge`: "merge"; `hold`: "hold"; `answer` | `none` |
@@ -81,7 +82,8 @@ none. Take a routine kind (`init-backlog`, `plan-gate`, `design-question`, `merg
 `iteration-end`) only when no other kind fits. Where the stop journals a `- gate-error:` line, the
 kind is `gate-error`. Otherwise, where several kinds fit or you cannot tell which, take one that is
 not routine, and where none fits, `unclassified`. So a merge gate with an unknown editorial count is
-`merge-escalation`, and a dirty round 2 that also raises a design question is `review-cap`.
+`merge-escalation`, a dirty round 2 that also raises a design question is `review-cap`, and a stop
+the round ceiling makes (Gates) is `round-ceiling` whatever other kind also fits.
 
 **Recommending: by the kind's rule, never by the message.** `recommended` is the table's rule for
 the kind, applied as written. It never comes from how you worded the stop message, which varies from

@@ -2130,6 +2130,10 @@ class VerdictFirstInvariantTests(unittest.TestCase):
             "**Who writes the spec \u2014 and what it may never be built from.**",
             "**The applied-check",
         ),
+        "step 8's fix-agent brief (R1)": (
+            "**What the brief carries**",
+            "**What you do with the return.**",
+        ),
     }
 
     _VERBATIM = (
@@ -2381,6 +2385,10 @@ class RelayInvariantTests(unittest.TestCase):
         "Tool surface (copy-is-not-evidence)": (
             "**Never let its copy stand in for the change under review.**",
             "**Attribute the copy before you trust anything that came out of it.**",
+        ),
+        "step 8's fix-agent brief (R1)": (
+            "**What the brief carries**",
+            "**What you do with the return.**",
         ),
     }
 
