@@ -1616,7 +1616,7 @@ by dropping surrounding whitespace and code-span backticks, then comparing to ex
 blank, `—` with or without a reason, `off`, or `TODO` is off, silently; any other value is off and
 is named to the human in the stop message as a config finding. **The `(stop record: <kind>)`
 markers at stop sites are labels, not pointers into the unit: unless `STOP_RECORD` is `on`, never
-load the unit or stop for one; when it is on, each names that stop's record kind.**
+load the unit or stop for one.**
 
 ### The per-issue plan file and the ledger lifecycle — in the `plan-template` unit
 The `issue-<N>.plan.md` template and the ledger's lifecycle and commit policy are in the

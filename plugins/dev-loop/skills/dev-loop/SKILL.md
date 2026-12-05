@@ -57,11 +57,11 @@ engine is authoritative; on any conflict, follow the engine — but never do les
   tail**. If you cannot
   confirm a complete read, **STOP and tell the human** — do not run the pipeline on a fragment. A
   fragment is the dangerous shape: it reads as a complete, coherent procedure that silently ends
-  before every gate. **The same rule governs every phase unit the engine's index names except
-  `stop-record`**, read by the same protocol at the point the index gives: a unit you cannot confirm
-  you read in full is a unit you have not loaded, and a partial load that omits one
-  **over-escalates** — the step that needs it does not pass and its gate is not skipped. STOP and
-  tell the human.
+  before every gate. **The same rule governs every phase unit the engine's index names**, read by the
+  same protocol at the point the index gives: a unit you cannot confirm you read in full is a unit
+  you have not loaded, and a partial load that omits one **over-escalates** — the step that needs it
+  does not pass and its gate is not skipped. STOP and tell the human — except `stop-record`, whose
+  absence writes no record and stops nothing.
 - **One issue per invocation, then STOP and journal.** Never batch. Tell the human to run
   `/clear` before invoking again, or the next issue starts on this one's context and pays for it
   on every turn.
