@@ -166,7 +166,8 @@ The plugin keeps a strict split between what is generic, what is per project, an
    ledger format, router, resume, gate, convergence and budget semantics, and a **phase index**
    naming each on-demand unit. The core is read in full on every invocation; a unit is read at its
    point of use, which the phase index names for each unit. A unit the loop cannot confirm it read
-   in full counts as not loaded, and the step that needs it does not pass. Neither the core nor any
+   in full counts as not loaded, and the step that needs it does not pass — except the opt-in
+   `stop-record` unit, whose absence means only that no record is written. Neither the core nor any
    unit contains a project-specific value.
 3. **A per-project binding seam** — `.claude/loop.config.md` in *your* repo. Every `CAPS` name the
    engine uses (`BACKLOG_SOURCE`, `SCOPE_AGENT`, `DESIGN_AGENT`, `CODE_REVIEW`, `TEST_CMD`,
@@ -1037,7 +1038,8 @@ claude-code-loop/
 │       │           ├── initialization.md     # appendix unit: Initialization + the queue.md skeleton
 │       │           ├── plan-gate-inferred.md # appendix unit: the run-level posture inference record
 │       │           ├── plan-template.md      # appendix unit: the issue-<N>.plan.md template + lifecycle
-│       │           └── record-templates.md   # appendix unit: the progress.md open and close records
+│       │           ├── record-templates.md   # appendix unit: the progress.md open and close records
+│       │           └── stop-record.md        # appendix unit: the stop record (read only when STOP_RECORD is on)
 │       ├── hooks/
 │       │   ├── hooks.json           # wires the PreToolUse guard via ${CLAUDE_PLUGIN_ROOT}
 │       │   ├── guard_append_only.py # append-only guard (config-driven; stdlib only)

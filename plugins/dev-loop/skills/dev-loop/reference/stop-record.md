@@ -65,7 +65,7 @@ units names its kind as `(stop record: <kind>)`, with the kind in backticks.
 | `merge-escalation` | step 11, any stop there that is neither a head check (`remote`) nor the routine merge gate | `merge`: "merge"; `hold`: "hold"; `answer` | `none` |
 | `merge-gate` | step 11, the routine merge gate: the human merge gate on a row that is not `hold`, with no finding of any gate contested or unresolved and no stop this step marks `merge-escalation`. An always-escalate condition that only keeps the human merge gate (`feat:`/breaking, risky/irreversible, security surface) leaves it `merge-gate`. Anything else, or if you cannot tell, is `merge-escalation`. | `merge`: "merge"; `hold`: "hold"; `change`: the change you want | `merge` |
 | `gate-error` | any stop that journals a `- gate-error:` line | `answer` | `none` |
-| `load-failure` | a unit not loaded (preamble) | `answer` | `none` |
+| `load-failure` | a unit not loaded (core's preamble) | `answer` | `none` |
 | `stuck` | Guardrails, a repeated error signature that is not a `- gate-error:` line (one that is, is `gate-error`) | `answer` | `none` |
 | `budget-cap` | step 1, a cap breach that halts the driver | `answer` | `none` |
 | `iteration-end` | step 12 | `re-invoke`: "/clear, then invoke again" | `none` |

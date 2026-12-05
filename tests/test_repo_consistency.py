@@ -3657,7 +3657,7 @@ class StopRecordKindIdentityTests(unittest.TestCase):
     def _kinds(self) -> set[str]:
         rows = self._definition().splitlines()
         headers = [i for i, row in enumerate(rows) if row.startswith("| Kind |")]
-        self.assertEqual(len(headers), 1, "expected one kind table in the stop-record section")
+        self.assertEqual(len(headers), 1, "expected one kind table in the stop-record unit")
         kinds: set[str] = set()
         for row in rows[headers[0] + 2:]:
             if not row.startswith("|"):

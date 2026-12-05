@@ -3,7 +3,7 @@
   "why": "Throwaway pilot fixture for #208's AC6: one trivial code-route issue, so a replicate exercises plan gate, implement, PR, CI, review and acceptance at the lowest cost, ending unmerged at the merge gate (#373). Not a reference issue; no comparison is drawn from it.",
   "org": "frederick-douglas-pearce-loop-sandbox",
   "label": "fixture",
-  "base_sha": "e8c731d50cac022740423640808961aa61eb7f1a",
+  "base_sha": "006e6c265471c337cb81d5977bd3687124ba1656",
   "first_prompt": "/dev-loop:dev-loop 1",
   "ledger_root": ".loop-ledger",
   "run_slug": "fixture",

@@ -204,7 +204,7 @@ Status). Any lookup outside `queue.md` the test needs is for the top candidate's
   selected as a `blocked` candidate.
 
 Select the first selectable candidate. If none is selectable, determine the resting state from the
-remaining non-terminal rows (test in this order); every STOP below is (stop record:
+remaining non-terminal rows (test in this order); each STOP in this list is (stop record:
 `run-state`):
 - Any `hold` row present → report "<n> held — awaiting human merge-release" and STOP **without** a
   sentinel (a held row needs the human now; the run is neither complete nor cleanly parked).
@@ -1612,10 +1612,11 @@ invocation.
 ### Stop records — the `stop-record` unit
 A stop for the human appends a record to `LEDGER_ROOT/stops.jsonl`, beside the run directories and
 never one, **only when `STOP_RECORD` is `on`**; the `stop-record` unit defines it. Read the binding
-as `MODEL_TIERS` is read: drop surrounding whitespace and code-span backticks, then compare to
-exactly `on`. Absent, blank, `—` with or without a reason, `off`, or `TODO` is off, silently; any
-other value is off and is named to the human in the stop message as a config finding. **The
-`(stop record: <kind>)` markers at stop sites are provenance labels, inert unless it is `on`.**
+by dropping surrounding whitespace and code-span backticks, then comparing to exactly `on`. Absent,
+blank, `—` with or without a reason, `off`, or `TODO` is off, silently; any other value is off and
+is named to the human in the stop message as a config finding. **The `(stop record: <kind>)`
+markers at stop sites are labels, not pointers into the unit: unless `STOP_RECORD` is `on`, never
+load the unit or stop for one; when it is on, each names that stop's record kind.**
 
 ### The per-issue plan file and the ledger lifecycle — in the `plan-template` unit
 The `issue-<N>.plan.md` template and the ledger's lifecycle and commit policy are in the

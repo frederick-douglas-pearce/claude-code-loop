@@ -1062,16 +1062,16 @@ class Vote82FixtureTests(BuiltFixtureChecks, Tmp):
     SOURCE_REPO = "frederick-douglas-pearce/us-presidential-vote-analysis"
     ISSUE = 82
 
-    def test_hashes_are_the_ones_the_control_replay_recorded(self):
+    def test_hashes_are_pinned(self):
         """Pins vote #82's hashes, so an edit to this fixture fails here.
 
         #274's control replay recorded the pre-#444 pair (control-replay-2026-11.md:
         55de8307... / ff83bb08...). #444 binds STOP_RECORD on in the fixture, which moved
         both and its base_sha; this is the post-#444 pair, for #426 to register in R1's pre-registration."""
         self.assertEqual(self.spec["fixture_sha256"],
-                         "5c67e47e1f6e47c571e4e71d8e95249878904ecbf49d7f332cc942bdbd50e9d1")
+                         "77c1bad0ce6bb31fbdc66d32b6f162d3c480e5db008ceafd2ede2ba8a0bafa6e")
         self.assertEqual(self.spec["fixture_tree_sha256"],
-                         "84026ce00663f3465dcbc39b55051670620159e7d5723ea1cbf7e269388581b9")
+                         "4712b84df8aca44cf712dc8169efd8bb4fb6a798956347aa954d7a792a205c01")
 
 
 class Vote172FixtureTests(BuiltFixtureChecks, Tmp):
