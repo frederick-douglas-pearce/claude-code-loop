@@ -61,8 +61,7 @@ never lets its gate be skipped. Per unit:
   and no finding you hold is disposed of by its class — every one is BLOCKING, a design-question
   finding still stops, and no reading of the round cap ends anything early. Journal a
   `- gate-error:`, escalate to the human (stop record: `gate-error`), and do not merge.
-- `stop-record` — write no record and do not stop for it: a record is not a gate, and nothing
-  else changes.
+- `stop-record` — write no record.
 
 ---
 
