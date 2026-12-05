@@ -118,7 +118,7 @@ inheriting, so it needs nothing.
 **`BACKLOG_SOURCE`** is rebound at every base, to the fixture's label.
 
 **`STOP_RECORD`** is added at every fixture and bound `on` (#444), so the engine writes the stop
-record (#412). It is the same row in every fixture and both arms, and
+record. It is the same row in every fixture and both arms, and
 it does not count toward the config call below: a config whose only added row is this one is still
 "frozen with named rebinds".
 
