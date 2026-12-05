@@ -92,7 +92,8 @@ and **thin entry point**:
    `reference/initialization.md`: Initialization and the `queue.md` skeleton; since #278, three
    more units in `reference/`: `plan-template.md`, `record-templates.md` and
    `plan-gate-inferred.md`; since #166,
-   `phases/reviewing.md`: step 8's code-review procedure, its fail-safe half kept in core). Core is read in full
+   `phases/reviewing.md`: step 8's code-review procedure, its fail-safe half kept in core; since #444,
+   `reference/stop-record.md`: the stop record, read only when `STOP_RECORD` is `on`). Core is read in full
    every invocation; a unit is read at its point of use.
    **Core and every unit are project-agnostic — no project-specific values, ever.**
 3. `${CLAUDE_PROJECT_DIR}/.claude/loop.config.md` (lives in the *consuming* repo, not here) — the
@@ -287,8 +288,8 @@ the real loader and asserts **zero stderr warnings**, which is the assertion tha
   `prd-engine-sharding.md` is the sharding epic's PRD.
 - `${CLAUDE_PLUGIN_ROOT}` (this installed plugin) and `${CLAUDE_PROJECT_DIR}` (the consuming repo)
   are not interchangeable — the engine and hook both depend on the distinction.
-- The loop ledger (`queue.md`, `progress.md`, `issue-<N>.plan.md`, and `stops.jsonl` beside the run
-  directories) lives under the *consuming* project's `LEDGER_ROOT` and is gitignored there.
+- The loop ledger (`queue.md`, `progress.md`, `issue-<N>.plan.md`, and, when `STOP_RECORD` is on,
+  `stops.jsonl` beside the run directories) lives under the *consuming* project's `LEDGER_ROOT` and is gitignored there.
   **As of 2026-07-28 this repo is also a consumer**
   (see "Dogfooding this repo" below), so a ledger does live here, under `.claude/loop/` and
   gitignored. It is still never committed. `.claude/loop.config.md` — the binding seam — *is*

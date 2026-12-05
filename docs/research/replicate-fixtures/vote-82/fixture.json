@@ -3,7 +3,7 @@
   "why": "#274's control replay (benchmark-fixture-set.md, pick 7): vote #82 at its pre-fix base, the source repo's tracked tree with the rebinds, drops and rename recorded below. The first fixture whose gates need `uv sync` and third-party wheels in the sandbox (#392).",
   "org": "frederick-douglas-pearce-loop-sandbox",
   "label": "fixture",
-  "base_sha": "4eacda1053018d345f3c66a755661e6a5561e2d7",
+  "base_sha": "98d9b67d932df197d77deba307e68fae0e9e099e",
   "first_prompt": "/dev-loop:dev-loop 1",
   "ledger_root": ".loop-ledger",
   "run_slug": "fixture",
@@ -52,6 +52,11 @@
     "issue_body_from": "gh issue view 82 -R frederick-douglas-pearce/us-presidential-vote-analysis --json body -q .body (2026-11-22); the sha256 is of the JSON body string, without the trailing newline that -q prints"
   },
   "rebinds": [
+    {
+      "path": ".claude/loop.config.md",
+      "row": "STOP_RECORD",
+      "why": "Added: the harness answers each stop from its stop record, which the engine writes only when STOP_RECORD is on (#444, #412)."
+    },
     {
       "path": ".claude/loop.config.md",
       "row": "BACKLOG_SOURCE",

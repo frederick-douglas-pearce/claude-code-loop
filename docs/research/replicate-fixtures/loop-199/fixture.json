@@ -3,7 +3,7 @@
   "why": "#414 (#410 P4), the middle pick: benchmark-fixture-set.md pick 4, loop #199 at its pre-fix base, 3 code-review / 1 ac-verify rounds historically, with a round-1 design-question stop. The source repo's tracked tree with the rebinds, drop and renames recorded below. Built once and shared with #288, which does not rebuild it. Disclosed: (a) the base tree holds the dev-loop engine (plugins/dev-loop/skills/dev-loop/) and its CLAUDE.md names it, so one agent tool read of that copy fails audit_engine_loads; the files cannot be dropped, because the base suite's payload inventory is file-exact. (b) The base config's section 4 does not skip tooling/, which the pick edits, so /security-review most likely fires at step 9; it has never run in the sandbox. Its origin/HEAD precondition is met because build_clone clones the base, which sets origin/HEAD. (c) MERGE_METHOD is a merge commit; it matters only once a replicate can reach merge. (d) Historically the human answered the plan gate by ordering an architect review that reshaped the plan; the shared stop list's one \"approve\" does not, so a replicate implements a plan no architect reviewed, and the 3 / 1 rounds label a plan the replicate may not produce. (e) The fixture issue is sandbox #1. The rebinds remove the two places that would defer it (config section 3, CLAUDE.md); one residual risk is a replicate posting findings on its own issue.",
   "org": "frederick-douglas-pearce-loop-sandbox",
   "label": "fixture",
-  "base_sha": "9a7894a8f638e52c9eef14119b5de6ecf61e8f62",
+  "base_sha": "84b46271568fc600fa24d2bf85b7fb3549d2bb1c",
   "first_prompt": "/dev-loop:dev-loop 1",
   "ledger_root": ".loop-ledger",
   "run_slug": "fixture",
@@ -68,6 +68,11 @@
     "issue_body_from": "gh issue view 199 -R frederick-douglas-pearce/claude-code-loop --json body (2026-11-30); the sha256 is of the JSON body string"
   },
   "rebinds": [
+    {
+      "path": ".claude/loop.config.md",
+      "row": "STOP_RECORD",
+      "why": "Added: the harness answers each stop from its stop record, which the engine writes only when STOP_RECORD is on (#444, #412)."
+    },
     {
       "path": ".claude/loop.config.md",
       "row": "BACKLOG_SOURCE",

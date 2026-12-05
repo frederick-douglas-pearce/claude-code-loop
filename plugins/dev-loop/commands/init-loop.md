@@ -81,6 +81,7 @@ TODO(init-loop): <what to supply> — written bare, per Step 4's rule 4.
 | `SCOPE_AGENT` | user-global subagent — cannot be inferred from the repo; default TODO(init-loop): name a scope subagent, or remove if none |
 | `DESIGN_AGENT` | user-global subagent — cannot be inferred from the repo; default TODO(init-loop): name a design subagent. **Never remove this row** — emit `—` plus a reason where the project has none, per the skeleton's own note on it |
 | `MODEL_TIERS` | cannot be inferred from the repo; emit the skeleton's `—` with its reason (every role inherits) — the behavior-neutral default. A project that has pointed the harness's model aliases at another provider changes nothing here |
+| `STOP_RECORD` | cannot be inferred from the repo; emit the skeleton's `—` (off) — no stop record, the behavior before this row existed. Set `on` only where a non-human reader, such as a replicate harness, answers the loop's stops |
 
 > **Backticks in the "Look here" column are this table's notation, not part of any value.** Where a
 > row says to emit a `TODO(init-loop)`, write it into `CONFIG` **bare** — Step 4's rule 4, and the
@@ -249,6 +250,7 @@ The binding table. The engine names each parameter in `CAPS`; the values here ar
 | `SECURITY_REVIEW` | <TODO(init-loop): local `/security-review` and/or a labeled workflow> | see §4 |
 | `VERIFY` | `/verify` (built-in) | runtime behavior check when an AC needs proof-by-running |
 | `MODEL_TIERS` | `—` (every role inherits — the model and effort each subagent ran on before this row existed) | per-role model tier and effort for the subagent roles the engine names; the roles and the entry grammar are under `MODEL_TIERS` in the plugin README. Change it only after measuring |
+| `STOP_RECORD` | `—` (off: no stop record — the behavior before this row existed) | `on` appends a machine-readable record of each human stop to `LEDGER_ROOT/stops.jsonl`, for a non-human reader such as a replicate harness. Not a gate: absent, `TODO` or `—` means off, with no escalation |
 | `PRIORITY_LABELS` | <inferred / TODO(init-loop)> | drives selection order; e.g. `priority:high > medium > low`, tiebreak issue number asc |
 | `ARCHITECT_TRIGGERS` | see §2 | **project-specific — edit when porting** |
 | `SOURCE_LAYOUT` | see §3 | router uses this; **edit when porting** |

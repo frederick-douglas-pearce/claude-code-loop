@@ -148,10 +148,12 @@ never committed:
   saw it, which is what the plan gate diffs against.
 
 Beside the run directories, **`stops.jsonl`** holds one machine-readable line for each human stop
-the engine records: which stop it is, the replies it offers, and the one the engine recommends, if
-any. A stop with no line is one a reader must not answer. It is for a reader that is not a human,
-such as a test harness. The stop message you see is unchanged, and the engine itself never reads the
-file.
+the engine records, **written only when your config sets `STOP_RECORD` to `on`** (it is off by
+default, and off writes nothing): which stop it is, the replies it offers, and the one the engine
+recommends, if any. A stop with no line is one a reader must not answer. It is for a reader that is
+not a human, such as a test harness. The stop message you see is unchanged, and the engine itself
+never reads the file. Its definition lives in an engine unit read only when the setting is on, so
+a project that leaves it off does not pay for it.
 
 ## Design: three layers
 
@@ -747,7 +749,7 @@ coverage.
   you, so the loop can't quietly rewrite its own gates to match its reading of them.
 
 **The ledger is local and never committed.** Working state (`queue.md`, `progress.md`,
-`issue-<N>.plan.md`, and the stop record `stops.jsonl`) is written under `.claude/loop/` in your
+`issue-<N>.plan.md`, and, when `STOP_RECORD` is `on`, the stop record `stops.jsonl`) is written under `.claude/loop/` in your
 repo, which `/init-loop` adds to `.gitignore`. It lives on disk so a fresh invocation resumes correctly after a
 `/clear`, and it stays out of your history.
 
@@ -816,7 +818,9 @@ described in *Design: three layers*. It binds the backlog and its priority order
 (`SCOPE_AGENT`, `DESIGN_AGENT`, `CODE_REVIEW`, `SECURITY_REVIEW`, `VERIFY`), your build and CI
 commands (`LINT_CMD`/`TYPE_CMD`/`TEST_CMD`/`HERMETIC_TEST_CMD`, `CI_STATUS_CMD`), your git and
 release conventions (`BRANCH_FMT`, `COMMIT_CONV`, `PR_TEMPLATE`, `MERGE_METHOD`, `RELEASE_SCHEME`),
-the model and effort each subagent role runs on (`MODEL_TIERS`), and the project-specific logic
+the model and effort each subagent role runs on (`MODEL_TIERS`), whether each human stop is
+also written as a machine-readable stop record (`STOP_RECORD`, off by default), and the
+project-specific logic
 the engine delegates — when to call the architect (`ARCHITECT_TRIGGERS`) and how to route a change
 (`SOURCE_LAYOUT`). The `/init-loop` skeleton is the full list.
 
