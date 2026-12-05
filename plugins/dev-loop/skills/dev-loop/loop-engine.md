@@ -26,6 +26,7 @@ A named section may live in a unit.
 | `record-templates` | `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/reference/record-templates.md` | step 7, at its start, before staging; and step 12 |
 | `reference` | `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/reference/initialization.md` | step 0, when no run exists and you are about to initialize one |
 | `reviewing` | `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/phases/reviewing.md` | step 8; and before any code-review round, whenever it runs |
+| `stop-record` | `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/reference/stop-record.md` | step 0, before anything else, when `STOP_RECORD` is `on`; again before writing a record if you cannot confirm it is still loaded |
 
 **Load protocol.** A unit is **loaded** only when you have read its file in full, by the rule that
 governs reading this engine (Tool surface → *Paging a file of known extent*, and the engine-read
@@ -54,13 +55,13 @@ never lets its gate be skipped. Per unit:
   failed; at step 12, do not change the row's status. STOP and tell the human (stop record:
   `load-failure`).
 - `reference` — Initialization and the `queue.md` skeleton it writes. Without it loaded, do not
-  initialize — create no run state under `LEDGER_ROOT` (no `LEDGER_ROOT/<run>/`; the stop record is
-  not run state, Ledger format → The stop record) — and do not invent a queue shape: STOP and tell
+  initialize — create no run state under `LEDGER_ROOT` (no `LEDGER_ROOT/<run>/`) — and do not invent a queue shape: STOP and tell
   the human (stop record: `load-failure`).
 - `reviewing` — at step 8, or before any later code-review round: without the unit no round runs,
   and no finding you hold is disposed of by its class — every one is BLOCKING, a design-question
   finding still stops, and no reading of the round cap ends anything early. Journal a
   `- gate-error:`, escalate to the human (stop record: `gate-error`), and do not merge.
+- `stop-record` — write no record.
 
 ---
 
@@ -74,8 +75,8 @@ invocation resumes correctly.
 1. Identify the active run (most recent `LEDGER_ROOT/<run>/`). If none exists, ask the user which
    `BACKLOG_SOURCE` (milestone/label/`TODO.md`) to run (stop record: `init-backlog`), then **read
    the `reference` unit now** — `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/reference/initialization.md`,
-   in full, under the load protocol (preamble), before creating any run state under `LEDGER_ROOT`
-   (the stop record is not run state) — and INITIALIZE per its Initialization procedure. Otherwise
+   in full, under the load protocol (preamble), before creating any run state under `LEDGER_ROOT` —
+   and INITIALIZE per its Initialization procedure. Otherwise
    find the **most recent** run-state sentinel in `progress.md` — the last of
    `{RUN COMPLETE, RUN PARKED, RUN RESUMED}` by append order (the log is append-only, so a
    superseded sentinel still sits above; last one wins) — and act only on it. **Find it by searching
@@ -202,8 +203,8 @@ Status). Any lookup outside `queue.md` the test needs is for the top candidate's
   selected as a `blocked` candidate.
 
 Select the first selectable candidate. If none is selectable, determine the resting state from the
-remaining non-terminal rows (test in this order); each STOP in this list is one stop kind (stop
-record: `run-state`):
+remaining non-terminal rows (test in this order); each STOP in this list is (stop record:
+`run-state`):
 - Any `hold` row present → report "<n> held — awaiting human merge-release" and STOP **without** a
   sentinel (a held row needs the human now; the run is neither complete nor cleanly parked).
 - Else if ≥1 `parked` row is present AND every non-`parked` row is `done`/`deferred` → append the
@@ -1145,8 +1146,7 @@ environment, never by this engine. Record what you passed in the `- Budget:` lin
 ## Ledger format
 
 Create `LEDGER_ROOT/<run-slug>/` (e.g. `.claude/loop/<run-slug>/`) containing three artifacts. The
-stop record sits beside the run directories, not in one (The stop record, below). The orchestrator
-is the only writer except where noted.
+orchestrator is the only writer except where noted.
 
 ### `queue.md` — work list (authoritative status)
 Dependency-ordered. One row per issue. **`Route` and `Status` are separate columns** (a row
@@ -1608,100 +1608,14 @@ one — freezing a posture the human never chose, which is the single outcome th
 The `- Plan-gate-inferred:` line is a message, never an edit — not here, and not at any later
 invocation.
 
-### The stop record — `LEDGER_ROOT/stops.jsonl`
-
-**Every time you stop for the human, append one stop record as the last action before the stop
-message.** It is one line of JSON in `LEDGER_ROOT/stops.jsonl`: one file across runs, beside the run
-directories rather than inside one, because the first stop of a new run (step 0.1's backlog
-question) comes before any run directory exists. **It is not run state.** Step 0.1 finds runs as
-`LEDGER_ROOT/<run>/` directories, and this file is never one. Create `LEDGER_ROOT` if it is absent.
-Like the rest of the ledger it is gitignored and never committed.
-
-**What it is for, and what it is not.** It tells a reader that is not a human, such as a replicate
-harness or a headless driver, which stop this is, what replies it offers, and which one this engine
-recommends. **It changes nothing about the stop.** It is never added to the stop message, so the
-human sees what they saw before, and **nothing in this engine reads it: not Resume, not selection,
-not any gate.** Live git/PR state and `queue.md` stay the source of truth.
-
-**Writing it.**
-- Only the orchestrator writes it. No spawned agent does.
-- **Append one line, as the last action before the stop message.** Never rewrite the file with a
-  full-file `Write`: earlier lines stay byte-identical. One record per stop.
-- Where the stop journals a `- gate-error:` line, the order is that line, then the record, then the
-  message.
-- A stop made without this section loaded writes no record. A reader treats that as unknown, which
-  is the safe direction.
-
-**Fields**, as one object:
-
-| Field | Value |
-|---|---|
-| `v` | the JSON number `1`. It changes only when a field's meaning changes, never when a kind is added. |
-| `kind` | one kind from the table below |
-| `run` | the run slug, or `null` before a run exists |
-| `issue` | the issue number the stop concerns, as a JSON integer without `#`, or `null` where it concerns none or more than one |
-| `status` | that issue's `queue.md` Status as you leave it at this stop, or `null` |
-| `options` | the kind's options from the table, as a list of `{"id": …, "reply": …}`. `reply` is the quoted text, verbatim, or `null` where the table describes the reply rather than quoting it (every `answer`, `redirect` and `change`) |
-| `recommended` | one option `id` from that list, or the string `none` |
-| `rounds` | `{"code-review": n, "ac-verify": n}`: this iteration's rounds so far, counted as the `- Budget:` line's `gate-rounds` slot counts them. Each count is a JSON integer, or `null` where you cannot establish it; both are `null` where no issue is in flight. |
-| `at` | the time in ISO 8601, read from `date` in the appending command |
-
-**The kinds: a closed set, defined here and nowhere else.** Each stop site in this engine and its
-units names its kind as `(stop record: <kind>)`, with the kind in backticks.
-
-| Kind | Where | Options (`id`: reply) | Recommended |
-|---|---|---|---|
-| `init-backlog` | step 0.1, no run exists | `run-bound`: "Run the bound `BACKLOG_SOURCE` and initialize the run."; `answer`: the source to run | `run-bound` only when the `BACKLOG_SOURCE` binding names exactly one milestone, label, or path; anything else, including when you cannot tell, `none` |
-| `ledger-state` | the ledger or the tree cannot be read or repaired safely: sentinel or park-release ambiguity (step 0.1), an unrecognized Status or an orphan PR (step 0.3), Resume's stops, interrupted-pass recovery, the `plan-gate-inferred` quoting stop | `answer`: the human's instruction | `none` |
-| `run-state` | a complete or parked run (step 0.1) and the resting states (step 1) | `answer`: act outside the loop, then invoke again | `none` |
-| `roster-drift` | step 1, an issue joined or left `BACKLOG_SOURCE` | `pull-in`: "pull in"; `leave-out`: "leave out"; `eject`: "eject"; `keep`: "keep" | `none` |
-| `plan-gate` | step 5 | `approve`: "approve"; `redirect`: what to change | `approve` only when the posture alone owes the stop (`plan-gate: always`) and none of step 5's stop conditions holds; otherwise, or if you cannot tell, `none` |
-| `hermetic-escalation` | step 6 | `answer` | `none` |
-| `remote` | a failed push (step 7), or a head check that reports commits on either side (steps 9 and 11, Gates → currency); a head check that errors journals a `- gate-error:` line and is `gate-error` | `answer` | `none` |
-| `design-question` | step 8, a BLOCKING finding that raises a design question, at any round. Its scope ruling is this stop's content, not a stop of its own. | `apply-ruling`: "apply the ruling's fix set"; `redirect`: your ruling | `apply-ruling` only when a ruling with a minimal fix set is attached; otherwise `none` |
-| `review-cap` | step 8, a dirty round 2, a contested finding, or a finding the editorial sweep cannot take | `answer`: narrow, split, defer, or direct another round | `none` |
-| `acceptance-escalation` | step 10, including a source-changing fix, a dirty round 2, and the in-tree rung | `answer` | `none` |
-| `rearm-escalation` | Gates → currency, a re-arm no step owns | `answer` | `none` |
-| `merge-escalation` | step 11, any stop there that is neither a head check (`remote`) nor the routine merge gate | `merge`: "merge"; `hold`: "hold"; `answer` | `none` |
-| `merge-gate` | step 11, the routine merge gate: the human merge gate on a row that is not `hold`, with no finding of any gate contested or unresolved and no stop this step marks `merge-escalation`. An always-escalate condition that only keeps the human merge gate (`feat:`/breaking, risky/irreversible, security surface) leaves it `merge-gate`. Anything else, or if you cannot tell, is `merge-escalation`. | `merge`: "merge"; `hold`: "hold"; `change`: the change you want | `merge` |
-| `gate-error` | any stop that journals a `- gate-error:` line | `answer` | `none` |
-| `load-failure` | a unit not loaded (preamble) | `answer` | `none` |
-| `stuck` | Guardrails, a repeated error signature that is not a `- gate-error:` line (one that is, is `gate-error`) | `answer` | `none` |
-| `budget-cap` | step 1, a cap breach that halts the driver | `answer` | `none` |
-| `iteration-end` | step 12 | `re-invoke`: "/clear, then invoke again" | `none` |
-| `unclassified` | a stop no other kind fits, including the Escalation rubric's stops that no step names | `answer` | `none` |
-
-Where the table describes a reply rather than quoting it, the human types their own; the record's
-`reply` for that option is `null`.
-
-**Choosing the kind: default-deny toward the stop a reader must not answer.** **Where the stop's
-site names a kind, that kind is the record's**, except that a routine kind named at a site is taken
-only when no non-routine kind also fits. The rest of this paragraph decides a stop whose site names
-none. Take a routine kind (`init-backlog`, `plan-gate`, `design-question`, `merge-gate`,
-`iteration-end`) only when no other kind fits. Where the stop journals a `- gate-error:` line, the
-kind is `gate-error`. Otherwise, where several kinds fit or you cannot tell which, take one that is
-not routine, and where none fits, `unclassified`. So a merge gate with an unknown editorial count is
-`merge-escalation`, and a dirty round 2 that also raises a design question is `review-cap`.
-
-**Recommending: by the kind's rule, never by the message.** `recommended` is the table's rule for
-the kind, applied as written. It never comes from how you worded the stop message, which varies from
-run to run. Where the rule's condition does not hold, or you cannot tell whether it does, it is
-`none`.
-
-**Reading it: the rule for any reader, default-deny.** A reader may answer a stop only from a
-readable record that is **the only line appended since the reader last read the file, and the file's
-last line**. The reader last read it at its last reply, or at the invocation's start for its first
-stop; a file that did not exist then counts as empty. Anything else is **unknown, and an unknown
-stop is one the reader cannot answer**: no new record, more than one new line, a file that got
-shorter, a line that does not parse, a `v` or `kind` this section does not define, `unclassified`,
-options whose `id`s differ from the kind's row, a `recommended` other than `none` or the one `id`
-that row's rule can recommend, a `recommended` that is not one of the record's `options`, or an
-`issue` or `status` that disagrees with that issue's row in `LEDGER_ROOT/<run>/queue.md`, including
-a non-`null` `issue` or `status` with a `null` `run`, and a `queue.md` the reader cannot read. **If
-a reader cannot tell, the stop is unknown.**
-
-**A reader that answers sends the recommended option's `reply` verbatim, never its `id`.** A reader
-that applies a round ceiling treats a `null` count on a record with a non-`null` `issue` as unknown.
+### Stop records — the `stop-record` unit
+A stop for the human appends a record to `LEDGER_ROOT/stops.jsonl`, beside the run directories and
+never one, **only when `STOP_RECORD` is `on`**; the `stop-record` unit defines it. Read the binding
+by dropping surrounding whitespace and code-span backticks, then comparing to exactly `on`. Absent,
+blank, `—` with or without a reason, `off`, or `TODO` is off, silently; any other value is off and
+is named to the human in the stop message as a config finding. **The `(stop record: <kind>)`
+markers at stop sites are labels, not pointers into the unit: unless `STOP_RECORD` is `on`, never
+load the unit or stop for one.**
 
 ### The per-issue plan file and the ledger lifecycle — in the `plan-template` unit
 The `issue-<N>.plan.md` template and the ledger's lifecycle and commit policy are in the

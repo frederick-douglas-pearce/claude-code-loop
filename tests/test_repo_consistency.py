@@ -336,6 +336,7 @@ _PAYLOAD_INVENTORY = frozenset({
     "skills/dev-loop/reference/plan-gate-inferred.md",
     "skills/dev-loop/reference/plan-template.md",
     "skills/dev-loop/reference/record-templates.md",
+    "skills/dev-loop/reference/stop-record.md",
     "tools/mutate_verify.py",
 })
 
@@ -3607,11 +3608,12 @@ class LensDifferentialAgreementTests(unittest.TestCase):
 class StopRecordKindIdentityTests(unittest.TestCase):
     """The stop record's kind set and its stop-site markers name the same things (#411).
 
-    Core defines the stop record once, under ``### The stop record`` in
-    Ledger format, with a closed table of kinds. Each stop site in core and the
-    units names its kind as ``(stop record: `<kind>`)``; ``SKILL.md`` is scanned too,
-    so a marker placed there must name a defined kind, but its stops restate core's
-    and carry none. Two directions:
+    The ``stop-record`` unit (``reference/stop-record.md``, since #444) defines the
+    stop record once, under ``### The stop record``, with a closed table of kinds;
+    the heading appears nowhere else. Each stop site in core and the other units
+    names its kind as ``(stop record: `<kind>`)``; ``SKILL.md`` is scanned too, so a
+    marker placed there must name a defined kind, but its stops restate core's and
+    carry none. Two directions:
 
     * every marker names a kind the table defines -- a typo'd or retired kind at a
       stop site would otherwise write a record every reader treats as unknown;
@@ -3642,22 +3644,20 @@ class StopRecordKindIdentityTests(unittest.TestCase):
     def _normalize(text: str) -> str:
         return re.sub(r"\s+", " ", text)
 
-    def _split_core(self) -> tuple[str, str]:
-        """Return (the definition section, core with that section removed)."""
-        lines = _ENGINE.read_text(encoding="utf-8").splitlines(keepends=True)
-        starts = [i for i, line in enumerate(lines) if line.startswith(self._HEADING)]
+    _UNIT = _ENGINE.parent / "reference" / "stop-record.md"
+
+    def _definition(self) -> str:
+        """Return the unit, after checking it carries the heading exactly once."""
+        text = self._UNIT.read_text(encoding="utf-8")
+        starts = [line for line in text.splitlines() if line.startswith(self._HEADING)]
         self.assertEqual(len(starts), 1,
-                         "expected exactly one %r heading in loop-engine.md" % self._HEADING)
-        start = starts[0]
-        end = next((i for i in range(start + 1, len(lines))
-                    if lines[i].startswith(("## ", "### "))), len(lines))
-        return "".join(lines[start:end]), "".join(lines[:start] + lines[end:])
+                         "expected exactly one %r heading in %s" % (self._HEADING, self._UNIT.name))
+        return text
 
     def _kinds(self) -> set[str]:
-        section, _ = self._split_core()
-        rows = section.splitlines()
+        rows = self._definition().splitlines()
         headers = [i for i, row in enumerate(rows) if row.startswith("| Kind |")]
-        self.assertEqual(len(headers), 1, "expected one kind table in the stop-record section")
+        self.assertEqual(len(headers), 1, "expected one kind table in the stop-record unit")
         kinds: set[str] = set()
         for row in rows[headers[0] + 2:]:
             if not row.startswith("|"):
@@ -3669,14 +3669,16 @@ class StopRecordKindIdentityTests(unittest.TestCase):
         return kinds
 
     def _markers(self) -> list[str]:
-        _, core_rest = self._split_core()
-        texts = [core_rest]
-        texts += [path.read_text(encoding="utf-8") for path in _engine_sources()[1:]]
+        sources = [path for path in _engine_sources() if path != self._UNIT]
+        self.assertEqual(len(sources), len(_engine_sources()) - 1,
+                         "%s is not among the engine sources" % self._UNIT.name)
+        texts = [path.read_text(encoding="utf-8") for path in sources]
         texts.append(_SKILL.read_text(encoding="utf-8"))
         return self._MARKER.findall(self._normalize(_SOURCE_JOIN.join(texts)))
 
-    def test_the_definition_heading_is_in_core_only(self) -> None:
-        for path in (*_engine_sources()[1:], _SKILL):
+    def test_the_definition_heading_is_in_the_unit_only(self) -> None:
+        self._definition()
+        for path in (*(p for p in _engine_sources() if p != self._UNIT), _SKILL):
             self.assertNotIn(self._HEADING, path.read_text(encoding="utf-8"),
                              "%s carries the stop-record definition heading" % path.name)
 

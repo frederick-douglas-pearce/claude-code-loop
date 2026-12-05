@@ -131,8 +131,6 @@ engine is authoritative; on any conflict, follow the engine — but never do les
   unrelated pre-existing working-tree changes, and never blanket-stage
   (`git add -A`/`git add .`) — stage explicit paths and read `git diff --cached` before committing,
   since a subagent's isolated copy of the tree can be sitting in the repo untracked.
-- **Every stop for the human appends one stop record as the last action before the stop message**
-  (`loop-engine.md` → Ledger format → The stop record). Reading this without that section loaded,
-  write none: a reader treats a stop with no record as one it cannot answer, which is the safe
-  direction.
+- **Write a stop record only when `STOP_RECORD` is `on` and the `stop-record` unit is loaded;**
+  otherwise write none.
 - **The ledger is gitignored** — do NOT commit it.

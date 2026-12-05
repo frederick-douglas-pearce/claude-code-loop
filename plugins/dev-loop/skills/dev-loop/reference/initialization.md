@@ -3,10 +3,9 @@
 This file is the **`reference` unit** of the dev-loop engine, not a standalone document. Core
 (`loop-engine.md`) lists it in its phase index and has you read it at step 0, when there is no
 active run and you are about to initialize one. Read it in full, under core's load protocol,
-**before creating any run state under `LEDGER_ROOT`** (the stop record is not run state; core,
-Ledger format → The stop record). What holds when it is not loaded is stated in core (*What holds
-without each unit loaded*), never here: its absence never makes a gate pass and never lets one be
-skipped.
+**before creating any run state under `LEDGER_ROOT`**. What holds when it is not loaded is stated
+in core (*What holds without each unit loaded*), never here: its absence never makes a gate pass and
+never lets one be skipped.
 
 ## Initialization procedure (new run)
 1. Derive `<run-slug>` from `BACKLOG_SOURCE`: milestone → the milestone name; label → the label
