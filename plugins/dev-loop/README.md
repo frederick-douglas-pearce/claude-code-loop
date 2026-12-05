@@ -206,16 +206,20 @@ skeleton does not offer.
 > plugin/config seam holds and that the hardening works under load; it is not enough to call
 > it stable.
 >
-> **v0.7.0 is a minor bump because it adds a record, not a setting.** At every human stop the
-> engine now also writes one machine-readable line to `stops.jsonl`, beside the run
-> directories: which stop it is, the replies it offers, and the one it recommends, if any
-> ([#411](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/411)). The stop
+> **v0.7.0 is a minor bump because it adds a config setting, `STOP_RECORD`, that changes
+> nothing by default.** Set to `on`, it makes the engine write one machine-readable line to
+> `stops.jsonl`, beside the run directories, at every human stop: which stop it is, the replies
+> it offers, and the one it recommends, if any
+> ([#411](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/411),
+> [#444](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/444)). The stop
 > message you see is unchanged, and the engine itself never reads the file. It is for a reader
 > that is not a human, such as the research harness that answers stops in replicated runs. The
-> cost is context: the engine core and `SKILL.md` grew 6.33% (45,488 → 48,368 tokens by
-> bytes ÷ 4). The payload is otherwise frozen for the R1 experiment
-> ([#424](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/424)), so no
-> other engine change merges until the owner lifts that freeze.
+> `/init-loop` skeleton ships it as `—`, and a missing row reads the same, so a project that never
+> sets it writes no record. The record's definition lives in an engine unit read only when the
+> setting is on, so the engine core and `SKILL.md` grew 1.80% (45,488 → 46,307 tokens by
+> bytes ÷ 4) rather than carrying it on every invocation. The payload is otherwise frozen for the
+> R1 experiment ([#424](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/424)),
+> so no other engine change merges until the owner lifts that freeze.
 >
 > **v0.6.0 is a minor bump because it adds a config setting, `MODEL_TIERS`, that changes
 > nothing by default.** It sets the model and effort each subagent role runs on (see *Per-role
