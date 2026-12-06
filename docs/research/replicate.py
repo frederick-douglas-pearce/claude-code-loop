@@ -149,7 +149,7 @@ REPLY_STATUSES = {None, "planning"}
 # there. `in-acceptance` brackets step 10 and step 11's merge gate, and no
 # element the 0.6.0 engine writes, nor git state, tells the routine merge-gate
 # stop from a step-10 escalation, so a `merge` reply could merge unreviewed work
-# (#373). Every replicate therefore ends unmerged at its first `in-acceptance`
+# (#373). Every scripted replicate therefore ends unmerged at its first `in-acceptance`
 # stop; which kind of stop it was is judged afterwards, never by the harness.
 FINAL_STATUSES = {"in-acceptance"}
 # `row_status` when queue.md exists but the issue's row cannot be read: a status no
@@ -840,7 +840,9 @@ def classify_stop(status, final_text, stops):
 # `--reply-policy recommended` answers a stop from the engine's stop record
 # (`LEDGER_ROOT/stops.jsonl`) instead of from the fixture's scripted stops. The
 # contract is the stop-record unit's kind table, read from the plugin commit under
-# test, never from a copy: R1's arms differ by one kind (`round-ceiling`). Every
+# test, never from a copy: R1's arms differ by one kind (`round-ceiling`). (The
+# routine list, ROUTINE_KINDS, is a copy of the unit's prose and is not checked
+# against it; both arms agree today.) Every
 # stop the record does not make answerable halts (default-deny), and the next
 # prompt is always one of the hard-coded replies below, never text from a record.
 
@@ -862,9 +864,14 @@ ANSWERABLE = {
 FINAL_KIND = "iteration-end"        # the stop a merged iteration ends at; never answered
 CEILING_KIND = "round-ceiling"      # the engine's own ceiling stop, where the engine has one
 ROUTINE_KINDS = frozenset({"init-backlog", "plan-gate", "design-question", "merge-gate",
-                           "iteration-end"})          # the unit's routine kinds
-# AC4: never send a reply that would open a seventh round of code review plus
-# acceptance. A merge opens none, so it is sent at six; any other reply at five.
+                           "iteration-end"})          # a copy of the unit's routine kinds
+# AC4, stated in what the harness can see -- the record's `rounds` at a stop: at a
+# stop whose recorded total exceeds its limit, nothing is sent and the replicate
+# ends `round_ceiling`. The limit is six at `merge-gate` (a merge opens no round)
+# and five at every other stop, answerable or not; `iteration-end` is exempt. The
+# harness sees rounds only at stops, so a reply under the limit can be followed by
+# rounds past six before the next stop: where the engine has no ceiling of its own
+# those rounds run and are paid for, and the next stop ends `round_ceiling`.
 ROUND_CEILING = 6
 RECORD_KEYS = ("v", "kind", "run", "issue", "status", "options", "recommended", "rounds", "at")
 ROUND_KEYS = ("code-review", "ac-verify")
@@ -944,7 +951,11 @@ def read_stop_contract(archive):
         raw = path.read_bytes()
     except OSError as exc:
         raise Refused("cannot read the stop-record unit in the plugin under test: %s" % exc)
-    kinds = stop_kinds(raw.decode("utf-8", errors="strict"))
+    try:
+        text = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise Refused("stop-record unit is not UTF-8: %s" % exc)
+    kinds = stop_kinds(text)
     check_contract(kinds)
     return kinds, {"path": STOP_RECORD_UNIT, "sha256": hashlib.sha256(raw).hexdigest(),
                    "kinds": sorted(kinds)}
@@ -1122,7 +1133,7 @@ def check_record(rec, kinds, run_slug, live_status):
         live = live_status()
         if not isinstance(live, str) or live == ROW_UNREADABLE:
             return "queue.md row for #1 unreadable (%r)" % (live,)
-        if status is None or status.strip() != live:
+        if status is None or status != live:
             return "status %r disagrees with queue.md's %r" % (status, live)
     if kind == "init-backlog":
         if run is not None or issue is not None or any(v is not None for v in rounds.values()):
@@ -1137,8 +1148,10 @@ def decide(rec, reason):
     stop under the recommended policy. The order is the point: an unknown record
     halts; the engine's own ceiling stop is the ceiling whatever its counts;
     `iteration-end` at `done` is the final (confirmed against the sandbox by the
-    caller); a null count is unknown; then the ceiling; then a reply only for an
-    answerable kind recommending its one option."""
+    caller); a null count is unknown; then the ceiling, at every stop that is not
+    `iteration-end` whether or not the harness would have answered it (the stop's
+    own kind stays in `stops`); then a reply only for an answerable kind
+    recommending its one option."""
     if reason is not None:
         return "halt", "stop_unknown", reason
     kind = rec["kind"]
@@ -1164,8 +1177,12 @@ def decide(rec, reason):
 def sandbox_merged(ops, henv, sandbox):
     """-> (merged PR numbers or None, note): the sandbox repo's merged PRs, read
     with the harness token, to confirm a `done` final against the remote."""
-    r = ops.sh([REAL_GH, "pr", "list", "-R", sandbox, "--state", "merged",
-                "--json", "number", "--limit", "20"], env=henv, check=False, timeout=NET_TIMEOUT)
+    try:
+        r = ops.sh([REAL_GH, "pr", "list", "-R", sandbox, "--state", "merged",
+                    "--json", "number", "--limit", "20"], env=henv, check=False,
+                   timeout=NET_TIMEOUT)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return None, "gh pr list: %s" % exc
     if r.returncode:
         return None, "gh pr list exited %d: %s" % (r.returncode, (r.stderr or "").strip()[:300])
     try:
@@ -1979,7 +1996,7 @@ def cmd_run(a, ops=None):
         raise Refused("replicate dir %s already exists" % rdir)
     rdir.mkdir(parents=True)
     env_record = {"replicate": rid, "fixture": spec["name"], "wall_clock_start": ops.now(),
-                  "gate_latency": "0 (scripted)", "approval_channel": "--resume",
+                  "gate_latency": "0 (%s)" % policy, "approval_channel": "--resume",
                   "fixture_dir": spec["dir"], "fixture_sha256": spec["fixture_sha256"],
                   "fixture_tree_sha256": spec["fixture_tree_sha256"],
                   "requires": spec["requires"], "reply_policy": policy,
@@ -2474,6 +2491,7 @@ def _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, op
                      "routine": routine, "decision": decision[0], "reply": None}
             stops.append(entry)
             if decision[0] == "reply" and n >= max_turns:
+                entry["decision"] = "halt"
                 outcome = ("halt", "max_turns", "max_turns %d reached" % max_turns)
             elif decision[0] == "reply":
                 prompt = entry["reply"] = decision[1]
