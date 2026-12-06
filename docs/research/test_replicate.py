@@ -4037,5 +4037,427 @@ class DriveOutcomeTests(RunBase):
         self.assertNotIn("outcome_kind", env)
 
 
+# ----------------------------------------------------------------- #412: recommended replies
+
+UNIT = os.path.join(os.path.dirname(os.path.dirname(HERE)), R.STOP_RECORD_UNIT)
+CEILING_ROW = ("| `round-ceiling` | Gates, the round ceiling. | `answer`: revert, split, narrow, "
+               "ship the clean part, abandon, or direct another round | `none` |")
+
+
+def unit_text(with_ceiling=False):
+    """The in-tree unit (R1's control arm), or it with the treatment's extra row."""
+    text = pathlib.Path(UNIT).read_text()
+    if with_ceiling:
+        anchor = next(l for l in text.splitlines() if l.startswith("| `review-cap` |"))
+        text = text.replace(anchor, anchor + "\n" + CEILING_ROW)
+    return text
+
+
+KINDS = R.stop_kinds(unit_text(with_ceiling=True))
+
+
+def record(kind, recommended=None, issue=1, status="in-acceptance", run="fixture",
+           cr=1, av=1, **over):
+    """A readable record of `kind` built from the table: its options with their
+    quoted replies, and its row's recommended id unless `recommended` is given."""
+    row = KINDS[kind]
+    rec = {"v": 1, "kind": kind, "run": run, "issue": issue, "status": status,
+           "options": [{"id": i, "reply": r} for i, r in row["options"]],
+           "recommended": row["recommends"] if recommended is None else recommended,
+           "rounds": {"code-review": cr, "ac-verify": av}, "at": "2026-12-05T00:00:00-08:00"}
+    if kind == "init-backlog":
+        rec.update(run=None, issue=None, status=None, rounds={"code-review": None, "ac-verify": None})
+    rec.update(over)
+    return rec
+
+
+def judge(rec, live="in-acceptance"):
+    reason = R.check_record(rec, KINDS, "fixture", lambda: live)
+    return R.decide(rec, reason)
+
+
+class StopContractTests(unittest.TestCase):
+    """#412 step 2: the contract is the unit's kind table, parsed strictly."""
+
+    def test_the_in_tree_unit_parses_and_agrees_with_answerable(self):
+        kinds = R.stop_kinds(unit_text())
+        R.check_contract(kinds)
+        self.assertIn(R.FINAL_KIND, kinds)
+        self.assertNotIn(R.CEILING_KIND, kinds)          # the control arm has no ceiling
+        for kind, (oid, reply) in R.ANSWERABLE.items():
+            self.assertEqual(kinds[kind]["recommends"], oid)
+            self.assertIn((oid, reply), kinds[kind]["options"])
+        self.assertTrue(R.ROUTINE_KINDS <= set(kinds))
+
+    def test_the_treatment_row_parses_as_a_halting_kind(self):
+        self.assertEqual(KINDS[R.CEILING_KIND], {"options": [("answer", None)], "recommends": "none"})
+
+    def test_what_the_parse_refuses(self):
+        text = unit_text()
+        head = R.KIND_TABLE_HEADER
+        row = next(l for l in text.splitlines() if l.startswith("| `plan-gate` |"))
+        cases = {
+            "two headers": text + "\n" + head + "\n|---|---|---|---|\n",
+            "no header": text.replace(head, "| Kind | Where |"),
+            "no separator": text.replace(head + "\n", head + "\nx\n"),
+            "a bad row": text.replace(row, row + "\n| `x` | y |"),
+            "a bad option": text.replace(row, row.replace('`approve`: "approve"', "approve")),
+            "recommends a non-option": text.replace(row, row.replace("`approve` only", "`merge` only")),
+            "a duplicate kind": text.replace(row, row + "\n" + row),
+            "an unreadable kind cell": text.replace(row, row.replace("`plan-gate`", "plan-gate")),
+        }
+        for name, bad in cases.items():
+            with self.subTest(name):
+                with self.assertRaises(R.Refused):
+                    R.stop_kinds(bad)
+
+    def test_a_unit_that_answers_differently_refuses_the_run(self):
+        text = unit_text()
+        row = next(l for l in text.splitlines() if l.startswith("| `merge-gate` |"))
+        for bad in (text.replace(row, ""),
+                    text.replace(row, row.replace('`merge`: "merge"', '`merge`: "merge it"')),
+                    text.replace(row, row[:row.rindex("| `merge` |")] + "| `none` |")):
+            with self.assertRaises(R.Refused):
+                R.check_contract(R.stop_kinds(bad))
+        final = next(l for l in text.splitlines() if l.startswith("| `iteration-end` |"))
+        with self.assertRaisesRegex(R.Refused, "final kind"):
+            R.check_contract(R.stop_kinds(text.replace(final, "")))
+
+
+class StopRecordBindingTests(Tmp):
+    """#444's ruling: refuse a fixture whose STOP_RECORD is not `on`."""
+
+    def config(self, rows):
+        repo = self.tmp / ("repo%d" % len(list(self.tmp.iterdir())))
+        (repo / ".claude").mkdir(parents=True)
+        (repo / ".claude" / "loop.config.md").write_text(
+            "| Parameter | Value | Notes |\n|---|---|---|\n" + "".join(r + "\n" for r in rows))
+        return repo
+
+    def test_every_fixture_binds_it_on(self):
+        for name in os.listdir(os.path.join(HERE, "replicate-fixtures")):
+            with self.subTest(name):
+                self.assertEqual(R.stop_record_binding(
+                    os.path.join(HERE, "replicate-fixtures", name, "repo")), "on")
+
+    def test_accepted_and_refused_values(self):
+        for value in ("`on`", "on", " `on` ", "`` on ``"):
+            self.assertEqual(R.stop_record_binding(self.config(["| `STOP_RECORD` | %s | n |" % value])),
+                             "on")
+        for rows in (["| `STOP_RECORD` | `off` | n |"], ["| `STOP_RECORD` | `—` | n |"],
+                     ["| `STOP_RECORD` | `On` | n |"], ["| `STOP_RECORD` | `on, mostly` | n |"],
+                     [], ["| `STOP_RECORD` | `on` | n |"] * 2):
+            with self.subTest(rows):
+                with self.assertRaises(R.Refused):
+                    R.stop_record_binding(self.config(rows))
+        with self.assertRaisesRegex(R.Refused, "cannot read"):
+            R.stop_record_binding(self.tmp / "absent")
+
+
+class DecideTests(unittest.TestCase):
+    """#412 AC2-AC4 and AC7: a synthetic record for every kind, and each way a
+    record is unknown."""
+
+    STATUS = {"plan-gate": "planning", "design-question": "in-review",
+              "iteration-end": "done"}
+
+    def test_every_kind(self):
+        replies = {k: v[1] for k, v in R.ANSWERABLE.items()}
+        for kind in KINDS:
+            with self.subTest(kind):
+                st = self.STATUS.get(kind, "in-acceptance")
+                got = judge(record(kind, status=st), live=st)
+                if kind in replies:
+                    self.assertEqual(got, ("reply", replies[kind]))
+                elif kind == "iteration-end":
+                    self.assertEqual(got, ("done", None))
+                elif kind == "round-ceiling":
+                    self.assertEqual(got[:2], ("halt", "round_ceiling"))
+                elif kind == "unclassified":
+                    self.assertEqual(got[:2], ("halt", "stop_unknown"))
+                else:
+                    self.assertEqual(got[:2], ("halt", "stop"), got)
+
+    def test_none_recommended_halts_at_an_answerable_kind(self):
+        for kind in R.ANSWERABLE:
+            with self.subTest(kind):
+                st = self.STATUS.get(kind, "in-acceptance")
+                self.assertEqual(judge(record(kind, recommended="none", status=st), st)[:2],
+                                 ("halt", "stop"))
+
+    def test_unknown_records(self):
+        ok = record("merge-gate")
+        cases = {
+            "missing key": {k: v for k, v in ok.items() if k != "issue"},
+            "v 2": dict(ok, v=2),
+            "v true": dict(ok, v=True),
+            "unknown kind": dict(ok, kind="merge-gate-2"),
+            "kind not a string": dict(ok, kind=1),
+            "options differ": dict(ok, options=ok["options"][:2]),
+            "options reordered": dict(ok, options=ok["options"][::-1]),
+            "options malformed": dict(ok, options=["merge"]),
+            "recommends a non-recommendable id": dict(ok, recommended="hold"),
+            "recommends an absent id": dict(ok, recommended="ship"),
+            "a different reply": dict(ok, options=[{"id": "merge", "reply": "merge now"}]
+                                      + ok["options"][1:]),
+            "issue 2": dict(ok, issue=2),
+            "issue true": dict(ok, issue=True),
+            "another run": dict(ok, run="other"),
+            "issue without run": dict(ok, run=None),
+            "status without issue": dict(ok, issue=None),
+            "merge-gate with no issue": dict(ok, issue=None, status=None),
+            "status disagrees": dict(ok, status="in-review"),
+            "rounds missing a key": dict(ok, rounds={"code-review": 1}),
+            "rounds a bool": dict(ok, rounds={"code-review": True, "ac-verify": 1}),
+            "rounds negative": dict(ok, rounds={"code-review": -1, "ac-verify": 1}),
+            "init-backlog naming an issue": record("init-backlog", issue=1, status="in-acceptance",
+                                                   run="fixture"),
+        }
+        cases["init-backlog naming an issue"].update(issue=1, status="in-acceptance", run="fixture")
+        for name, rec in cases.items():
+            with self.subTest(name):
+                self.assertEqual(judge(rec)[:2], ("halt", "stop_unknown"))
+
+    def test_an_unreadable_or_absent_queue_row_is_unknown(self):
+        for live in (None, R.ROW_UNREADABLE):
+            self.assertEqual(judge(record("merge-gate"), live)[:2], ("halt", "stop_unknown"))
+
+    def test_a_null_count_on_an_issue_record_is_unknown(self):
+        self.assertEqual(judge(record("merge-gate", cr=None))[:2], ("halt", "stop_unknown"))
+
+    def test_the_ceiling(self):
+        """AC4: never send a reply that opens a seventh round; a merge opens none."""
+        self.assertEqual(judge(record("design-question", status="in-review", cr=3, av=2),
+                               "in-review")[0], "reply")
+        self.assertEqual(judge(record("design-question", status="in-review", cr=4, av=2),
+                               "in-review")[:2], ("halt", "round_ceiling"))
+        self.assertEqual(judge(record("merge-gate", cr=4, av=2)), ("reply", "merge"))
+        self.assertEqual(judge(record("merge-gate", cr=5, av=2))[:2], ("halt", "round_ceiling"))
+        self.assertEqual(judge(record("review-cap", cr=4, av=2))[:2], ("halt", "round_ceiling"))
+
+    def test_the_engines_ceiling_is_the_same_event_even_with_null_counts(self):
+        """The treatment writes null counts exactly when its total is unknown."""
+        for cr, av in ((4, 2), (None, None)):
+            self.assertEqual(judge(record("round-ceiling", cr=cr, av=av))[:2],
+                             ("halt", "round_ceiling"))
+
+    def test_iteration_end_is_final_only_at_done_and_ignores_the_ceiling(self):
+        self.assertEqual(judge(record("iteration-end", status="done", cr=5, av=3), "done"),
+                         ("done", None))
+        self.assertEqual(judge(record("iteration-end", status="blocked"), "blocked")[:2],
+                         ("halt", "stop"))
+
+
+class StopLogTests(Tmp):
+    """#412 step 4: a record is the one line appended since the last read, and
+    provably the file's last line; anything else is unknown."""
+
+    def log(self, initial=None):
+        self.clone = self.tmp / "clone"
+        self.clone.mkdir(exist_ok=True)
+        self.path = self.clone / ".loop-ledger" / "stops.jsonl"
+        if initial is not None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_bytes(initial)
+        return R.StopLog(self.clone, ".loop-ledger/stops.jsonl")
+
+    def append(self, data):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "ab") as f:
+            f.write(data)
+
+    def test_an_absent_file_counts_as_empty_and_each_line_is_read_once(self):
+        log = self.log()
+        self.append(b'{"a": 1}\n')
+        self.assertEqual(log.next_record()[::2], ({"a": 1}, None))
+        self.assertEqual(log.next_record()[2], "no new stop record")
+        self.append(b'{"b": 2}')                     # no trailing newline: still one line
+        self.assertEqual(log.next_record()[::2], ({"b": 2}, None))
+        self.append(b'{"c": 3}\n')                   # but the file's last line is now {b}{c}
+        self.assertEqual(log.next_record()[2],
+                         "stops.jsonl: the previous last line has no newline")
+
+    def test_unknowns(self):
+        cases = {
+            "no new line": (b'{"a": 1}\n', b""),
+            "two new lines": (b"", b'{"a": 1}\n{"b": 2}\n'),
+            "an empty line": (b"", b"\n"),
+            "malformed": (b"", b'{"a": \n'),
+            "a duplicate key": (b"", b'{"a": 1, "a": 2}\n'),
+            "not an object": (b"", b"[1]\n"),
+            "after a line with no newline": (b'{"a": 1}', b'{"b": 2}\n'),
+        }
+        for name, (initial, appended) in cases.items():
+            with self.subTest(name):
+                shutil.rmtree(self.tmp / "clone", ignore_errors=True)
+                log = self.log(initial)
+                self.append(appended)
+                rec, _raw, reason = log.next_record()
+                self.assertIsNone(rec)
+                self.assertIsNotNone(reason)
+
+    def test_a_shrunk_or_rewritten_file_is_unknown(self):
+        for new in (b'{"a": 1}\n', b'{"x": 1}\n{"b": 2}\n'):
+            with self.subTest(new):
+                shutil.rmtree(self.tmp / "clone", ignore_errors=True)
+                log = self.log(b'{"a": 1}\n{"c": 3}\n')
+                self.path.write_bytes(new)
+                self.assertIsNotNone(log.next_record()[2])
+
+    def test_a_linked_file_is_unreadable(self):
+        log = self.log()
+        (self.tmp / "elsewhere").write_bytes(b'{"a": 1}\n')
+        self.path.parent.mkdir(parents=True)
+        os.symlink(self.tmp / "elsewhere", self.path)
+        self.assertEqual(log.next_record()[2], "stops.jsonl unreadable")
+
+
+class RecommendedOps(FakeOps):
+    """Each `claude -p` turn takes the next (status, record) from `script`: it
+    leaves the queue row at `status` and appends `record` to stops.jsonl (a dict
+    is written as JSON, bytes as-is, None writes nothing). `merged` is what the
+    sandbox's merged-PR list returns."""
+
+    def __init__(self, script, merged=(2,), **kw):
+        super().__init__(**kw)
+        self.script, self.merged, self.prompts, self.turn_calls = list(script), merged, [], []
+
+    def sh(self, cmd, env=None, cwd=None, check=True, timeout=None):
+        if cmd[0] == R.REAL_GH and list(cmd[1:3]) == ["pr", "list"]:
+            self.calls.append((self.now(), list(cmd)))
+            return fake_proc(0, json.dumps([{"number": n} for n in self.merged]))
+        return super().sh(cmd, env, cwd, check, timeout)
+
+    def sandboxed(self, rdir, claude_real, cwd, cmd, env, stdout=None, timeout=None):
+        if "-p" in cmd:
+            self.prompts.append(cmd[cmd.index("-p") + 1])
+            self.turn_calls.append((list(cmd), dict(env)))
+            self.status, rec = self.script.pop(0) if self.script else ("in-review", None)
+            rc = super().sandboxed(rdir, claude_real, cwd, cmd, env, stdout, timeout)
+            if rec is not None:
+                path = pathlib.Path(cwd) / ".loop-ledger" / R.STOPS_FILE
+                with open(path, "ab") as f:
+                    f.write(rec if isinstance(rec, bytes) else (json.dumps(rec) + "\n").encode())
+            return rc
+        return super().sandboxed(rdir, claude_real, cwd, cmd, env, stdout, timeout)
+
+
+HAPPY = [(None, record("init-backlog")),
+         ("planning", record("plan-gate", status="planning", cr=0, av=0)),
+         ("in-acceptance", record("merge-gate")),
+         ("done", record("iteration-end", status="done"))]
+
+
+class RecommendedDriveTests(RunBase):
+    """#412 through `cmd_run`: the policy end to end, offline."""
+
+    def setUp(self):
+        super().setUp()
+        src = self.tmp / "plugin-src-412"
+        pj = src / "plugins" / "dev-loop" / ".claude-plugin" / "plugin.json"
+        pj.parent.mkdir(parents=True)
+        pj.write_text(json.dumps({"name": "dev-loop", "version": "0.6.0"}) + "\n")
+        unit = src / R.STOP_RECORD_UNIT
+        unit.parent.mkdir(parents=True)
+        unit.write_text(unit_text())
+        R.build_base(src, self.tmp / "pin-412")
+        self.src412 = str(self.tmp / "pin-412")
+        self.pin412 = R.git_out(self.src412, "rev-parse", "HEAD")
+
+    def go(self, ops, exc=None, **kw):
+        kw.setdefault("reply_policy", "recommended")
+        kw.setdefault("plugin_src", self.src412)
+        kw.setdefault("plugin_commit", self.pin412)
+        return self.run_it(ops, exc, **kw)
+
+    def test_the_whole_path_merges_and_ends_final(self):
+        ops = RecommendedOps(HAPPY)
+        env = self.go(ops)
+        self.assertEqual((env["outcome_kind"], env["outcome"], env["unattended"]),
+                         ("final", "done", True))
+        self.assertEqual(ops.prompts, ["/dev-loop:dev-loop 1", R.ANSWERABLE["init-backlog"][1],
+                                       "approve", "merge"])
+        self.assertEqual(env["stops_read"], {"total": 4, "non_routine": 0})
+        self.assertEqual([s["reply"] for s in env["stops"]],
+                         [R.ANSWERABLE["init-backlog"][1], "approve", "merge", None])
+        self.assertEqual([s["record"]["kind"] for s in env["stops"]],
+                         ["init-backlog", "plan-gate", "merge-gate", "iteration-end"])
+        self.assertEqual(env["sandbox_merged_prs"], [2])
+        self.assertEqual(env["reply_policy"], "recommended")
+        self.assertEqual(env["stop_record_unit"]["kinds"], sorted(R.stop_kinds(unit_text())))
+
+    def test_a_done_final_with_no_merged_pr_is_unconfirmed(self):
+        for merged in ((), (2, 3)):
+            with self.subTest(merged):
+                shutil.rmtree(self.tmp / "out", ignore_errors=True)
+                env = self.go(RecommendedOps(HAPPY, merged=merged))
+                self.assertEqual(env["outcome_kind"], "final_unconfirmed")
+                self.assertFalse(env["unattended"])
+
+    def test_no_record_halts_and_counts_as_non_routine(self):
+        env = self.go(RecommendedOps([(None, None)]))
+        self.assertEqual(env["outcome_kind"], "stop_unknown")
+        self.assertEqual(env["stops_read"], {"total": 1, "non_routine": 1})
+        self.assertEqual(env["stops"][0]["reader"], "no new stop record")
+
+    def test_a_non_routine_stop_halts_and_is_counted(self):
+        env = self.go(RecommendedOps([HAPPY[0], ("in-review", record("review-cap", status="in-review"))]))
+        self.assertEqual(env["outcome_kind"], "stop")
+        self.assertEqual(env["stops_read"], {"total": 2, "non_routine": 1})
+
+    def test_the_ceiling_ends_the_replicate(self):
+        dq = ("in-review", record("design-question", status="in-review", cr=4, av=2))
+        env = self.go(RecommendedOps([HAPPY[0], HAPPY[1], dq]))
+        self.assertEqual(env["outcome_kind"], "round_ceiling")
+
+    def test_max_turns_override_is_applied_and_recorded(self):
+        dq = ("in-review", record("design-question", status="in-review", cr=1, av=0))
+        script = [HAPPY[0], HAPPY[1]] + [dq] * 8
+        env = self.go(RecommendedOps(script))
+        self.assertEqual((env["outcome_kind"], env["invocations"]), ("max_turns", 6))
+        self.assertEqual(env["max_turns"], {"fixture": 6, "applied": 6})
+        shutil.rmtree(self.tmp / "out")
+        env = self.go(RecommendedOps(script), max_turns=9)
+        self.assertEqual((env["outcome_kind"], env["invocations"]), ("max_turns", 9))
+        self.assertEqual(env["max_turns"], {"fixture": 6, "applied": 9})
+
+    def test_a_plugin_without_the_unit_refuses_before_any_repo(self):
+        ops = RecommendedOps(HAPPY)
+        with self.assertRaisesRegex(R.Refused, "stop-record unit"):
+            R.cmd_run(self.args(reply_policy="recommended"), ops)
+        self.assertEqual(ops.creates(), [])
+
+    def test_containment_is_the_same_under_either_policy(self):
+        """AC6: the policy changes the next prompt and nothing else of a turn."""
+        rec = RecommendedOps(HAPPY)
+        self.go(rec)
+        shutil.rmtree(self.tmp / "out")
+        scr = RecommendedOps([("planning", None), ("in-acceptance", None)],
+                             results=[clean("Approve the plan?")])
+        env = self.go(scr, reply_policy="scripted")
+        self.assertEqual((env["outcome_kind"], len(scr.turn_calls)), ("final", 2))
+        self.assertEqual(rec.turn_calls[0], scr.turn_calls[0])
+        self.assertEqual([c for c in rec.turn_calls[1][0] if c != rec.prompts[1]],
+                         [c for c in scr.turn_calls[1][0] if c != scr.prompts[1]])
+        self.assertEqual(rec.turn_calls[1][1], scr.turn_calls[1][1])
+
+    def test_the_scripted_policy_reads_no_record(self):
+        env = self.run_it(FakeOps())
+        self.assertEqual((env["reply_policy"], env["outcome_kind"]), ("scripted", "final"))
+        self.assertNotIn("stops", env)
+        self.assertNotIn("stop_record_unit", env)
+
+    def test_a_fixture_with_stop_record_off_refuses_under_either_policy(self):
+        fixture = self.tmp / "fx"
+        shutil.copytree(PILOT, fixture)
+        cfg = fixture / "repo" / ".claude" / "loop.config.md"
+        cfg.write_text(re.sub(r"(\|\s*`STOP_RECORD`\s*\|)\s*`on`", r"\1 `off`", cfg.read_text()))
+        for policy in R.REPLY_POLICIES:
+            with self.subTest(policy):
+                with self.assertRaisesRegex(R.Refused, "STOP_RECORD"):
+                    R.cmd_run(self.args(fixture=str(fixture), reply_policy=policy), FakeOps())
+                self.assertFalse((self.tmp / "out").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
