@@ -4473,6 +4473,21 @@ class RecommendedDriveTests(RunBase):
         self.assertNotIn(R.CEILING_KIND, rec["kinds"])
         self.assertEqual(rec["sha256"], hashlib.sha256(a_text.encode()).hexdigest())
 
+    def test_a_pinned_unit_that_answers_differently_refuses_the_run_before_any_repo(self):
+        """The run checks the archived unit against ANSWERABLE, not only parses it:
+        a pinned commit whose merge-gate reply differs refuses before any repo."""
+        text = unit_text()
+        row = next(l for l in text.splitlines() if l.startswith("| `merge-gate` |"))
+        unit = pathlib.Path(self.src412) / R.STOP_RECORD_UNIT
+        unit.write_text(text.replace(row, row.replace('`merge`: "merge"', '`merge`: "merge it"')))
+        git(self.src412, "commit", "-q", "-am", "a different merge reply")
+        R.stop_kinds(unit.read_text())                # it still parses
+        ops = RecommendedOps(HAPPY)
+        with self.assertRaisesRegex(R.Refused, "not the one this harness answers"):
+            R.cmd_run(self.args(reply_policy="recommended", plugin_src=self.src412,
+                                plugin_commit=R.git_out(self.src412, "rev-parse", "HEAD")), ops)
+        self.assertEqual(ops.creates(), [])
+
     def test_a_non_utf8_unit_refuses(self):
         archive = self.tmp / "arch"
         (archive / R.STOP_RECORD_UNIT).parent.mkdir(parents=True)
