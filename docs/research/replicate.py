@@ -865,13 +865,13 @@ FINAL_KIND = "iteration-end"        # the stop a merged iteration ends at; never
 CEILING_KIND = "round-ceiling"      # the engine's own ceiling stop, where the engine has one
 ROUTINE_KINDS = frozenset({"init-backlog", "plan-gate", "design-question", "merge-gate",
                            "iteration-end"})          # a copy of the unit's routine kinds
-# AC4, stated in what the harness can see -- the record's `rounds` at a stop: at a
-# stop whose recorded total exceeds its limit, nothing is sent and the replicate
-# ends `round_ceiling`. The limit is six at `merge-gate` (a merge opens no round)
-# and five at every other stop, answerable or not; `iteration-end` is exempt. The
-# harness sees rounds only at stops, so a reply under the limit can be followed by
-# rounds past six before the next stop: where the engine has no ceiling of its own
-# those rounds run and are paid for, and the next stop ends `round_ceiling`.
+# AC4, stated in what the harness can see -- the record's `rounds` at a stop: a
+# readable record with a non-null `issue`, other than `iteration-end`, whose
+# total exceeds its limit sends nothing and ends `round_ceiling`, answerable or
+# not. The limit is six at `merge-gate` (a merge opens no round) and five
+# elsewhere. The harness sees rounds only at stops, so a reply under the limit can
+# be followed by rounds past six before the next stop: where the engine has no
+# ceiling of its own those rounds run and are paid for.
 ROUND_CEILING = 6
 RECORD_KEYS = ("v", "kind", "run", "issue", "status", "options", "recommended", "rounds", "at")
 ROUND_KEYS = ("code-review", "ac-verify")
@@ -1148,8 +1148,8 @@ def decide(rec, reason):
     stop under the recommended policy. The order is the point: an unknown record
     halts; the engine's own ceiling stop is the ceiling whatever its counts;
     `iteration-end` at `done` is the final (confirmed against the sandbox by the
-    caller); a null count is unknown; then the ceiling, at every stop that is not
-    `iteration-end` whether or not the harness would have answered it (the stop's
+    caller); a null count is unknown; then the ceiling, on a record with a
+    non-null `issue` whether or not the harness would have answered it (the stop's
     own kind stays in `stops`); then a reply only for an answerable kind
     recommending its one option."""
     if reason is not None:

@@ -4250,8 +4250,9 @@ class DecideTests(unittest.TestCase):
                          ("halt", "stop_unknown", "a null round count on an issue record"))
 
     def test_the_ceiling(self):
-        """AC4, at stops: over its limit (six at merge-gate, five elsewhere,
-        answerable or not), a stop sends nothing and ends round_ceiling."""
+        """AC4, at stops: a readable issue record whose total exceeds its limit
+        (six at merge-gate, five elsewhere, answerable or not) sends nothing and
+        ends round_ceiling."""
         self.assertEqual(judge(record("design-question", status="in-review", cr=3, av=2),
                                "in-review")[0], "reply")
         self.assertEqual(judge(record("design-question", status="in-review", cr=4, av=2),
