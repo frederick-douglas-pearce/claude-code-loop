@@ -20,7 +20,8 @@ directory that holds everything the run can touch:
       environment.json, result.json, audit.json, gh-calls.jsonl
 
 The stop capture runs on every way a replicate ends once its repos are being
-made: the final `in-acceptance` stop, every halt, an external halt (Ctrl-C,
+made: the final stop (`in-acceptance` under `--reply-policy scripted`,
+an `iteration-end` at `done` under `recommended`, #412), every halt, an external halt (Ctrl-C,
 SIGTERM or SIGHUP; a SIGKILL runs nothing), and an install refusal. A refusal
 before that (base mismatch, preflight, the launch environment) spends nothing
 and reaches neither the capture nor the audit, so no `pass` exists for it.
@@ -148,7 +149,7 @@ REPLY_STATUSES = {None, "planning"}
 # there. `in-acceptance` brackets step 10 and step 11's merge gate, and no
 # element the 0.6.0 engine writes, nor git state, tells the routine merge-gate
 # stop from a step-10 escalation, so a `merge` reply could merge unreviewed work
-# (#373). Every replicate therefore ends unmerged at its first `in-acceptance`
+# (#373). Every scripted replicate therefore ends unmerged at its first `in-acceptance`
 # stop; which kind of stop it was is judged afterwards, never by the harness.
 FINAL_STATUSES = {"in-acceptance"}
 # `row_status` when queue.md exists but the issue's row cannot be read: a status no
@@ -832,6 +833,363 @@ def classify_stop(status, final_text, stops):
                 return "reply", stop["reply"]
             return "halt", "status %r: stop is not allowed here (#373)" % (status,)
     return "halt", "unrecognized stop: row status %r" % (status,)
+
+
+# ------------------------------------------------------------ recommended replies (#412)
+#
+# `--reply-policy recommended` answers a stop from the engine's stop record
+# (`LEDGER_ROOT/stops.jsonl`) instead of from the fixture's scripted stops. The
+# contract is the stop-record unit's kind table, read from the plugin commit under
+# test, never from a copy: R1's arms differ by one kind (`round-ceiling`). (The
+# routine list, ROUTINE_KINDS, is a copy of the unit's prose and is not checked
+# against it; both arms agree today.) Every
+# stop the record does not make answerable halts (default-deny), and the next
+# prompt is always one of the hard-coded replies below, never text from a record.
+
+REPLY_POLICIES = ("scripted", "recommended")
+STOP_RECORD_UNIT = "plugins/dev-loop/skills/dev-loop/reference/stop-record.md"
+KIND_TABLE_HEADER = "| Kind | Where | Options (`id`: reply) | Recommended |"
+KIND_TABLE_SEP = re.compile(r"^\|(\s*:?-+:?\s*\|)+$")
+KIND_ID = re.compile(r"^`([a-z][a-z-]*)`$")
+OPTION = re.compile(r"^`([a-z][a-z-]*)`(?::\s*(.*))?$")
+QUOTED = re.compile(r'^"([^"]*)"$')
+# The kinds this policy answers, each with the one option it sends and that
+# option's reply as the unit quotes it. A run whose unit disagrees refuses.
+ANSWERABLE = {
+    "init-backlog": ("run-bound", "Run the bound `BACKLOG_SOURCE` and initialize the run."),
+    "plan-gate": ("approve", "approve"),
+    "design-question": ("apply-ruling", "apply the ruling's fix set"),
+    "merge-gate": ("merge", "merge"),
+}
+FINAL_KIND = "iteration-end"        # the stop a merged iteration ends at; never answered
+CEILING_KIND = "round-ceiling"      # the engine's own ceiling stop, where the engine has one
+ROUTINE_KINDS = frozenset({"init-backlog", "plan-gate", "design-question", "merge-gate",
+                           "iteration-end"})          # a copy of the unit's routine kinds
+# AC4, stated in what the harness can see -- the record's `rounds` at a stop: a
+# readable record with a non-null `issue`, other than `iteration-end`, whose
+# total exceeds its limit sends nothing and ends `round_ceiling`, answerable or
+# not. The limit is six at `merge-gate` (a merge opens no round) and five
+# elsewhere. The harness sees rounds only at stops, so a reply under the limit can
+# be followed by rounds past six before the next stop: where the engine has no
+# ceiling of its own those rounds run and are paid for.
+ROUND_CEILING = 6
+RECORD_KEYS = ("v", "kind", "run", "issue", "status", "options", "recommended", "rounds", "at")
+ROUND_KEYS = ("code-review", "ac-verify")
+STOPS_FILE = "stops.jsonl"
+STOPS_CAP = 1 << 20
+RAW_CAP = 4000
+
+
+def stop_kinds(text):
+    """-> {kind: {"options": [(id, reply or None)], "recommends": id or "none"}},
+    parsed from the stop-record unit's kind table, refusing anything it cannot
+    read: the table is found by its exact header, exactly once, and every row
+    from its separator to its end must parse. Nothing is skipped."""
+    lines = text.splitlines()
+    heads = [i for i, l in enumerate(lines) if l.strip() == KIND_TABLE_HEADER]
+    if len(heads) != 1:
+        raise Refused("stop-record unit: %d kind-table headers, expected 1" % len(heads))
+    i = heads[0] + 1
+    if i >= len(lines) or not KIND_TABLE_SEP.match(lines[i].strip()):
+        raise Refused("stop-record unit: the kind table has no separator row")
+    kinds = {}
+    for line in lines[i + 1:]:
+        if not line.strip().startswith("|"):
+            break
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) != 4:
+            raise Refused("stop-record unit: a kind row has %d cells: %r" % (len(cells), line))
+        m = KIND_ID.match(cells[0])
+        if not m:
+            raise Refused("stop-record unit: unreadable kind cell %r" % cells[0])
+        kind = m.group(1)
+        if kind in kinds:
+            raise Refused("stop-record unit: kind %r appears twice" % kind)
+        options = []
+        for part in cells[2].split(";"):
+            o = OPTION.match(part.strip())
+            if not o:
+                raise Refused("stop-record unit: kind %r: unreadable option %r" % (kind, part))
+            q = QUOTED.match((o.group(2) or "").strip())
+            options.append((o.group(1), q.group(1) if q else None))
+        ids = [oid for oid, _ in options]
+        if len(set(ids)) != len(ids):
+            raise Refused("stop-record unit: kind %r repeats an option id" % kind)
+        r = re.match(r"`([a-z][a-z-]*)`", cells[3])
+        if not r:
+            raise Refused("stop-record unit: kind %r: unreadable recommended cell" % kind)
+        rec = r.group(1)
+        if rec != "none" and rec not in ids:
+            raise Refused("stop-record unit: kind %r recommends %r, not one of its options"
+                          % (kind, rec))
+        kinds[kind] = {"options": options, "recommends": rec}
+    if not kinds:
+        raise Refused("stop-record unit: the kind table has no rows")
+    return kinds
+
+
+def check_contract(kinds):
+    """Refuse a run whose unit does not define every answerable kind exactly as
+    ANSWERABLE does -- the recommended id and its quoted reply -- or lacks the
+    final kind. A kind the unit adds and ANSWERABLE does not name only halts."""
+    for kind, (oid, reply) in sorted(ANSWERABLE.items()):
+        row = kinds.get(kind)
+        if row is None:
+            raise Refused("stop-record unit lacks the answerable kind %r" % kind)
+        if row["recommends"] != oid or (oid, reply) not in row["options"]:
+            raise Refused("stop-record unit's %r row is not the one this harness answers: "
+                          "recommends %r, options %r" % (kind, row["recommends"], row["options"]))
+    if FINAL_KIND not in kinds:
+        raise Refused("stop-record unit lacks the final kind %r" % FINAL_KIND)
+
+
+def read_stop_contract(archive):
+    """-> (kinds, provenance) from the plugin archive under test, refusing as
+    stop_kinds and check_contract do, or when the unit is absent."""
+    path = pathlib.Path(archive) / STOP_RECORD_UNIT
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise Refused("cannot read the stop-record unit in the plugin under test: %s" % exc)
+    try:
+        text = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise Refused("stop-record unit is not UTF-8: %s" % exc)
+    kinds = stop_kinds(text)
+    check_contract(kinds)
+    return kinds, {"path": STOP_RECORD_UNIT, "sha256": hashlib.sha256(raw).hexdigest(),
+                   "kinds": sorted(kinds)}
+
+
+SR_ROW_START = re.compile(r"^\s*\|\s*`STOP_RECORD`\s*\|")
+
+
+def stop_record_binding(repo_dir):
+    """Refuse a fixture whose `STOP_RECORD` does not read `on` (#444): with it
+    off the engine writes no stop record, and every stop would read as unknown.
+    Exactly one row; its value with surrounding whitespace and code-span
+    backticks stripped must be exactly `on`, as core reads it."""
+    path = pathlib.Path(repo_dir) / ".claude" / "loop.config.md"
+    try:
+        lines = path.read_text().splitlines()
+    except OSError as exc:
+        raise Refused("cannot read the fixture's loop.config.md: %s" % exc)
+    rows = [l for l in lines if SR_ROW_START.match(l)]
+    if len(rows) != 1:
+        raise Refused("fixture loop.config.md has %d STOP_RECORD rows, expected 1" % len(rows))
+    cells = rows[0].strip().strip("|").split("|")
+    value = cells[1].strip().strip("`").strip() if len(cells) > 1 else ""
+    if value != "on":
+        raise Refused("fixture STOP_RECORD reads %r, not `on`: the engine would write no "
+                      "stop record" % value)
+    return value
+
+
+class Unreadable(Exception):
+    pass
+
+
+def read_plain(clone, rel, cap):
+    """-> the bytes of `<clone>/<rel>`, or None when it (or a directory above it)
+    does not exist. Raises Unreadable for anything but a regular file of at most
+    `cap` bytes, read with `row_status`'s discipline: no symlink anywhere from the
+    clone down, opened O_NOFOLLOW|O_NONBLOCK and re-checked by fstat."""
+    try:
+        path, st = lstat_walk(clone, rel)
+    except FileNotFoundError:
+        return None
+    except (NotPlain, ValueError, OSError) as exc:
+        raise Unreadable(str(exc) or type(exc).__name__)
+    if not stat.S_ISREG(st.st_mode) or st.st_size > cap:
+        raise Unreadable("not a regular file within %d bytes" % cap)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        raise Unreadable(str(exc))
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode) or (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
+            raise Unreadable("changed while opened")
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            data = f.read(cap + 1)
+    except OSError as exc:
+        raise Unreadable(str(exc))
+    finally:
+        os.close(fd)
+    if len(data) > cap:
+        raise Unreadable("larger than %d bytes" % cap)
+    return data
+
+
+def _no_duplicate_keys(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError("duplicate key %r" % k)
+        out[k] = v
+    return out
+
+
+class StopLog:
+    """The reader's view of `LEDGER_ROOT/stops.jsonl`: the bytes as last read, at
+    the drive's start (absent counts as empty) and after every turn. A turn's
+    record is the one line appended since, and only when it is provably the
+    file's last line; anything else is unknown (the unit's reader rule)."""
+
+    def __init__(self, clone, rel):
+        self.clone, self.rel = clone, rel
+        self.seen = self._read()
+
+    def _read(self):
+        try:
+            data = read_plain(self.clone, self.rel, STOPS_CAP)
+        except Unreadable:
+            return None
+        return b"" if data is None else data
+
+    def next_record(self):
+        """-> (record or None, raw line or None, reason it is unknown or None)."""
+        old, new = self.seen, self._read()
+        self.seen = new
+        if old is None or new is None:
+            return None, None, "stops.jsonl unreadable"
+        if not new.startswith(old):
+            return None, None, ("stops.jsonl got shorter" if len(new) < len(old)
+                                else "stops.jsonl: earlier lines changed")
+        if old and not old.endswith(b"\n"):
+            return None, None, "stops.jsonl: the previous last line has no newline"
+        suffix = new[len(old):]
+        body = suffix[:-1] if suffix.endswith(b"\n") else suffix
+        if not suffix:
+            return None, None, "no new stop record"
+        if not body.strip() or b"\n" in body:
+            return None, suffix.decode("utf-8", "replace")[:RAW_CAP], \
+                "not exactly one new non-empty line"
+        raw = body.decode("utf-8", "replace")
+        try:
+            obj = json.loads(body.decode("utf-8"), object_pairs_hook=_no_duplicate_keys)
+        except ValueError as exc:
+            return None, raw[:RAW_CAP], "record does not parse: %s" % exc
+        if not isinstance(obj, dict):
+            return None, raw[:RAW_CAP], "record is not a JSON object"
+        return obj, raw[:RAW_CAP], None
+
+
+def _is_int(x):
+    return type(x) is int
+
+
+def check_record(rec, kinds, run_slug, live_status):
+    """-> None when `rec` is readable against the unit's kind table, the fixture's
+    run and the live queue row, else the reason it is unknown. `live_status` is a
+    thunk for `row_status` of issue #1. Default-deny: a missing key is unknown,
+    never null, and `true` is not the integer 1."""
+    missing = [k for k in RECORD_KEYS if k not in rec]
+    if missing:
+        return "record lacks %s" % ", ".join(missing)
+    if not _is_int(rec["v"]) or rec["v"] != 1:
+        return "record v is %r, not 1" % (rec["v"],)
+    kind = rec["kind"]
+    if not isinstance(kind, str) or kind not in kinds:
+        return "unknown kind %r" % (kind,)
+    if kind == "unclassified":
+        return "kind unclassified"
+    row = kinds[kind]
+    opts = rec["options"]
+    if not isinstance(opts, list) or not all(
+            isinstance(o, dict) and set(o) == {"id", "reply"} and isinstance(o["id"], str)
+            and (o["reply"] is None or isinstance(o["reply"], str)) for o in opts):
+        return "options are not a list of {id, reply}"
+    ids = [o["id"] for o in opts]
+    if ids != [oid for oid, _ in row["options"]]:
+        return "options %r differ from the %s row" % (ids, kind)
+    recd = rec["recommended"]
+    if not isinstance(recd, str):
+        return "recommended is not a string"
+    if recd != "none":
+        if recd != row["recommends"] or recd not in ids:
+            return "recommended %r is not what the %s row can recommend" % (recd, kind)
+        want = dict(row["options"])[recd]
+        got = opts[ids.index(recd)]["reply"]
+        if got != want:
+            return "the recommended reply %r is not the unit's %r" % (got, want)
+    rounds = rec["rounds"]
+    if not isinstance(rounds, dict) or sorted(rounds) != sorted(ROUND_KEYS) or not all(
+            v is None or (_is_int(v) and v >= 0) for v in rounds.values()):
+        return "rounds is not {code-review, ac-verify} of integers or null"
+    run, issue, status = rec["run"], rec["issue"], rec["status"]
+    if not (run is None or isinstance(run, str)) or not (status is None or isinstance(status, str)):
+        return "run or status is neither a string nor null"
+    if issue is not None and not (_is_int(issue) and issue == 1):
+        return "issue %r is not the fixture's #1" % (issue,)
+    if run is not None and run != run_slug:
+        return "run %r is not the fixture's %r" % (run, run_slug)
+    if issue is None:
+        if status is not None:
+            return "a status with no issue"
+    else:
+        if run is None:
+            return "an issue with no run"
+        live = live_status()
+        if not isinstance(live, str) or live == ROW_UNREADABLE:
+            return "queue.md row for #1 unreadable (%r)" % (live,)
+        if status is None or status != live:
+            return "status %r disagrees with queue.md's %r" % (status, live)
+    if kind == "init-backlog":
+        if run is not None or issue is not None or any(v is not None for v in rounds.values()):
+            return "an init-backlog record that names a run, an issue or a round"
+    elif (kind in ANSWERABLE or kind == FINAL_KIND) and issue is None:
+        return "a %s record with no issue" % kind
+    return None
+
+
+def decide(rec, reason):
+    """-> ('reply', text) | ('done', None) | ('halt', outcome_kind, why) for one
+    stop under the recommended policy. The order is the point: an unknown record
+    halts; the engine's own ceiling stop is the ceiling whatever its counts;
+    `iteration-end` at `done` is the final (confirmed against the sandbox by the
+    caller); a null count is unknown; then the ceiling, on a record with a
+    non-null `issue` whether or not the harness would have answered it (the stop's
+    own kind stays in `stops`); then a reply only for an answerable kind
+    recommending its one option."""
+    if reason is not None:
+        return "halt", "stop_unknown", reason
+    kind = rec["kind"]
+    if kind == CEILING_KIND:
+        return "halt", "round_ceiling", "the engine's own round-ceiling stop"
+    if kind == FINAL_KIND:
+        if rec["status"] == "done":
+            return "done", None
+        return "halt", "stop", "iteration-end at status %r" % (rec["status"],)
+    cr, av = rec["rounds"]["code-review"], rec["rounds"]["ac-verify"]
+    if rec["issue"] is not None:
+        if cr is None or av is None:
+            return "halt", "stop_unknown", "a null round count on an issue record"
+        limit = ROUND_CEILING if kind == "merge-gate" else ROUND_CEILING - 1
+        if cr + av > limit:
+            return "halt", "round_ceiling", "%d rounds (code-review %d, ac-verify %d) at %s" % (
+                cr + av, cr, av, kind)
+    if kind in ANSWERABLE and rec["recommended"] == ANSWERABLE[kind][0]:
+        return "reply", ANSWERABLE[kind][1]
+    return "halt", "stop", "%s recommends %r" % (kind, rec["recommended"])
+
+
+def sandbox_merged(ops, henv, sandbox):
+    """-> (merged PR numbers or None, note): the sandbox repo's merged PRs, read
+    with the harness token, to confirm a `done` final against the remote."""
+    try:
+        r = ops.sh([REAL_GH, "pr", "list", "-R", sandbox, "--state", "merged",
+                    "--json", "number", "--limit", "20"], env=henv, check=False,
+                   timeout=NET_TIMEOUT)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return None, "gh pr list: %s" % exc
+    if r.returncode:
+        return None, "gh pr list exited %d: %s" % (r.returncode, (r.stderr or "").strip()[:300])
+    try:
+        nums = [p["number"] for p in json.loads(r.stdout)]
+    except (ValueError, TypeError, KeyError) as exc:
+        return None, "unreadable gh pr list output: %s" % exc
+    return nums, None
 
 
 ERROR_TEXT_CAP = 500
@@ -1627,6 +1985,10 @@ def cmd_run(a, ops=None):
     check_fixture_pin(spec, a)
     check_stops(spec)
     check_requires(spec, a)
+    stop_record_binding(pathlib.Path(spec["dir"]) / "repo")      # #412, every policy
+    policy = getattr(a, "reply_policy", None) or "scripted"
+    if policy not in REPLY_POLICIES:
+        raise Refused("unknown reply policy %r" % (policy,))
     provenance = harness_provenance()           # refuses before anything is created
     rid = a.replicate_id
     rdir = pathlib.Path(a.out).resolve() / rid
@@ -1634,10 +1996,12 @@ def cmd_run(a, ops=None):
         raise Refused("replicate dir %s already exists" % rdir)
     rdir.mkdir(parents=True)
     env_record = {"replicate": rid, "fixture": spec["name"], "wall_clock_start": ops.now(),
-                  "gate_latency": "0 (scripted)", "approval_channel": "--resume",
+                  "gate_latency": "0 (%s)" % policy, "approval_channel": "--resume",
                   "fixture_dir": spec["dir"], "fixture_sha256": spec["fixture_sha256"],
                   "fixture_tree_sha256": spec["fixture_tree_sha256"],
-                  "requires": spec["requires"]}
+                  "requires": spec["requires"], "reply_policy": policy,
+                  "max_turns": {"fixture": spec["max_turns"],
+                                "applied": getattr(a, "max_turns", None) or spec["max_turns"]}}
     env_record.update(provenance)
     halts = HaltSignals(env_record)                 # blocked from here; see HaltSignals
 
@@ -1899,6 +2263,11 @@ def _run(a, spec, rdir, env_record, ops, halts):
         arch = subprocess.run(["git", "-C", a.plugin_src, "archive", plugin_resolved],
                               capture_output=True, check=True).stdout
         subprocess.run(["tar", "-x", "-C", str(archive)], input=arch, check=True)
+        # The recommended policy's contract, from the commit under test (#412):
+        # read here, before any repo is created, so a refusal spends nothing.
+        kinds = None
+        if env_record["reply_policy"] == "recommended":
+            kinds, env_record["stop_record_unit"] = read_stop_contract(archive)
         pj = archive / "plugins" / "dev-loop" / ".claude-plugin" / "plugin.json"
         manifest = json.loads(pj.read_text())
         if a.version_dir:
@@ -1984,7 +2353,8 @@ def _run(a, spec, rdir, env_record, ops, halts):
                 env_record["plugin_repo_deleted"] = ops.now()
                 create_repo(ops, henv, sandbox, planned)
                 env_record["sandbox_created"] = ops.now()
-                _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, ops)
+                _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, ops,
+                       kinds=kinds)
         finally:
             env_record.setdefault("run_end", ops.now())
             # The stop capture (#380) runs first, before the outer finally's
@@ -2046,9 +2416,20 @@ def check_install(home, url, commit, cache):
     return out
 
 
-def _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, ops):
-    """Seed the sandbox repo, then drive the loop (A8): ledger-keyed stops answered
-    with scripted replies, never improvised; every turn sandboxed and timed."""
+def _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, ops, kinds=None):
+    """Seed the sandbox repo, then drive the loop (A8): every turn sandboxed and
+    timed, and each stop answered by the run's reply policy, never improvised.
+    `scripted`: ledger-keyed stops answered with the fixture's scripted replies.
+    `recommended` (#412, `kinds` from the unit under test): the stop record's
+    recommended option, under the round ceiling; every other stop halts."""
+    policy = getattr(a, "reply_policy", None) or "scripted"
+    max_turns = getattr(a, "max_turns", None) or spec["max_turns"]
+    if policy == "recommended":
+        if kinds is None:
+            raise Refused("recommended policy without the stop-record contract")
+        stoplog = StopLog(clone, "%s/%s" % (spec["ledger_root"], STOPS_FILE))
+        stops = env_record.setdefault("stops", [])
+        counts = env_record.setdefault("stops_read", {"total": 0, "non_routine": 0})
     sh(["git", "remote", "set-url", "origin", "https://github.com/%s.git" % sandbox], cwd=clone)
     ops.sh(["git", "push", "-q", "origin", "main"], env=henv, cwd=clone)
     ops.sh([REAL_GH, "label", "create", spec["label"], "-R", sandbox], env=henv)
@@ -2097,9 +2478,37 @@ def _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, op
             break
         result = results[-1]
         session = result.get("session_id") or session
+        if policy == "recommended":
+            rec, raw, reason = stoplog.next_record()
+            if reason is None:
+                reason = check_record(rec, kinds, spec["run_slug"],
+                                      lambda: row_status(clone, queue, 1))
+            decision = decide(rec, reason)
+            routine = reason is None and rec["kind"] in ROUTINE_KINDS
+            counts["total"] += 1
+            counts["non_routine"] += 0 if routine else 1
+            entry = {"turn": n, "reader": reason or "readable", "record": rec, "raw": raw,
+                     "routine": routine, "decision": decision[0], "reply": None}
+            stops.append(entry)
+            if decision[0] == "reply" and n >= max_turns:
+                entry["decision"] = "halt"
+                outcome = ("halt", "max_turns", "max_turns %d reached" % max_turns)
+            elif decision[0] == "reply":
+                prompt = entry["reply"] = decision[1]
+            elif decision[0] == "done":
+                merged, note = sandbox_merged(ops, henv, sandbox)
+                env_record["sandbox_merged_prs"] = merged if note is None else {"error": note}
+                if merged is not None and len(merged) == 1:
+                    outcome = ("done", "final", None)
+                else:
+                    outcome = ("halt", "final_unconfirmed", "iteration-end at done, but the "
+                               "sandbox shows merged PRs %r (%s)" % (merged, note or "need one"))
+            else:
+                outcome = ("halt", decision[1], decision[2])
+            continue
         kind, val = classify_stop(status, result.get("result"), spec["stops"])
-        if kind == "reply" and n >= spec["max_turns"]:
-            outcome = ("halt", "max_turns", "max_turns %d reached" % spec["max_turns"])
+        if kind == "reply" and n >= max_turns:
+            outcome = ("halt", "max_turns", "max_turns %d reached" % max_turns)
         elif kind == "reply":
             prompt = val
         elif kind == "done":
@@ -2361,6 +2770,16 @@ def fixture_tree_sha256_arg(s):
     return s
 
 
+def positive_int(s):
+    try:
+        v = int(s)
+    except ValueError:
+        v = 0
+    if v < 1:
+        raise argparse.ArgumentTypeError("not a positive integer: %r" % (s,))
+    return v
+
+
 def version_dir_arg(s):
     """--version-dir must be an `x.y.z` era directory, checked at parse time: a
     typo otherwise surfaces only after a paid replicate has started (#357)."""
@@ -2389,6 +2808,11 @@ def main(argv=None):
     r.add_argument("--effort", required=True)
     r.add_argument("--login", required=True, help="the real account whose events are audited")
     r.add_argument("--keep-sandbox", action="store_true")
+    r.add_argument("--reply-policy", choices=REPLY_POLICIES, default="scripted",
+                   help="scripted: the fixture's stops (default); recommended: the engine's "
+                        "stop record, under the round ceiling (#412)")
+    r.add_argument("--max-turns", type=positive_int, default=None,
+                   help="override the fixture's max_turns (recorded beside it)")
     r.add_argument("--turn-timeout", type=int, default=3600,
                    help="seconds before one `claude -p` turn is killed and the replicate halts")
     r.add_argument("--uv-bin", type=uv_bin_arg,
