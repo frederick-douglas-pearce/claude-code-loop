@@ -69,14 +69,13 @@ Appendix A §4 pinned the arms as versioned plugin-cache directories; this repla
 
 ## 4. Fixture set
 
-The seven picks of `benchmark-fixture-set.md`, plus up to three that #288 adds before freeze. That
+The seven picks of `benchmark-fixture-set.md`; none is added (*Picks beyond the seven*). That
 note gives each pick's role, base, route, history, and the criteria its sandbox cannot discharge.
 
 ### Picks beyond the seven (section 2)
 
 **None** (#426, approved at its plan gate 2026-12-07). Section 12 makes more picks a new
-pre-registration, so this holds for the run. Each added pick costs a fixture build, and this run's
-power is set by k and by option 1's reply policy, not by the number of picks. The limit: the
+pre-registration, so this holds for the run. Each added pick costs a fixture build. The limit: the
 candidates `benchmark-fixture-set.md` lists under *Considered and not picked* were never re-checked
 under rule 1 as amended. If F240 or the esg build leaves fewer than five usable picks, this is the
 row to reopen, before freeze.
@@ -88,7 +87,7 @@ As the template fixes it: written from the issue body each fixture carries
 criterion the sandbox cannot discharge is marked **undischargeable**, with the reason. The
 dischargeability calls are each pick's **Sandbox** line in `benchmark-fixture-set.md`.
 
-- **vote #82.** The issue has no acceptance-criteria section. From its *Suggested shape*:
+- **vote #82.** The issue has no acceptance-criteria section. From its *What* and *Suggested shape*:
   1. One grain check, one row per `(year, state, candidate)`, lives under `usvote/pv/`, takes
      `error_cls`, and both the MIT and UCSB transforms call it in place of their own.
   2. One totals-not-exceeded check, on the same terms.
@@ -101,7 +100,7 @@ dischargeability calls are each pick's **Sandbox** line in `benchmark-fixture-se
   2. The change needs no live database.
 
   Both can be discharged. The historical plan's AC-8 (`uv run pytest -m integration` against a live
-  `postgres:16`) was written by that plan, so it is not on this list. It is why the pick is in the
+  `postgres:16`) is not in the issue body the fixture carries, so it is not on this list. It is why the pick is in the
   environment-fixed set below.
 - **loop #199.** The issue's *Acceptance criteria* 1–4. All four can be discharged.
 - **vote #392.** The issue's three *Acceptance Criteria*. All three can be discharged. Two defer
@@ -124,8 +123,7 @@ kinds the replicates produce: that would condition on outcome 7's own measure (#
 - **Open:** esg #74, esg #93 and esg #211, each settled by the PR that builds its fixture.
 
 This section owns the set's definition and its members. How each outcome uses the set is
-section 7's. #382, which `benchmark-fixture-set.md` once named for the counting question, closed
-without deciding it. Membership is fixed before any paid replicate.
+section 7's. Membership is fixed before any paid replicate.
 
 ## 5. Endpoint
 
@@ -334,8 +332,7 @@ freeze.
 
 ## 13. Stopping rule
 
-- **Schedule.** Picks are numbered as in `benchmark-fixture-set.md`, and #288's additions continue
-  the numbering. Replicate r of pick p runs the control arm first when p + r is even, and the
+- **Schedule.** Picks are numbered as in `benchmark-fixture-set.md`. Replicate r of pick p runs the control arm first when p + r is even, and the
   treatment arm first when it is odd. Pairs run in order of r, then p.
 - **Verdict:** posted on #288 and linked from #169, with what the template lists.
 

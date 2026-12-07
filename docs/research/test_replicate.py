@@ -1104,7 +1104,13 @@ class RosterAndMemoryTests(Tmp):
         self.assertEqual(roster_and_memory_breaks(self.fixture(), {}), [])
 
     def test_an_extra_file_with_no_key_fails(self):
-        self.assertEqual(len(roster_and_memory_breaks(self.fixture(["ba.md"]), {})), 1)
+        self.assertEqual(roster_and_memory_breaks(self.fixture(["ba.md"]), {}),
+                         ["roster/ba.md: not the pilot's and not named in roster_extra"])
+
+    def test_an_edited_pilot_file_with_no_key_fails(self):
+        """The path every fixture without a `roster_extra` key takes (#426 review ge.1)."""
+        self.assertEqual(roster_and_memory_breaks(self.fixture(edit=["pm.md"]), {}),
+                         ["roster/pm.md: differs from the pilot's"])
 
     def test_a_named_extra_with_a_why_passes(self):
         spec = {"roster_extra": [{"name": "ba.md", "why": "the base names it"}]}

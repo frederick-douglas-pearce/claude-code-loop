@@ -8,7 +8,7 @@ the replay's sandbox can discharge. One pick, **vote #82**, is named for
 #274's control replay.
 
 This note is the selection and its reasons. It builds no fixture: #392 built the control-replay
-pick for #274, #414 built picks 1 and 4 for #410's pilot and shares them with #288, and #288 builds the other
+pick for #274, #414 built picks 1 and 4 for #410's pilot and shares them with #288, and #426 builds the other
 four. Each pick's `fixture.json` is the machine-readable record, so nothing here is in a second,
 machine-readable copy that could drift from it.
 
@@ -57,8 +57,7 @@ Applied in this order.
    shows a criterion that can look met without being discharged). It can also
    raise the ac-verify round count, since an unmet criterion sends step 10 to its second round, and
    outcome 1 counts ac-verify rounds. Which picks are in that set is R1's pre-registration's call
-   (section 4, *Environment-fixed set*), and how each outcome uses the set is its section 7's. #382
-   closed without deciding it.
+   (section 4, *Environment-fixed set*), and how each outcome uses the set is its section 7's.
 2. **No reason to read the dev-loop engine inside the fixture repo.** `replicate.py`'s
    `audit_engine_loads` records a problem for any engine read that `engine_cost.classify` calls
    `'tree'` (an engine file read at a path with no `/.claude/plugins/cache/` segment), and the audit's `pass`
@@ -113,8 +112,8 @@ name them, and also name any other workflow the pick's PR would trigger. A bindi
 `gh run list --workflow <file>` reads only the named workflow; the others still run in the fixture
 repo, but no gate reads them.
 
-**`MODEL_TIERS`** is absent at every base. The engine R1's arms run (#444's merge commit,
-`fe1f288`) reads an absent row as every role inheriting, as 0.6.0 did, so it needs nothing.
+**`MODEL_TIERS`** is absent at every base. The engine at #444's merge commit,
+`fe1f288`, reads an absent row as every role inheriting, as 0.6.0 did, so it needs nothing.
 
 **`BACKLOG_SOURCE`** is rebound at every base, to the fixture's label.
 
@@ -423,8 +422,8 @@ left one candidate per tier. Builds and model-free shakedowns: `p4-fixtures-shak
 
 **vote #392** is built from `b8dcb4b` on vote #172's pattern, the same source repo:
 - **Dropped:** `.claude/settings.json`.
-- **Kept, against the plan above:** `api-canary.yml`, `deploy.yml` and `pages-sync.yml`. Each
-  needs a secret, but a unit test at the base reads each one, and the first shakedown, with them
+- **Kept, against the plan above:** `api-canary.yml`, `deploy.yml` and `pages-sync.yml`. A unit
+  test at the base reads each one, and the first shakedown, with them
   dropped, failed 45 tests (`fixture.json` → `kept`).
 - **Renamed:** all seven `CLAUDE.md` files are stored as `CLAUDE.md.fixture`.
 - **Rebound in the config:** `BACKLOG_SOURCE`, `CI_STATUS_CMD` (`ci.yml` only), `LEDGER_ROOT` and
@@ -432,6 +431,8 @@ left one candidate per tier. Builds and model-free shakedowns: `p4-fixtures-shak
   `### CODE_REVIEW` subsection, section 5's follow-up-commit line, and two sentences in section 6
   that called the gate a skill invoked by name.
 - **Not changed in section 6:** the round-1 wording finder and the later-round wording checks.
+- **Left as the source's bytes:** section 6's example of a gitignored path still names `.claude/loop/`,
+  not the rebound `.loop-ledger/`. The command it describes scans the whole tree either way.
 
 It differs from its history in three ways:
 - **`ba` is a stand-in.** The base config runs `ba` at the plan step, in code-review round 1 and at
@@ -440,10 +441,20 @@ It differs from its history in three ways:
   the user-global agent the historical run used. It has a read-only tools grant, not the write
   guard section 6 cites. Its wording judgments are its own.
 - **Unread workflows.** `e2e.yml` (Playwright) and `prettier.yml` run on the PR in the fixture
-  repo, and the seed push or the daily schedule may start `pages-sync.yml` or `api-canary.yml`,
-  which fail without their secrets. No gate reads any of them.
+  repo, and the seed push may start `pages-sync.yml`, which fails without its secret.
+  `api-canary.yml` runs only when the repo variable `CLOUDFLARE_HOSTNAME` is set, which a sandbox
+  repo never has, so it is skipped. No gate reads any of them.
 - **The plugin is not enabled at project scope.** The plugin enable the dropped `settings.json`
   carried comes from the harness's user-scope install instead.
+
+**`/security-review` runs at step 9 on every replicate that clears review.** The config's section 4
+makes all of `dashboard/` a sensitive surface, and the pick's diff edits it. The skill has never
+run in the sandbox, and a sub-agent type it spawns outside `builtin_agents` fails the strata audit.
+`VERIFY` (`/verify`) is likewise unexercised headless. Whether either runs in a replicate is #427's
+to check before a paid run.
+
+Two reasons in `fixture.json` are wrong and are left so the registered pair does not move
+(`r1b-fixtures-shakedown-2026-12.md` → *Found*).
 
 Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
 
@@ -507,7 +518,7 @@ Facts with their evidence. None decides anything; each is #382's to use or not.
    is read from each run, not assumed: vote #172's can look met by a route that discharges nothing
    (pick 1), so the stop kind can vary with the verifier, possibly after a second ac-verify round.
    Membership: R1's pre-registration, section 4, *Environment-fixed set*. Use per outcome: its
-   section 7 (#426).
+   section 7 (#427).
 
 ## Scope
 

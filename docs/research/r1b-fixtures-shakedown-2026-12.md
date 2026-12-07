@@ -42,8 +42,8 @@ host's `Python 3.12.3`, read-only, with no `uv`.
   `b8dcb4be0f0056a7de442f5f4e63be812bd2ebca`. The source tree has 391 files; `repo/` holds 390.
 - **Dropped:** `.claude/settings.json`, which enables the dev-loop plugin only, as in vote-82 and
   vote-172.
-- **Kept, against the set note's plan:** `api-canary.yml`, `deploy.yml` and `pages-sync.yml`. Each
-  needs a secret. Unit tests at this base read each one
+- **Kept, against the set note's plan:** `api-canary.yml`, `deploy.yml` and `pages-sync.yml`. Unit
+  tests at this base read each one
   (`tests/unit/test_dashboard_canary.py`, `test_deploy_summary_check.py` and
   `test_publish_to_pages.py`). The first pass, with the three dropped, failed 45 tests, all in
   those three modules. `fixture.json` → `kept` gives each one's triggers.
@@ -104,3 +104,23 @@ precondition on any paid vote-172 replicate (#1, F240).
   mismatch (#403).
 - vote-392's `ba` is a stand-in. Wording outcomes on this pick measure the stand-in, not the agent
   the historical run used.
+- vote-392's `/security-review` runs at step 9 on every replicate that clears review, because the
+  config's section 4 makes `dashboard/` sensitive and the pick edits it. No shakedown exercises it,
+  or `VERIFY`'s `/verify` (`benchmark-fixture-set.md` → *Built for R1*).
+
+## Found
+
+- **The set note's planned workflow drops broke vote-392's tests.** See *Kept, against the set
+  note's plan* above.
+- **Two reasons in vote-392's `fixture.json` are wrong. They are left as written so the pair
+  registered above does not move.** Correct them at the next vote-392 rebuild:
+  - `kept` → `api-canary.yml` says the workflow needs a secret and fails without it. It needs none:
+    its one secret, the dead-man ping, is optional. And its job runs only when the repo variable
+    `CLOUDFLARE_HOSTNAME` is set, which a sandbox repo never has, so the job is skipped.
+  - `roster_extra` → `ba.md` says that without `ba`, `check_strata` refuses its spawn.
+    `check_strata` refuses nothing. It runs only in the audit after the run (`write_audit`).
+    Without `ba`, the spawn fails as an unknown agent type, and section 6 stops on a wording-spec
+    `gate-error`.
+- **One stale example is left in vote-392's config.** Section 6 still names `.claude/loop/` as a
+  gitignored path, where the rebound `LEDGER_ROOT` is `.loop-ledger/`. The command it describes
+  scans the whole tree either way, so the source's bytes stand.
