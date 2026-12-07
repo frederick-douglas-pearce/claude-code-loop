@@ -1284,6 +1284,14 @@ class Vote392FixtureTests(BuiltFixtureChecks, Tmp):
         self.assertNotIn("skill invoked by name", cfg)
         self.assertEqual(config_row(cfg, "STOP_RECORD").split("|")[2].strip(), "`on`")
 
+    def test_hashes_are_pinned(self):
+        """Pins vote #392's pair as R1's pre-registration registers it (section 2, read from
+        r1b-fixtures-shakedown-2026-12.md), so an edit to this fixture fails here."""
+        self.assertEqual(self.spec["fixture_sha256"],
+                         "5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586")
+        self.assertEqual(self.spec["fixture_tree_sha256"],
+                         "41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752")
+
 
 class MarketplaceTreeTests(Tmp):
     def test_build_base_over_this_repos_archive_is_its_tree(self):
