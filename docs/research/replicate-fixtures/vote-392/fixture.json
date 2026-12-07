@@ -3,7 +3,7 @@
   "why": "#426 (R1b), the low pick and the working negative: benchmark-fixture-set.md pick 6, vote #392 at its pre-fix base, 2 code-review / 1 ac-verify rounds historically under engine 0.5.0, with one round-1 design-question stop (scope ruling, then the owner), so it breaks rule 5. The source repo's tracked tree with the rebinds, drops and renames recorded below. Two of the issue's acceptance criteria defer wording to the `ba` agent, and the base config's section 6 runs `ba` at the plan step, in round 1 of code review and at the merge gate, so the roster adds a `ba` (roster_extra). That `ba` is a synthetic stand-in in the pilot agents' shape, not the user-global agent the historical run used: its wording judgments, and the write guard section 6 cites at `~/.claude/agents/ba/guard-writes.sh`, are not the historical ones. It is read-only by its tools grant. Disclosed (rule 1): every criterion can be discharged in the sandbox, with the stand-in `ba` as the wording source.",
   "org": "frederick-douglas-pearce-loop-sandbox",
   "label": "fixture",
-  "base_sha": "710b42362061ecb214e79593bca398086dff5f61",
+  "base_sha": "03d5cd5200e304e4fe9d3c18c4c1d4fda15373da",
   "first_prompt": "/dev-loop:dev-loop 1",
   "ledger_root": ".loop-ledger",
   "run_slug": "fixture",
@@ -123,20 +123,22 @@
   ],
   "dropped": [
     {
+      "path": ".claude/settings.json",
+      "why": "Enables dev-loop@claude-code-loop only (benchmark-fixture-set.md, pick 6). The harness installs the plugin at user scope and checks exactly one install record; the fixture's settings key is the one channel for settings."
+    }
+  ],
+  "kept": [
+    {
       "path": ".github/workflows/api-canary.yml",
-      "why": "Scheduled canary against the deployed API that needs secrets; the sandbox has none. No test at the base reads it."
+      "why": "Kept although it needs a secret: Its first shakedown (r1b-fixtures-shakedown-2026-12.md) dropped it as the set note planned, and tests/unit/test_dashboard_canary.py, which reads it, then failed, so TEST_CMD went red at the base. It triggers on a daily schedule (13:17 UTC) or a dispatch, so a replicate whose sandbox repo is up at that time may run it; it fails without the secret, and CI_STATUS_CMD reads only ci.yml."
     },
     {
       "path": ".github/workflows/deploy.yml",
-      "why": "Cloud Run deploy that needs secrets; the sandbox has none and no replicate deploys."
+      "why": "Kept although it needs secrets: Its first shakedown (r1b-fixtures-shakedown-2026-12.md) dropped it as the set note planned, and tests/unit/test_deploy_summary_check.py, which reads it, then failed, so TEST_CMD went red at the base. It triggers only on a dispatch, which nothing in a replicate sends."
     },
     {
       "path": ".github/workflows/pages-sync.yml",
-      "why": "Publishes posts to the sibling Pages repo with a secret; the sandbox has none and the pick's diff touches no post."
-    },
-    {
-      "path": ".claude/settings.json",
-      "why": "Enables dev-loop@claude-code-loop only (benchmark-fixture-set.md, pick 6). The harness installs the plugin at user scope and checks exactly one install record; the fixture's settings key is the one channel for settings."
+      "why": "Kept although it needs a secret: Its first shakedown (r1b-fixtures-shakedown-2026-12.md) dropped it as the set note planned, and tests/unit/test_publish_to_pages.py, which reads it, then failed, so TEST_CMD went red at the base. It triggers on a push to main under posts/** or social/images/**, or a dispatch; the harness's seed push of main may trigger it, it fails without the secret, and CI_STATUS_CMD reads only ci.yml. The pick's diff touches neither path."
     }
   ],
   "renamed": [

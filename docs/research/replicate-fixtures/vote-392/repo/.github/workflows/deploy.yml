@@ -1,0 +1,382 @@
+# Deploy the API to Cloud Run behind Cloudflare (E8-S7, #101 / D034).
+#
+# Owner-run, keyless (Workload Identity Federation — no long-lived service-account key).
+# It pulls the pre-built snapshot from a private GCS bucket, builds the slim image in CI
+# (D033), pushes to Artifact Registry, deploys to Cloud Run with the cost knobs, purges
+# the Cloudflare edge cache AFTER the new revision serves traffic (D034 fork 3), and runs
+# post-deploy assertions (origin lock 403 + Cloudflare 200 + /health, and the canonical
+# /v1/elections/summary and /v1/elections/states, whose requests also trigger the Worker
+# to cache them at the runner's colo; not verified, #478, #431, #428).
+#
+# ALL environment-specific values come from repo Variables/Secrets so nothing is
+# hardcoded — set them once during provisioning (see docs/deploy-cloud-run.md):
+#   Variables: GCP_PROJECT_ID, GCP_REGION, GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_DEPLOY_SA,
+#              GCP_RUNTIME_SA, ARTIFACT_IMAGE (region-docker.pkg.dev/proj/repo/usvote-api),
+#              SNAPSHOT_GCS_URI (gs://bucket/api_snapshot.sqlite), CLOUD_RUN_SERVICE,
+#              API_CORS_ORIGINS, ORIGIN_SECRET_NAME (Secret Manager secret id),
+#              CLOUDFLARE_HOSTNAME (api.example.org)  [optional until Cloudflare is live]
+#   Secrets:   CLOUDFLARE_API_TOKEN (Cache Purge, single zone), CLOUDFLARE_ZONE_ID
+#              [both optional until Cloudflare is live]
+#
+# Trigger is workflow_dispatch ONLY — never pull_request (a forked PR must not deploy or
+# read secrets). Gated behind the `production` GitHub Environment (add a required reviewer
+# in repo settings for an extra human gate on this irreversible public deploy).
+
+name: Deploy (Cloud Run)
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why this deploy (audit note; e.g. 'refresh snapshot 2028')"
+        required: false
+        default: "manual deploy"
+
+permissions:
+  contents: read      # checkout
+  id-token: write     # mint the WIF OIDC token
+
+concurrency:
+  group: deploy-cloud-run
+  cancel-in-progress: false   # never cancel an in-flight deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production   # add a required reviewer in repo settings (human gate)
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Keyless auth via Workload Identity Federation. The provider must be attribute-
+      # locked to THIS repo (see runbook) so no other repo can impersonate the SA.
+      - name: Authenticate to Google Cloud (WIF)
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      # The snapshot is a DATA input built from the local warehouse and uploaded to GCS
+      # (D034 fork 1); CI never builds it. Pull it into the Docker build context.
+      - name: Fetch snapshot from GCS
+        env:
+          SNAPSHOT_GCS_URI: ${{ vars.SNAPSHOT_GCS_URI }}
+        run: |
+          set -euo pipefail
+          gcloud storage cp "$SNAPSHOT_GCS_URI" ./api_snapshot.sqlite
+          test -s ./api_snapshot.sqlite
+
+      # Tag the image with the snapshot content hash (== snapshot_version) so "which data
+      # is live" is a first-class, greppable fact and the cache purge has a natural key.
+      - name: Derive image tag from snapshot version
+        id: ver
+        run: |
+          set -euo pipefail
+          VER=$(python -c "import sqlite3;print(sqlite3.connect('api_snapshot.sqlite').execute('select snapshot_version from snapshot_meta').fetchone()[0])")
+          echo "snapshot_version=$VER" >> "$GITHUB_OUTPUT"
+          echo "short=${VER:0:12}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure Docker for Artifact Registry
+        env:
+          GCP_REGION: ${{ vars.GCP_REGION }}
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push image
+        env:
+          IMAGE: ${{ vars.ARTIFACT_IMAGE }}
+          TAG: ${{ steps.ver.outputs.short }}
+        run: |
+          set -euo pipefail
+          docker build -t "${IMAGE}:${TAG}" -t "${IMAGE}:latest" .
+          docker push "${IMAGE}:${TAG}"
+          docker push "${IMAGE}:latest"
+
+      # Deploy with the cost knobs (D034 fork 1). --set-secrets binds the runtime origin
+      # secret from Secret Manager (the workflow never sees its value). The runtime SA is
+      # least-privilege (secretAccessor only). Traffic migrates to the new revision on
+      # success, so the subsequent purge runs strictly AFTER cutover (D034 fork 3).
+      - name: Deploy to Cloud Run
+        id: deploy
+        env:
+          SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          IMAGE: ${{ vars.ARTIFACT_IMAGE }}
+          TAG: ${{ steps.ver.outputs.short }}
+          REGION: ${{ vars.GCP_REGION }}
+          RUNTIME_SA: ${{ vars.GCP_RUNTIME_SA }}
+          CORS_ORIGINS: ${{ vars.API_CORS_ORIGINS }}
+          ORIGIN_SECRET_NAME: ${{ vars.ORIGIN_SECRET_NAME }}
+          SNAPSHOT_VERSION: ${{ steps.ver.outputs.snapshot_version }}
+        run: |
+          set -euo pipefail
+          args=(
+            "$SERVICE"
+            --image "${IMAGE}:${TAG}"
+            --region "$REGION"
+            --service-account "$RUNTIME_SA"
+            --min-instances=0
+            --max-instances=1
+            --cpu=1
+            --memory=512Mi
+            --concurrency=80
+            --timeout=30
+            --no-cpu-boost
+            --execution-environment=gen1
+            --allow-unauthenticated
+            --ingress=all
+            --labels "snapshot-version=${SNAPSHOT_VERSION:0:63}"
+            --set-env-vars "USVOTE_API_CORS_ORIGINS=${CORS_ORIGINS}"
+          )
+          # Bind the origin lock-down secret only when configured (fail-open until then).
+          if [ -n "${ORIGIN_SECRET_NAME}" ]; then
+            args+=(--update-secrets "USVOTE_API_ORIGIN_SECRET=${ORIGIN_SECRET_NAME}:latest")
+          fi
+          gcloud run deploy "${args[@]}"
+          URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      # Purge the Cloudflare edge cache AFTER cutover so the edge refills from the NEW
+      # revision (D034 fork 3). No-op until Cloudflare is provisioned (secrets unset).
+      - name: Purge Cloudflare cache
+        if: ${{ vars.CLOUDFLARE_HOSTNAME != '' }}
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ZONE: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/${CF_ZONE}/purge_cache" \
+            -H "Authorization: Bearer ${CF_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data '{"purge_everything":true}' | python -c "import sys,json;d=json.load(sys.stdin);sys.exit(0 if d.get('success') else 1)"
+
+      # Post-deploy assertions (D034 fork 2): the origin lock actually rejects direct
+      # run.app /v1 hits, Cloudflare serves /v1, and /health is up. Turns "is the lock on"
+      # into a tested gate rather than hope.
+      - name: Post-deploy smoke test
+        env:
+          RAW_URL: ${{ steps.deploy.outputs.url }}
+          ORIGIN_SECRET_NAME: ${{ vars.ORIGIN_SECRET_NAME }}
+          CF_HOST: ${{ vars.CLOUDFLARE_HOSTNAME }}
+          SNAPSHOT_VERSION: ${{ steps.ver.outputs.snapshot_version }}
+        run: |
+          set -uo pipefail
+          echo "raw origin: $RAW_URL"
+          # Cold-start-aware checks: the service scales to zero and this step runs right
+          # after a cache purge + revision cutover, so the first hits can wake a cold
+          # container or miss the just-purged edge and briefly return the wrong code.
+          # Retry each assertion before failing, so a warm-up race isn't a false deploy
+          # failure. wait_for tries 15 times, 4 s apart; expect_location below uses 5.
+          wait_for() {  # wait_for <url> <expected-code> <label>
+            local url="$1" want="$2" label="$3" tries=15 code=""
+            for i in $(seq 1 "$tries"); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' "$url" || echo 000)
+              if [ "$code" = "$want" ]; then
+                echo "  ✓ ${label}: ${code} (try ${i})"; return 0
+              fi
+              echo "  … ${label}: got ${code}, want ${want} (try ${i}); retrying"; sleep 4
+            done
+            echo "::error::${label} never returned ${want} (last=${code})"; return 1
+          }
+          wait_for "${RAW_URL}/health" 200 "raw /health" || exit 1
+
+          # #148: until now this step asserted status codes only, so a deploy serving the
+          # WRONG snapshot passed it — precisely the failure the D034 hash-tagged-image
+          # design exists to prevent. Assert the identity of the data actually serving,
+          # at both ends of the path. `snapshot_version` is the content hash read out of
+          # the snapshot in "Derive image tag" above, before the image was even built.
+          # Retried only while the read comes back EMPTY (a transient curl/parse
+          # failure). A mismatch is never retried — that is a real answer, not a blip.
+          got=""
+          for i in 1 2 3; do
+            got=$(curl -s --max-time 20 "${RAW_URL}/health" \
+                  | python -c "import json,sys;print(json.load(sys.stdin).get('snapshot_version',''))" \
+                  || echo "")
+            [ -n "$got" ] && break
+            sleep 4
+          done
+          if [ "$got" = "$SNAPSHOT_VERSION" ]; then
+            echo "  ✓ origin snapshot_version: ${SNAPSHOT_VERSION:0:12}…"
+          else
+            echo "::error::origin is serving snapshot_version '${got}', expected '${SNAPSHOT_VERSION}'"
+            exit 1
+          fi
+
+          if [ -n "${ORIGIN_SECRET_NAME}" ]; then
+            wait_for "${RAW_URL}/v1/meta" 403 "raw /v1 origin-lock" || exit 1
+          fi
+          if [ -n "${CF_HOST}" ]; then
+            # This assertion failed on all three deploys that ran it and never once
+            # passed (#148). The cause was NOT a cutover race: Cloud Run's request log
+            # shows ZERO origin arrivals across both failure windows, and Cloudflare
+            # Security Events logged one Bot Fight Mode block per retry. BFM challenges
+            # non-browser clients from datacenter ASNs — every GitHub runner, and every
+            # real consumer of this API running on cloud infrastructure. It was removed
+            # from the zone on 2026-08-28 (D054): the gate was reporting a live defect,
+            # not flaking.
+            #
+            # The per-run cache-buster stays, for the reason the original one got wrong:
+            # it stops a 200 cached at the edge for the PREVIOUS snapshot version from
+            # satisfying this reachability check after cutover.
+            wait_for "https://${CF_HOST}/v1/meta?deploy_smoke=${GITHUB_RUN_ID}" 200 "cloudflare /v1" || exit 1
+
+            # ...but that check is structurally blind to a FAILED PURGE: a unique url is
+            # a distinct cache key, so it is always a MISS, always fetches from the
+            # origin, and always sees the new ETag. Only the CANONICAL url — the one real
+            # users hit, and the only key holding a pre-purge entry — tests whether the
+            # edge cut over. It matters because the Worker's edge hold is `s-maxage` 30
+            # days (D035), so a purge that silently no-ops serves stale data for a month.
+            # Retried: the purge is asynchronous and the previous step only requested it.
+            #
+            # Scope this honestly: `caches.default` is colo-local and one runner samples
+            # one colo, so this proves THE COLO THE RUNNER HIT cut over, not every colo.
+            # It catches a total purge failure (the likely mode); a purge that leaves some
+            # other colo stale passes here. #195's canary samples more colos over time and
+            # is the compensation, not this check.
+            edge_hdr=$(mktemp)
+            edge_ok=0
+            for i in $(seq 1 15); do
+              code=$(curl -s -o /dev/null -D "$edge_hdr" -w '%{http_code}' --max-time 20 "https://${CF_HOST}/v1/meta") || code=000
+              # Cloudflare rewrites a strong tag to weak (W/"…") whenever it compresses,
+              # so strip the prefix: the VALUE identifies the snapshot, not the validator
+              # strength. Without this the gate goes permanently red the day anything
+              # adds `--compressed` here — the #148 pathology, rebuilt.
+              etag=$(tr -d '\r' < "$edge_hdr" | awk 'tolower($1)=="etag:"{gsub(/"/,"",$2); sub(/^W\//,"",$2); print $2}')
+              if [ "$code" = "200" ] && [ "$etag" = "$SNAPSHOT_VERSION" ]; then
+                echo "  ✓ edge is serving the new version (try ${i})"; edge_ok=1; break
+              fi
+              echo "  … edge: HTTP ${code}, ETag '${etag:-none}', want 200 + ${SNAPSHOT_VERSION:0:12}… (try ${i}); retrying"
+              sleep 4
+            done
+            if [ "$edge_ok" -ne 1 ]; then
+              echo "::error::the canonical /v1/meta is not serving this deploy's snapshot (last: HTTP ${code}, ETag '${etag:-none}') — the purge did not take, or the endpoint is failing"
+              exit 1
+            fi
+
+            # The Location rule (D090): the Worker rewrites Host to the raw run.app origin
+            # (D035), so every Location the API emits must be relative. Two checks prove
+            # this image carries it, through the Worker (which must pass a 307 through
+            # unfollowed). / answers an exact 307 to the relative /docs (#461), and a
+            # trailing-slash path 404s with no Location (redirect_slashes off), where it
+            # used to redirect to http://<run.app host>/<path>. Raw headers, never curl's
+            # %{redirect_url} (it resolves a relative Location to absolute) and never -L.
+            # A header value is untrusted, and the runner parses two workflow-command forms:
+            # `::cmd::` at the start of a line (after leading whitespace) and the legacy
+            # `##[cmd]` anywhere in a line. Stripping CR/LF keeps the value on its caller's
+            # line, which never starts with it; rewriting every run of `#` before `[` to
+            # `# [` defuses the legacy form and cannot leave a `##[` behind.
+            # Twin: safe() and the Location parse in api-canary.yml.
+            safe() { printf '%s' "$1" | tr -d '\r\n' | sed 's/##*\[/# [/g' | head -c 200; }
+            # expect_location <path> <want-code> <want-location; empty = none>
+            # 5 tries, unlike wait_for's 15: the edge already answered for /v1/meta above,
+            # so the origin is warm. Each try is capped at 20 s + 4 s, so a check takes at
+            # most ~2 min.
+            expect_location() {
+              local path="$1" want="$2" want_loc="$3" hdr code="" loc=""
+              hdr=$(mktemp)
+              for i in $(seq 1 5); do
+                code=$(curl -s -o /dev/null -D "$hdr" -w '%{http_code}' --max-time 20 "https://${CF_HOST}${path}") || code=000
+                loc=$(tr -d '\r' < "$hdr" | awk 'tolower($1)=="location:"{print $2}')
+                if [ "$code" = "$want" ] && [ "$loc" = "$want_loc" ]; then
+                  echo "  ✓ ${path}: ${code}, location '${loc:-none}' (try ${i})"; return 0
+                fi
+                echo "  … ${path}: HTTP ${code}, location '$(safe "${loc:-none}")', want ${want} + '${want_loc:-none}' (try ${i}); retrying"
+                sleep 4
+              done
+              echo "::error::${path} answered HTTP ${code} with location '$(safe "${loc:-none}")', want ${want} with '${want_loc:-none}'"
+              return 1
+            }
+            expect_location "/" 307 "/docs" || exit 1
+            expect_location "/v1/meta/" 404 "" || exit 1
+
+            # The all-years routes (D094(v)): /v1/elections/summary (#431, every election's
+            # national summary) and /v1/elections/states (#428 / D098, every state's
+            # per-election row), the dashboard's cross-election fills. Each is requested
+            # at its CANONICAL url (no query string, so the same cache key the dashboard
+            # uses) right after the purge. The request also triggers the Worker's caching
+            # of GET /v1 200s, which refills the RUNNER'S colo only (`caches.default` is
+            # colo-local; other colos fill on their first visitor). This step does NOT
+            # verify that the entry was stored; #478 tracks such a check.
+            #
+            # probe_json <path> <checker.py> <what an inconsistent body means>
+            # Asserts 200, an ETag naming this deploy's snapshot (W/ stripped, as above),
+            # and the body's own consistency, which <checker.py> decides: it reads the
+            # body file named by argv[1] and exits 0 = consistent, 1 = inconsistent, 2 =
+            # unparseable, printing only integers and fixed words (never a body byte);
+            # every exception exits 2 with nothing printed, and its stderr is discarded.
+            # Header values go through safe(). The step runs under `bash -e`, so the
+            # checker's exit code is captured in an `if`, where a failing command does not
+            # end the step; a bare `out=$(...)` then `rc=$?` would exit before the
+            # messages below print. 5 tries, as expect_location.
+            probe_json() {
+              local path="$1" checker="$2" bad="$3" hdr body code="" etag="" out="" rc
+              hdr=$(mktemp); body=$(mktemp)
+              for i in $(seq 1 5); do
+                code=$(curl -s -o "$body" -D "$hdr" -w '%{http_code}' --max-time 20 "https://${CF_HOST}${path}") || code=000
+                etag=$(tr -d '\r' < "$hdr" | awk 'tolower($1)=="etag:"{gsub(/"/,"",$2); sub(/^W\//,"",$2); print $2}')
+                if [ "$code" = "200" ] && [ "$etag" = "$SNAPSHOT_VERSION" ]; then
+                  if out=$(python -I "$checker" "$body" 2>/dev/null); then rc=0; else rc=$?; fi
+                  if [ "$rc" -eq 0 ]; then
+                    echo "  ✓ ${path}: 200, this snapshot, $(safe "${out}") (try ${i})"
+                    return 0
+                  elif [ "$rc" -eq 1 ]; then
+                    echo "::error::${path} is inconsistent ('$(safe "${out}")') — ${bad}"
+                  else
+                    echo "::error::${path} returned 200 with a body that is not the expected JSON shape (unparseable)"
+                  fi
+                  return 1
+                fi
+                echo "  … ${path}: HTTP ${code}, ETag '$(safe "${etag:-none}")', want 200 + ${SNAPSHOT_VERSION:0:12}… (try ${i}); retrying"
+                sleep 4
+              done
+              echo "::error::${path} is not serving this deploy's snapshot (last: HTTP ${code}, ETag '$(safe "${etag:-none}")')"
+              return 1
+            }
+
+            # /v1/elections/summary: meta.count == len(data) > 0, and the years in
+            # `elections` are exactly the years in `data`, each once.
+            summary_check=$(mktemp)
+            cat > "$summary_check" <<'PY'
+          import json, sys
+          try:
+              b = json.load(open(sys.argv[1]))
+              rows, elections = b["data"], b["elections"]
+              row_years = {int(r["year"]) for r in rows}
+              election_years = [int(e["year"]) for e in elections]
+              count = int(b["meta"]["count"])
+          except Exception:
+              sys.exit(2)
+          ok = (
+              count == len(rows) > 0
+              and len(election_years) == len(set(election_years))
+              and set(election_years) == row_years
+          )
+          print(f"{len(rows)} rows over {len(election_years)} elections")
+          sys.exit(0 if ok else 1)
+          PY
+            probe_json "/v1/elections/summary" "$summary_check" \
+              "meta.count, data and elections disagree" || exit 1
+
+            # /v1/elections/states: meta.count == len(data) > 0, and no (year, state)
+            # appears twice (the grain, D094(i)).
+            states_check=$(mktemp)
+            cat > "$states_check" <<'PY'
+          import json, sys
+          try:
+              b = json.load(open(sys.argv[1]))
+              rows = b["data"]
+              keys = [(int(r["year"]), str(r["state"])) for r in rows]
+              years = {y for y, _ in keys}
+              count = int(b["meta"]["count"])
+          except Exception:
+              sys.exit(2)
+          ok = count == len(rows) > 0 and len(keys) == len(set(keys))
+          print(f"{len(rows)} rows over {len(years)} elections")
+          sys.exit(0 if ok else 1)
+          PY
+            probe_json "/v1/elections/states" "$states_check" \
+              "meta.count and data disagree, or a (year, state) repeats" || exit 1
+          fi
