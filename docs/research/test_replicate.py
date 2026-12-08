@@ -31,6 +31,7 @@ VOTE82 = os.path.join(HERE, "replicate-fixtures", "vote-82")
 VOTE172 = os.path.join(HERE, "replicate-fixtures", "vote-172")
 LOOP199 = os.path.join(HERE, "replicate-fixtures", "loop-199")
 VOTE392 = os.path.join(HERE, "replicate-fixtures", "vote-392")
+ESG211 = os.path.join(HERE, "replicate-fixtures", "esg-211")
 S55 = "claude-sonnet-5-5"
 ONE_K = {"input_tokens": 1000, "output_tokens": 10,
          "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
@@ -1306,6 +1307,126 @@ class Vote392FixtureTests(BuiltFixtureChecks, Tmp):
                          "5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586")
         self.assertEqual(self.spec["fixture_tree_sha256"],
                          "41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752")
+
+
+class Esg211FixtureTests(BuiltFixtureChecks, Tmp):
+    """#426: esg #211, a middle pick (benchmark-fixture-set.md pick 5)."""
+
+    FIXTURE = ESG211
+    CI = "gh run list --workflow ci.yml --branch <branch> --json headSha,status,conclusion"
+    SOURCE_REPO = "frederick-douglas-pearce/sportswear-esg-news-classifier"
+    ISSUE = 211
+
+    def test_selection_rules_record(self):
+        rules = self.spec["selection_rules"]
+        self.assertEqual(rules["satisfies"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(rules["breaks"], [])
+        self.assertEqual(rules["eligible_for"], ["#288"])
+        self.assertTrue(rules["why"].strip())
+
+    def test_renames_the_claude_md_and_all_four_skills(self):
+        self.assertEqual(sorted(e["restored"] for e in self.spec["renamed"]), [
+            ".claude/skills/esg-status/SKILL.md", ".claude/skills/export-feed/SKILL.md",
+            ".claude/skills/learned/model-training-fp/SKILL.md",
+            ".claude/skills/review-labels/SKILL.md", "CLAUDE.md"])
+
+    def test_fixture_tree_holds_no_file_named_skill_md(self):
+        """A nested .claude/skills/ loads as project skills in this repo's sessions, so the
+        source's skills are stored renamed. Only that file name is checked."""
+        hits = [str(p.relative_to(ESG211)) for p in pathlib.Path(ESG211).rglob("SKILL.md")]
+        self.assertEqual(hits, [])
+
+    def test_drops_only_the_five_unread_large_files_and_the_settings(self):
+        """Option (a), narrowed (#426 7b): the files its tests and the pick read are kept."""
+        self.assertEqual(sorted(e["path"] for e in self.spec["dropped"]), [
+            ".claude/settings.json", "data/ep_training_data.jsonl",
+            "data/fp_training_data.jsonl", "models/fp_best_classifier.joblib",
+            "models/fp_classifier_tfidf.joblib", "models/fp_feature_transformer.joblib"])
+        for kept in ("models/registry.json", "models/fp_classifier_pipeline.joblib",
+                     "models/fp_classifier_config.json", "data/reference/fp_reference.parquet",
+                     ".github/workflows/deploy.yml", ".github/workflows/monitoring.yml"):
+            with self.subTest(kept=kept):
+                self.assertTrue(pathlib.Path(ESG211, "repo", kept).is_file())
+
+    def test_carries_the_source_hooks_and_nothing_else_in_settings(self):
+        """The base's two secret-guard hooks ride in the fixture's settings key, without its
+        plugin enable (#426 7b scope ruling): each command names a hook script under
+        $CLAUDE_PROJECT_DIR/.claude/hooks/ that exists in repo/, on the source's events."""
+        settings = self.spec["settings"]
+        self.assertEqual(sorted(settings), ["hooks"])
+        hooks = settings["hooks"]
+        self.assertEqual(sorted(hooks), ["PostToolUse", "PreToolUse"])
+        # The source's matchers: the historical denies came through Bash, so a PreToolUse
+        # matcher that dropped it would carry the hook and turn it off.
+        self.assertEqual([e["matcher"] for e in hooks["PreToolUse"]],
+                         ["Read|Edit|Write|Grep|Glob|NotebookEdit|Bash"])
+        self.assertEqual([e["matcher"] for e in hooks["PostToolUse"]], ["Read|Grep|Bash"])
+        # The whole value, as the source's .claude/settings.json carries it at 3fef3d8: an
+        # extra key on a hook (a short "timeout", say, which makes it a non-blocking error)
+        # would carry the hook and switch it off, and the checks above do not see it.
+        self.assertEqual(hooks, {
+            "PreToolUse": [{"matcher": "Read|Edit|Write|Grep|Glob|NotebookEdit|Bash", "hooks": [
+                {"type": "command",
+                 "command": 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/block_secret_reads.py"'}]}],
+            "PostToolUse": [{"matcher": "Read|Grep|Bash", "hooks": [
+                {"type": "command",
+                 "command": 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/detect_secrets_in_output.py"'}]}],
+        })
+        scripts = []
+        for event, entries in hooks.items():
+            for entry in entries:
+                for h in entry["hooks"]:
+                    with self.subTest(event=event, command=h["command"]):
+                        self.assertEqual(h["type"], "command")
+                        m = re.fullmatch(r'python3 "\$CLAUDE_PROJECT_DIR/(\.claude/hooks/[a-z_]+\.py)"',
+                                         h["command"])
+                        self.assertIsNotNone(m)
+                        self.assertTrue(pathlib.Path(ESG211, "repo", m.group(1)).is_file())
+                        scripts.append(m.group(1))
+        self.assertEqual(sorted(scripts), [".claude/hooks/block_secret_reads.py",
+                                           ".claude/hooks/detect_secrets_in_output.py"])
+        sh = pathlib.Path(ESG211, "shakedowns.sh").read_text()
+        self.assertIn("\nrun hooks ", sh)
+        for script in scripts:
+            self.assertIn('"$CLAUDE_PROJECT_DIR/%s"' % script, sh)
+
+    def test_config_rebinds_and_names_no_absent_epic_order(self):
+        """PRIORITY_LABELS is the pilot's: the source's orders by the build-order list in epic
+        #152's body, which the fixture repo lacks. BACKLOG_SOURCE reads the fixture's label,
+        STOP_RECORD is on, the ledger is .loop-ledger/ and gitignored, and neither a `/home/`
+        path nor the source's `gh pr checks <PR>` binding is left. The source's
+        `~/.esg-agent/history/` references stay."""
+        cfg = pathlib.Path(ESG211, "repo", ".claude", "loop.config.md").read_text()
+        pilot = pathlib.Path(PILOT, "repo", ".claude", "loop.config.md").read_text()
+        self.assertEqual(config_row(cfg, "PRIORITY_LABELS"), config_row(pilot, "PRIORITY_LABELS"))
+        self.assertNotIn("build order", cfg)
+        self.assertIn("`gh issue list --label %s --state open`" % self.spec["label"],
+                      config_row(cfg, "BACKLOG_SOURCE"))
+        self.assertEqual(config_row(cfg, "STOP_RECORD").split("|")[2].strip(), "`on`")
+        self.assertEqual(config_row(cfg, "LEDGER_ROOT").split("|")[2].strip(), "`.loop-ledger/`")
+        self.assertIn(".loop-ledger/",
+                      pathlib.Path(ESG211, "repo", ".gitignore").read_text().splitlines())
+        self.assertNotIn("/home/", cfg)
+        self.assertNotIn("gh pr checks <PR>", cfg)
+        self.assertIn("~/.esg-agent/history/", cfg)
+
+    def test_test_cmd_installs_the_dev_extra_and_the_shakedowns_run_it(self):
+        """pytest is in the source's `dev` extra, which a fresh sync skips, so TEST_CMD names
+        it (#426 7b). shakedowns.sh carries the row byte for byte and runs it as `test`."""
+        cfg = pathlib.Path(ESG211, "repo", ".claude", "loop.config.md").read_text()
+        self.assertEqual(config_row(cfg, "TEST_CMD").split("|")[2].strip(),
+                         "`uv run --extra dev pytest`")
+        sh = pathlib.Path(ESG211, "shakedowns.sh").read_text()
+        self.assertIn("test_cmd='uv run --extra dev pytest'", sh)
+        self.assertIn('run test "$test_cmd"', sh)
+
+    def test_hashes_are_pinned(self):
+        """Pins esg #211's pair as R1's pre-registration registers it (section 2, read from
+        r1b-fixtures-shakedown-2026-12.md), so an edit to this fixture fails here."""
+        self.assertEqual(self.spec["fixture_sha256"],
+                         "a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82")
+        self.assertEqual(self.spec["fixture_tree_sha256"],
+                         "d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac")
 
 
 class MarketplaceTreeTests(Tmp):

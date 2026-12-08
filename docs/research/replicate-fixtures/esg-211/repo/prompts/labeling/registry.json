@@ -1,0 +1,203 @@
+{
+  "prompt_type": "esg_labeling",
+  "description": "ESG classification prompts for sportswear brand news articles",
+  "production": "v1.13.0",
+  "versions": {
+    "v1.0.0": {
+      "created_at": "2025-01-09T00:00:00Z",
+      "commit_message": "Initial prompt version - baseline extracted from config.py",
+      "description": "Original ESG labeling prompts with brand verification, ESG category definitions, and false positive guidance",
+      "model_recommendations": {
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "initial",
+        "status": "production"
+      }
+    },
+    "v1.1.0": {
+      "created_at": "2025-01-09T12:00:00Z",
+      "commit_message": "Add Substantive Coverage Test for clearer false positive classification",
+      "description": "Adds explicit guidance for identifying false positives where brand mentions are too tangential to warrant inclusion in any topical category. Clarifies that articles with superficial brand references (data tables, roundup lists, passing mentions) should be marked as false positives.",
+      "model_recommendations": {
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.2.0": {
+      "created_at": "2026-01-14T00:00:00Z",
+      "commit_message": "Clarify is_sportswear_brand policy for stock articles",
+      "description": "Clarifies that is_sportswear_brand is about substantive content, not just identity. Pure stock metrics (short interest, price movements, moving averages) with no commentary should be false_positive. Adds Finance Category Test: would this article be useful if we added a Finance category? If just raw metrics from Yahoo Finance, it's a false positive.",
+      "model_recommendations": {
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.3.0": {
+      "created_at": "2026-01-23T00:00:00Z",
+      "commit_message": "Add comprehensive product review guidance to prevent ESG mislabeling",
+      "description": "Adds critical section distinguishing product reviews, roundups, shopping articles, gift guides, and sneaker drops from corporate ESG news. Product content that mentions sustainable materials should NOT receive ESG categories - sustainability features are product marketing copy, not corporate ESG reporting. Includes examples table, key question test, and guidance on borderline product launches with ESG angle.",
+      "model_recommendations": {
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.4.0": {
+      "created_at": "2026-01-24T00:00:00Z",
+      "commit_message": "Add explicit guidance for comparison/analogy brand mentions as false positives",
+      "description": "Adds detailed guidance for identifying false positives when brands are mentioned only as comparisons, analogies, or reference points. New section covers color comparisons ('reminiscent of Nike's Infrared'), style comparisons ('Patagonia vibes'), quality references ('rivals Under Armour'), and aspiration analogies ('the Patagonia of baby clothes'). Includes quick-check question to help distinguish between articles ABOUT a brand vs articles using the brand as a reference point. Addresses cases like the Herman Miller gaming chair article that mentioned Nike only as a color comparison.",
+      "model_recommendations": {
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.5.0": {
+      "created_at": "2026-01-26T00:00:00Z",
+      "commit_message": "Stricter governance criteria - decision tree and extensive negative examples",
+      "description": "Major update to prevent governance mislabeling. Adds decision tree for governance classification, extensive table of examples that should NOT receive governance labels (stock prices, earnings, analyst opinions, executive appointments, investments), and explicit 'critical test' for governance. Addresses EP classifier data quality issue where ~50% of ESG labels were governance-only articles that were actually financial news.",
+      "model_recommendations": {
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.6.0": {
+      "created_at": "2026-01-26T12:00:00Z",
+      "commit_message": "Stricter Environmental and Social criteria - decision trees and negative examples",
+      "description": "Major update to prevent Environmental and Social mislabeling. Environmental: Adds decision tree clarifying that mentioning sustainable materials in product descriptions is NOT Environmental ESG - the article must be ABOUT the sustainability initiative, not just mention it as a product feature. Product reviews, shopping articles, and gift guides should never receive Environmental labels. Social: Adds decision tree and extensive examples for avoiding mislabeling store openings (retail news), celebrity endorsements (marketing), athlete sponsorships (business), and fashion events (lifestyle) as Social. Also adds Mizuno brand verification guidance to prevent false positives when articles mention actress Sonoya Mizuno rather than Mizuno sportswear.",
+      "model_recommendations": {
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.7.0": {
+      "created_at": "2026-02-19T00:00:00Z",
+      "commit_message": "Stricter financial article classification with extensive examples",
+      "description": "Major expansion of is_sportswear_brand guidance for financial articles. Addresses persistent mislabeling of auto-generated stock articles (13F filings, institutional holdings, short interest, moving averages, boilerplate analyst roundups, stock comparisons) as sportswear when they should be false positives. Adds 30+ specific real-world examples organized by article type: institutional holdings templates, stock price/volume articles, short interest updates, boilerplate analyst rating roundups, stock comparison tables, auto-generated return calculators, and shopping/deals articles. Clarifies the decision boundary: human-written analysis or commentary = sportswear, auto-generated template content = false positive. Based on review of 129 mislabeled articles in training data.",
+      "model_recommendations": {
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.8.0": {
+      "created_at": "2026-02-26T00:00:00Z",
+      "commit_message": "Omit brands with no applicable ESG categories from response",
+      "description": "Strengthens user prompt instruction to omit sportswear brands that have no applicable ESG categories (all categories would be applies: false). Previously the prompt said to omit brands with 'no substantive ESG content' but Claude sometimes still included them with all-false labels. Now uses explicit CRITICAL instruction with example scenario (brand mentioned only as competitor/reference). Also adds defensive filter in save_brand_labels() to skip brands with empty label sets.",
+      "model_recommendations": {
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.9.0": {
+      "created_at": "2026-06-15T00:00:00Z",
+      "commit_message": "Migrate labeling model to Claude Sonnet 4.6",
+      "description": "Identical prompt text to v1.8.0; updates the recommended model to claude-sonnet-4-6 following the retirement of claude-sonnet-4-20250514. Validated by a retrospective contrastive eval (issue #38): re-labeling 299 already-labeled articles with Sonnet 4.6 on the v1.8.0 prompt showed 0% newly-labeled rate (no scorecard-inflation risk), 0 parse failures, 92.4% exact sentiment agreement, and outcome disagreements dominated by 4.6 correctly rejecting brand-name-collision false positives (e.g. 'forensic vans', 'pumas in Patagonia') that Sonnet 4 mislabeled.",
+      "model_recommendations": {
+        "model": "claude-sonnet-4-6",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.10.0": {
+      "created_at": "2026-07-01T00:00:00Z",
+      "commit_message": "Migrate labeling model to Claude Haiku 4.5",
+      "description": "Identical prompt text to v1.9.0; migrates the labeling model to claude-haiku-4-5-20251001 (dated snapshot pinned for reproducibility) as a cost-downgrade from claude-sonnet-4-6 (~67% cheaper input/output, same tokenizer family, temperature=0 retained). Validated by a retrospective contrastive eval (issue #53): re-labeling 162 articles vs the Sonnet 4.6 / v1.9.0 baseline showed 0.0% newly-labeled rate (no scorecard-inflation risk; the labeler is the only junk gate in production), 0 parse failures, 93.9% exact sentiment agreement (>= 4.6's 92.4%), and outcome disagreements dominated by Haiku correctly rejecting brand-collision / financial / marketing false positives that 4.6 mislabeled. Low statistical power on positives (30 labeled, 1 human anchor) is compensated by a post-flip drift-monitoring window. Allbirds corporate-pivot decision-boundary question deferred to #55.",
+      "model_recommendations": {
+        "model": "claude-haiku-4-5-20251001",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.11.0": {
+      "created_at": "2026-10-16T00:00:00Z",
+      "commit_message": "Judge every brand's sportswear status and state one product-article rule",
+      "description": "Asks for every brand sent in the reply with is_sportswear_brand set, and for empty categories when no ESG category applies, instead of omitting the brand (v1.8.0's omit instruction and system_prompt's '(or omit the brand)' are removed). The product/shopping guidance is one rule judged per brand: is_sportswear_brand true if the article describes or evaluates the brand's product or reports its release; false if it gives the brand only retail details. The Mizuno, ANTA, Vans and Decathlon notes say only which company is the brand. Same model settings as v1.10.0. Candidate, not production: the contrastive eval and the production flip are #192 PR2. Edited in place by #192 PR2a under D036 §3's precondition, checked 2026-10-20: two shopping examples say 'discounted' instead of 'on sale', which the Product-article rule uses for a release (\"goes on sale November 14\"). Edited in place again after the first contrastive eval (#215) under the same precondition, checked 2026-10-22: a sale listing that also describes the product is true (the Brooks example moved to the true side, the Skechers example dropped, an invented name-price-blurb listing added as the false example), a line of specs is a retail detail, and Important Guidelines item 7 plus a user-prompt reminder say that judging every brand is not a reason to find a category for it. Failed its second contrastive eval (report v1.10.0_vs_v1.11.0_2026-10-22, hashes e3a32befdb40/0ede675fa4b0): 7 of 22 Product cases wrong, all expected false. Not to be promoted; v1.12.0 supersedes it.",
+      "model_recommendations": {
+        "model": "claude-haiku-4-5-20251001",
+        "max_tokens": 2000,
+        "temperature": 0.0
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.12.0": {
+      "created_at": "2026-10-22T00:00:00Z",
+      "commit_message": "State a per-brand content type under a reply schema; derive is_sportswear_brand and the category gate in code",
+      "description": "Each brand analysis writes reasoning first, then a content_type (other_entity, mention_only, retail_only, product, financial, business), under structured outputs with reply_schema.json. is_sportswear_brand, not_sportswear_reason and the category gate derive from the content type in BrandAnalysis (D037): only business keeps categories, and the dropped ones are recorded. financial (stock, earnings or analyst coverage with human-written analysis) is true with no categories (#114); template financial content is mention_only. Sentiment measures the brand's conduct, not the article's stance, symmetrically (#117). Copies v1.11.0's Product-article rule into the product/retail_only types. Intended for claude-haiku-5-5 at effort medium (#212). Edited in place between the six runs of its contrastive eval against v1.10.0 on Haiku 5.5 (#219) under D036 §3's precondition, checked 2026-10-22. Promoted 2026-10-23 on run 6 (report v1.10.0_vs_v1.12.0_haiku-5-5_2026-10-23_run6, hashes 6ab0c3af777b/f9e786d07439, schema 96064689a1f3): 0 parse failures, 100% every-brand compliance, 40 of 42 scored cases, the ruled categories matched. Evaluated with LABELING_MODEL=claude-haiku-5-5 and LABELING_EFFORT=medium; run it with those settings.",
+      "model_recommendations": {
+        "model": "claude-haiku-5-5",
+        "max_tokens": 8000,
+        "effort": "medium"
+      },
+      "tags": {
+        "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v1.13.0": {
+      "created_at": "2026-10-29T00:00:00Z",
+      "commit_message": "State the owner's policy rulings from #192's backfill review (#230, D040)",
+      "description": "v1.12.0 with the owner's rulings from #192's backfill review stated in the system prompt (#230, D040); user prompt and reply schema unchanged. Job cuts the brand announces or carries out are Social, usually -1, wherever the article reports them, including cuts made to automate or adopt AI, which are not Digital Transformation; cost-cutting language with no cuts reported is not job cuts (ruling 1). A data breach or cybersecurity incident is Digital -1, and Governance when the subject is board oversight (2). An activist shareholder, a stake that concentrates ownership or a board fight is Governance even when framed as stock news, and a CEO pick made during a board fight is Governance (3). A brand-hosted event (a recurring one too), a sponsorship or a celebrity piece that only mentions a program is not Social; a quantified donation to a third-party charity is, even at a brand event (4). A single passing sentence carries no category, except a reported workforce reduction (5). A template stock page with an appended news summary is mention_only (6). Allbirds' AI pivot is another entity; an article whose subject includes the sale of its shoe brand is sportswear news, even when it also reports the pivot, and the AI business gives it no category (7). Spyder may be the Can-Am motorcycle, and another company's product line is other_entity even in a review (8). Revised on its branch after code review and #234 (2026-10-31), then once after eval run 1 (from fe0f3a0): ruling 7 now says the AI business gives the sportswear brand no category (D040 §6). Promoted 2026-11-02 on eval run 2 against v1.12.0 (report v1.12.0_vs_v1.13.0_20261101T100534Z, commit 10405fc, hashes dc8d18caea25/f9e786d07439, schema 96064689a1f3), judged against D040's bar: 0 parse failures, refusals or truncated replies, 100% every-brand compliance, 42 of 48 owner-ruling cases (v1.12.0: 16), 25 of 27 ruled-category cases (v1.12.0: 14); the owner's reads of the transitions, ruling 3's sentiments, ruling 9 and the sixth miss accepted (D040 §7). Evaluated with LABELING_MODEL=claude-haiku-5-5 and LABELING_EFFORT=medium; run it with those settings.",
+      "model_recommendations": {
+        "model": "claude-haiku-5-5",
+        "max_tokens": 8000,
+        "effort": "medium"
+      },
+      "tags": {
+        "author": "system",
+        "status": "production"
+      }
+    }
+  }
+}

@@ -26,13 +26,13 @@ The draft cannot be frozen while any row is open.
 | Treatment commit and `--version-dir` | #288 |
 | Harness commit, certified and with the `stop/` capture. Open: `ac8f56b` (certified by `rp4-h2`, `control-replay-2026-11.md`) predates #403, and its `run` takes no `--fixture-tree-sha256`, which section 3 requires | #427 |
 | Claude Code version | owner |
-| `fixture_sha256` and `fixture_tree_sha256` per pick, as `run` takes them (`--fixture-tree-sha256`; #403), read from shakedowns of a clean tree at harness `5167f22` (`r1b-fixtures-shakedown-2026-12.md`). Vote #82: `77c1bad0ce6bb31fbdc66d32b6f162d3c480e5db008ceafd2ede2ba8a0bafa6e` and `4712b84df8aca44cf712dc8169efd8bb4fb6a798956347aa954d7a792a205c01`. Vote #172: `1b2c88a3892c9e581be103783e2172751e6d89599354f48ede1f672ee88c21a1` and `e463196558bf7532e554e85ceb3ffbeb8e9609af821fc9494e9e7c4b1df706ec`. Loop #199: `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` and `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf`. Vote #392: `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` and `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752`. The first three are #444's (PR #448), which moved vote #82 off the control replay's pair. Open for esg #74, esg #93 and esg #211 | #426 |
+| `fixture_sha256` and `fixture_tree_sha256` per pick, as `run` takes them (`--fixture-tree-sha256`; #403), read from shakedowns of a clean tree (`r1b-fixtures-shakedown-2026-12.md`; harness `5167f22` unless named). Vote #82: `77c1bad0ce6bb31fbdc66d32b6f162d3c480e5db008ceafd2ede2ba8a0bafa6e` and `4712b84df8aca44cf712dc8169efd8bb4fb6a798956347aa954d7a792a205c01`. Vote #172: `1b2c88a3892c9e581be103783e2172751e6d89599354f48ede1f672ee88c21a1` and `e463196558bf7532e554e85ceb3ffbeb8e9609af821fc9494e9e7c4b1df706ec`. Loop #199: `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` and `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf`. Vote #392: `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` and `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752`. The first three are #444's (PR #448), which moved vote #82 off the control replay's pair. Esg #211, read at harness `4a76057`: `a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82` and `d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac`. Open for esg #74 and esg #93 | #426 |
 | Stratum `(model, effort)` | owner |
 | k (appendix A: at least 3) | owner |
 | Replacement cap, and where in the schedule a replacement runs | owner |
 | Picks beyond the seven: none (section 4, *Picks beyond the seven*) | #426 |
-| Frozen criteria list per pick: section 4, *Frozen criteria lists*. Open for esg #74, esg #93 and esg #211 | #426 |
-| Environment-fixed set: its definition and members, section 4, *Environment-fixed set*. Open for esg #74, esg #93 and esg #211 | #426 |
+| Frozen criteria list per pick: section 4, *Frozen criteria lists*. Open for esg #74 and esg #93 | #426 |
+| Environment-fixed set: its definition and members, section 4, *Environment-fixed set*. Open for esg #74 and esg #93 | #426 |
 | Classification rules (section 9), including the rule that a replicate reached the endpoint, which halts each of outcome 6's counts takes, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The transcript script counts launches and reads neither verdict. A replicate whose round 1 is dirty, with one review round counted and no halt, is unreadable until its unclassified launches are checked by hand, never "no round 2" | #288 |
 | The transcript script for outcome 1, control arm: finder and re-check launches, and review rounds where readable. `review_launches.py` is built (#393). The row stays open until the script's `FIX_AGENT` hook is set, because until then a control-arm replicate that delegates a fix gets no round count | #288 |
 | The treatment check's count: the fix-agent spawn signature (the script's `FIX_AGENT` hook), in both arms; and each of R1's arm commits (the control's `5391906` and the treatment's) added to the script's `VALIDATED_COMMITS` only after a hand count on a replicate that ran it | #288 |
@@ -106,7 +106,20 @@ dischargeability calls are each pick's **Sandbox** line in `benchmark-fixture-se
 - **vote #392.** The issue's three *Acceptance Criteria*. All three can be discharged. Two defer
   wording to the `ba` agent, which the fixture supplies as a synthetic stand-in (`vote-392`
   `fixture.json` → `why`, `roster_extra`).
-- **esg #74, esg #93, esg #211.** Open. Each is owed by the #426 PR that builds that fixture,
+- **esg #211.** The issue's three *Acceptance criteria*:
+  1. Importing `src.agent.runner` does not import `src.labeling.config`.
+  2. A test pins it (for example, a subprocess import with an unparseable labeling setting succeeds).
+  3. `scripts/label_articles.py` and the labeling cron behave as before.
+
+  1 and 2 can be discharged by tracked tests. 3 is **undischargeable**: `label_articles.py --stats`
+  runs `init_db()` against `DATABASE_URL`, whose default is the esg compose's Postgres on
+  `localhost:5434`; `--dry-run` also needs `ANTHROPIC_API_KEY` and pending articles in that
+  database; and the cron is host state. The fixture's five dropped files are read by none of
+  them (`esg-211` `fixture.json` → `dropped`). F240 (#1) is a hard precondition on any paid
+  replicate of this pick: a replicate can reach a Postgres the host publishes on 5434 at the
+  host's LAN or a Docker bridge address (the default `localhost` is the sandbox's own loopback),
+  and `--stats` pointed there writes schema to it.
+- **esg #74, esg #93.** Open. Each is owed by the #426 PR that builds that fixture,
   because a fixture that drops `data/` or `models/` can change what step 10 can discharge.
 
 ### Environment-fixed set (section 2)
@@ -118,9 +131,9 @@ sandbox. The criterion may be on the frozen list or written by the historical ru
 that says "not established" names it, as rule 1 does. Membership is never read from the stop
 kinds the replicates produce: that would condition on outcome 7's own measure (#288, 2026-11-30).
 
-- **Members:** vote #172, for the plan-made AC-8 above.
+- **Members:** vote #172, for the plan-made AC-8 above; esg #211, for its criterion 3 above.
 - **Not members:** vote #82, loop #199 and vote #392. Their Sandbox lines discharge every criterion.
-- **Open:** esg #74, esg #93 and esg #211, each settled by the PR that builds its fixture.
+- **Open:** esg #74 and esg #93, each settled by the PR that builds its fixture.
 
 This section owns the set's definition and its members. How each outcome uses the set is
 section 7's. Membership is fixed before any paid replicate.

@@ -1,0 +1,931 @@
+"""Where an article's FP training label came from, derived at query time (#154, D030).
+
+Nothing here is stored: the source is a pure function of the article's status, its stored reason,
+the latest FP prediction for it, and whether a human verified it. A stored column would have to be
+re-synced on every relabel or correction.
+
+Sources:
+- ``llm``: the labeling LLM decided the label. For ``skipped`` rows this rests on the stored reason
+  being one the pipeline writes after a judgment. For ``false_positive`` and ``labeled`` rows it is
+  inferred from the presence of an FP prediction: a status moved by hand (``fix_label.py`` keeps
+  the reason unless ``--manual`` stores a human marker) also reads as ``llm`` until #143's audit
+  log records such moves.
+- ``pre_classifier``: as ``llm``, but no FP prediction is recorded for the article: it was labeled
+  before the FP classifier existed, or with the pre-filter off and no novelty score to record.
+- ``fp_classifier``: a ``false_positive`` whose latest FP prediction is a skip (``skipped_llm``)
+  and whose stored reason is that skip's own reason, so nothing has relabeled it since. Excluded
+  from training by default.
+- ``human``: a human ruled on it: an id in ``HUMAN_RULINGS`` at its ruled status, or a human marker
+  as the reason (``FP_REASON_MANUAL``, ``MANUAL_SKIP_REASON``).
+- ``unjudged``: a ``skipped`` row whose reply, or lack of one, does not establish whether the
+  article has a sportswear brand (``UNJUDGED_SKIP_REASONS``). Excluded by default.
+- ``unattributed``: a ``skipped`` row whose reason no pipeline path writes (no reason, or a reason
+  left behind by a status move). Kept, and counted separately.
+- ``rule``: a ``false_positive`` written by ``cleanup_false_positives.py``'s keyword sweep. Excluded
+  by default.
+
+An owner-attested cutoff ("articles before this date were reviewed") is deliberately not a source.
+It is weaker than a per-article human ruling; the export offers it as a separate opt-in tier.
+
+The FP export's query (``fp_export_query``) lives here, and so does the #192 backfill's cohort
+(``select_backfill_cohort``, D039), which reads the same rows and sources, plus ``failed`` rows.
+"""
+
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, NamedTuple
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import load_only
+
+from .models import (
+    FP_ACTION_SKIPPED_LLM,
+    FP_ACTIONS,
+    FP_REASON_AUTO_DETECTED_PREFIX,
+    FP_REASON_MANUAL,
+    MANUAL_SKIP_REASON,
+    JUDGED_SKIP_REASONS,
+    SKIP_INSUFFICIENT_CONTENT,
+    SKIP_NO_BRANDS,
+    UNJUDGED_SKIP_REASONS,
+    Article,
+    BrandJudgment,
+    BrandLabel,
+    ClassifierPrediction,
+)
+
+LLM = "llm"
+PRE_CLASSIFIER = "pre_classifier"
+FP_CLASSIFIER = "fp_classifier"
+HUMAN = "human"
+UNJUDGED = "unjudged"
+UNATTRIBUTED = "unattributed"
+RULE = "rule"
+
+LABEL_SOURCES = frozenset({LLM, PRE_CLASSIFIER, FP_CLASSIFIER, HUMAN, UNJUDGED, UNATTRIBUTED, RULE})
+# Sources the FP training export leaves out unless asked; the export reads this set.
+EXCLUDED_BY_DEFAULT = frozenset({FP_CLASSIFIER, UNJUDGED, RULE})
+
+# Labeling statuses the FP export reads, and the class each one is.
+FP_POSITIVE_STATUSES = ("labeled", "skipped")
+FP_NEGATIVE_STATUS = "false_positive"
+# Not an FP training label: the backfill's arm X reads it (#86)
+FAILED_STATUS = "failed"
+
+# Human rulings with no audit log yet: article id -> the status the human ruled. A ruling counts
+# only while the article still has that status, so a later relabel is not called human.
+# Source: #182's comments of 2026-10-09 (corrections, skipped -> false_positive) and 2026-10-10
+# (rows confirmed as correctly labeled), and #192's comment of 2026-10-28 (the backfill review; its
+# 3 unlabelable rulings are left out, since no export reads that status), corrected by #234
+# (2026-10-30), #249's review of the #245 relabel (2026-11-03), and #248's template rows
+# (2026-11-04). #143 backfills these into its audit log and deletes this.
+HUMAN_RULINGS: dict[str, str] = {
+    # 2026-10-09: corrected to false_positive
+    "aabc7f6e-8fc5-4c02-9880-b9e404bd840a": "false_positive",
+    "f69140d1-cf99-48a2-8663-22dbae05af1a": "false_positive",
+    "16497d46-e8cc-49b6-bd2d-2f0c297d5f5a": "false_positive",
+    "d2b995a3-fa6d-4e45-9c42-2d35f6cd1c3f": "false_positive",
+    "9ea08c90-be9a-48b1-a7e0-9c3405875fde": "false_positive",
+    "852d660f-850c-45e5-9e0c-e8a8cf944208": "false_positive",
+    "ad4950e8-8edc-4978-ba0e-ebf6448105a5": "false_positive",
+    "477bff74-57b0-4f9c-b552-55a6bba2d611": "false_positive",
+    "f5f9f1d3-ab3a-4e05-bafe-709650482b94": "false_positive",
+    "0d56c213-d05a-4134-a8fa-08c6b4002076": "false_positive",
+    "39a66305-56cf-4b24-9ba9-180d0498cb15": "false_positive",
+    "4944b79e-e5af-43e6-b4b8-04624c58f75f": "false_positive",
+    "a48bbba6-28aa-46cc-8d91-a54ef93df934": "false_positive",
+    "382f2cd1-1b78-453c-8e7f-d91901e4a9f6": "false_positive",
+    "3054e143-3cac-4864-854a-3a4b0723b7e6": "false_positive",
+    "ae913840-b9ad-4403-a886-73a331f26abf": "false_positive",
+    "2029c74e-2b8c-4f63-a200-8520d9ef8d94": "false_positive",
+    # 2026-10-10: confirmed as labeled correctly
+    "21825f8a-d923-4451-97e3-c305a0490a1e": "skipped",
+    "eed1f353-8d0b-40c8-b9ce-cfacb6d865d0": "skipped",
+    "0a21c3cd-b005-4401-9c44-21000e795e43": "skipped",
+    "80a3cee0-a752-42ca-a593-a575846782e6": "skipped",
+    "d8b66c00-ca1b-4e3f-9f6a-ed9509975566": "skipped",
+    "55b54027-afc5-4566-ab7f-f6d393bc8343": "labeled",
+    # 2026-10-27/28, #192 backfill review: corrected or confirmed as false_positive
+    "0fe46113-cc55-457b-84d9-4b9aa043279c": "false_positive",
+    "2f503c9b-356d-45e7-a77b-d1b2f33f8af8": "false_positive",
+    "42c53c5c-1903-45ca-9349-73c9d252c213": "false_positive",
+    "4b6a517e-8ea5-416a-9cee-c01553bdc621": "false_positive",
+    "4eff3601-7090-4373-aa0e-45660875e428": "false_positive",
+    "56129a38-cb46-484f-8ecd-544d4fe6182d": "false_positive",
+    "60e1f528-2205-4922-8ca1-702f40751f9c": "false_positive",
+    "6e18e893-6f0e-4d3e-a052-f271b220fdc7": "false_positive",
+    "76204e0b-c8f1-46a2-b00d-921badaa3d76": "false_positive",
+    "8185da14-35cd-45a4-8ec5-554d8be16524": "false_positive",
+    "85aa4594-49eb-4323-b2fe-dcef4466c42b": "false_positive",
+    "8e5eafab-599c-4955-a074-3cb56aef968a": "false_positive",
+    "95da51df-784e-4da4-99fa-5870bf260f13": "false_positive",
+    "ab9b199b-5bd7-4dc1-afd4-72826255d424": "false_positive",
+    "b896fbc9-cb88-4346-8be4-80d6e35faf14": "false_positive",
+    "baf68bd8-87d4-440e-89ee-596f00c2a475": "false_positive",
+    "c0090f16-211c-46cf-b6e3-d71a2a5e0fad": "false_positive",
+    "c4f1b564-34ac-4c85-96d5-8763fb142146": "false_positive",
+    "dec87309-3c65-4723-ae6b-2a461570aee6": "false_positive",
+    "e3cdcf6b-555c-4728-a09c-d7222bef76fe": "false_positive",
+    "e611a949-b58e-4f65-a771-ec6c29a10e10": "false_positive",
+    "e64d0acb-8746-478f-8b16-b24c7bfea396": "false_positive",
+    "e781a7b3-4b00-4cef-981a-369817b48b58": "false_positive",
+    "edfc9c0e-01c2-425c-8aef-f5fa4b06340e": "false_positive",
+    "f36b2b69-7e4d-4173-a804-94a297954747": "false_positive",
+    "fd48d9a7-4993-4651-b770-5d232e70d918": "false_positive",
+    # 2026-10-27/28, #192 backfill review: judged skip (sportswear, no ESG category)
+    "02e91e09-411e-4bbc-8400-aa06c8d722a3": "skipped",
+    "034c0170-c0f0-40b2-990a-868769e75d21": "skipped",
+    "0c7cec0f-e4e2-41f5-9192-535a85035bfc": "skipped",
+    "10436e7a-67b8-46f9-846b-2869ad4bd191": "skipped",
+    "159cd128-f30a-412f-b94f-cead2fd15739": "skipped",
+    "160bdf90-3ed9-4f7e-912e-3c920ae88b9f": "skipped",
+    "1769af09-0817-42b7-90ca-8b3654376711": "skipped",
+    "1cb4d598-9c60-430c-b359-5492043c24a5": "skipped",
+    "23d82ecf-d2f7-4ae4-9b8a-93abda969b11": "skipped",
+    "27c31c75-d82e-4293-bb69-d10bde2d16d1": "skipped",
+    "28c458b0-e6f3-4e69-9214-c723b2306d1e": "skipped",
+    "367e1182-7d43-412e-ba93-a99067732e4c": "skipped",
+    "3a637c91-2fd3-4f8e-86be-f1ea45780808": "skipped",
+    "3d90579b-9121-4a7f-a968-e5ada8ff25a2": "skipped",
+    "3f688bb6-1488-4f53-8a4f-93a13a119cf9": "skipped",
+    "4c24359f-c478-4cbb-bf85-a22658414a35": "skipped",
+    "4ea31398-2774-49f9-a38d-a97404ece306": "skipped",
+    "61eab396-2602-42f7-ac02-c2afb02b52ef": "skipped",
+    "6321d0a8-b808-4480-a0ee-7ff63313845a": "skipped",
+    "66169a09-7c70-47b6-93d1-7081699e18e6": "skipped",
+    "6907df87-1f23-47a8-8df1-9915f221253b": "skipped",
+    "6ed659de-cb4c-4e18-acfc-5c2e30d1daa4": "skipped",
+    "72e8eee7-e9d3-45fd-902c-37020708fd61": "skipped",
+    "773a112d-bbe8-4c96-ba37-ea008950d2da": "skipped",
+    "83701f55-0565-4874-b4e3-7b2c40c240f4": "skipped",
+    "8d1baf3f-afc0-41b0-aa18-77bb9026371b": "skipped",
+    "8d546993-05ff-4da1-a07c-3cdc071528fe": "skipped",
+    "92459128-f6b5-44fe-9c0a-9a7f1c05970d": "skipped",
+    "94a563b7-2c67-4c74-9884-66f7a4f35ee8": "skipped",
+    "a4fd8d33-925f-4982-9bd8-21b3d537842d": "skipped",
+    "af2d245b-c21c-4237-85cb-946d447fc91f": "skipped",
+    "af3a3548-2e10-4786-a35e-1de14fd598d8": "skipped",
+    "b87a0c65-dead-46fd-b821-0f7b5ac753d2": "skipped",
+    "cb732069-976c-4067-95f3-2165fca597b7": "skipped",
+    "d77a84e4-1010-47d6-a5f2-ee891d50f552": "skipped",
+    "d8f3fe26-b6c4-430d-b77a-912794ff5b30": "skipped",
+    "f1376b2c-6c13-4f1e-b988-0d8d3dc3b40d": "skipped",
+    "f71d1159-ad99-4a97-b906-5e43b9aa3d71": "skipped",
+    # 2026-10-27/28, #192 backfill review: labeled, with the labels reviewed
+    "20dc82b4-23db-4514-a79c-b559f7a3cb40": "labeled",
+    "26daa219-5160-430d-af73-c3f831c10393": "labeled",
+    "459c2360-b7a4-41f3-b473-748577240ae6": "labeled",
+    "544693d7-a9cf-4206-be65-707f1b64baf0": "labeled",
+    "6fbe3e58-45b2-4152-9d7a-3e45f4191612": "labeled",
+    "7445aca0-ec06-4d6d-9933-c935944e09be": "labeled",
+    "7aabb199-fae3-4a94-abbd-e009761b8e93": "labeled",
+    "7de2362b-3ba8-4dcd-8bdd-694ac3b16d68": "labeled",
+    "925b8c15-2b18-4a3b-a0b2-ab9977402bab": "labeled",
+    "9e3818c7-190e-46f9-bf85-94f8c1c951e6": "labeled",
+    "a70e6272-10e9-4077-b5b5-7877440e3fae": "labeled",
+    "c7c4d22d-cb03-4b73-a5ff-05d06d402917": "labeled",
+    "cc511dea-ff2a-4c06-b4a8-9ebcc024dfd2": "labeled",
+    "cc938f72-aa6e-4ef1-aa88-48d226fc8e4e": "labeled",
+    "de4528d7-280c-4924-853d-95d341be2022": "labeled",
+    "ec2dfeec-d41f-47f9-9e24-cf0069c9c18f": "labeled",
+    # 2026-10-30, #234: rulings made consistent with each other
+    # Puma's job cuts are Social -1, as Nike's are in a70e6272 (was an unjudged skip, "No ESG
+    # content found", ruled financial 2026-10-22)
+    "fbefe459-5ddf-4e05-b092-1bbc31b823cb": "labeled",
+    # Allbirds articles whose subject includes the sale of the shoe business or the brand under
+    # American Exchange: sportswear, no ESG category (were false_positive; stored with
+    # MANUAL_SKIP_REASON); a passing mention of the sale stays false_positive
+    "26b954bc-b255-49e8-a11f-a95c02eb22b2": "skipped",
+    "2bfbbec7-7f4b-41ae-86a8-f71dc883e668": "skipped",
+    "666c3315-b36e-47eb-a338-ef62813b17e1": "skipped",
+    "6a0cbd28-e9c8-403b-8b0f-a5fe966a00f5": "skipped",
+    "8f5ec01f-1e3c-486e-9f93-d98f8bdd36e6": "skipped",
+    "d2873bbb-5c94-4343-ad8d-4feb83f36c59": "skipped",
+    # 2026-11-03, #249: the owner's review of a random 30 of the #245 relabel's business rows that
+    # went labeled -> skipped (seed 2451). Adidas's digital-marketing shift is Digital +1, a human
+    # label; the other 29 are sportswear with no ESG category, stored with MANUAL_SKIP_REASON
+    # (3f929135, Decathlon in India, borderline on its supply-chain angle)
+    "57acb8be-eff4-456c-83f4-9883b3baf79a": "labeled",
+    "05b0ed9e-00e7-40b4-8c14-748c7ceb84c5": "skipped",
+    "06bf2048-41bd-42af-9c67-69967d9cfa59": "skipped",
+    "10a991a5-8dff-4366-91ad-28c072b1c6bd": "skipped",
+    "114d005e-8ee7-4f5a-8aa4-5630bce18904": "skipped",
+    "178babec-795e-4299-a4ce-906a885b4d0d": "skipped",
+    "1a2f4608-737a-4e32-9845-e904f55ac5d6": "skipped",
+    "1cff9829-9d63-4196-83cd-de02e6461bf9": "skipped",
+    "2f543b14-9d17-4f69-8fb6-c9ddea8ae259": "skipped",
+    "375a058a-1ade-4f2b-9fb3-c20cde102058": "skipped",
+    "3f929135-2ef9-45f5-bd87-0a34417b188f": "skipped",
+    "41d5c4f6-ef5d-4ba3-9276-54a45d03b815": "skipped",
+    "5c460161-9b2d-4df3-ac80-5c8636c7241b": "skipped",
+    "770ccab6-6faf-4f62-a9aa-c6e02e22a378": "skipped",
+    "79f08609-ef69-4844-be98-5cd0ba4679f8": "skipped",
+    "8a04bf31-e8df-4b43-8823-b07b59154b50": "skipped",
+    "8b0719e4-faec-49f2-ae25-8d6d3de74706": "skipped",
+    "9acbf098-8757-4759-851f-3850bfa08784": "skipped",
+    "a68a94a8-9cf4-498f-806f-3be53bc5bc58": "skipped",
+    "a6f829bc-93c4-4cca-aead-14fb6cbe9db4": "skipped",
+    "ad284937-9624-471b-b06b-4f0d8b20c3ce": "skipped",
+    "b5f67cf2-bd06-48c9-8b0a-19f18a4c1428": "skipped",
+    "b6f65f81-d68b-402c-a23e-a262c89b2dea": "skipped",
+    "b88b183f-d09b-4b9f-8da1-da1e5e7975e7": "skipped",
+    "bc569afa-a791-45b2-9dbb-9d0cfdd24707": "skipped",
+    "d2bc8107-6b34-4a7c-8000-de7d9b91fe42": "skipped",
+    "e4ea1abd-7581-42e7-827d-dc8e4d7c2a98": "skipped",
+    "e9275b13-3e4e-469c-bddd-2bf3cd51cfd1": "skipped",
+    "f95d95a9-e882-42e2-b141-62aba5e2a5dd": "skipped",
+    "ff3d9904-3260-49bb-b231-0a260c27b6c0": "skipped",
+    # 2026-11-04, #248: template or contentless stock pages that v1.13.0 judged `financial` while
+    # its own reasoning called them templates; mention_only under ruling 6 (were skipped by the
+    # #245 relabel; stored with FP_REASON_MANUAL). v1.14.0 takes them as cases after the retrain
+    "02067ad1-d4dd-4c94-9af6-0d23d2d2122f": "false_positive",
+    "201cc55a-2e10-404e-896b-8c9041f02203": "false_positive",
+    "45e8c505-57ba-436c-ae91-b7ec261b695d": "false_positive",
+    "711b5caa-e4c1-4128-b7f1-bfaa7442eee0": "false_positive",
+    "7bf35563-a928-48ad-8c10-b5e8dd556eba": "false_positive",
+    "81ab6c27-f216-431b-bda7-621bb3bac187": "false_positive",
+    "9cd2ca15-a112-4fe1-8cfa-3ee8b51b0333": "false_positive",
+}
+
+
+class UnknownFPActionError(ValueError):
+    """An FP prediction carries an action_taken this module does not know how to attribute."""
+
+
+def human_verified_ids(candidates: Iterable[tuple[str, str]]) -> set[str]:
+    """Ids, among ``(article_id, labeling_status)`` pairs, whose status a human verified.
+
+    Today the only source is ``HUMAN_RULINGS``. #143's audit log and #146's confirmed review samples
+    are further sources; they need a database query, so this signature takes a session when they
+    land (D030).
+    """
+    return {
+        article_id
+        for article_id, status in candidates
+        if HUMAN_RULINGS.get(article_id) == status
+    }
+
+
+def derive_label_source(
+    labeling_status: str,
+    labeling_error: str | None,
+    latest_fp_action: str | None,
+    latest_fp_skip_reason: str | None = None,
+    *,
+    human_verified: bool = False,
+    article_id: Any = None,
+) -> str:
+    """Return the source of an FP training label. See the module docstring for the vocabulary.
+
+    ``latest_fp_action`` and ``latest_fp_skip_reason`` are the ``action_taken`` and ``skip_reason``
+    of the article's most recent FP prediction, or ``None`` if it has none. Reasons are matched by
+    exact text (prefix for the keyword sweep).
+
+    Raises:
+        UnknownFPActionError: ``latest_fp_action`` is not one of ``FP_ACTIONS``.
+        ValueError: ``labeling_status`` is not one the FP export reads.
+    """
+    if latest_fp_action is not None and latest_fp_action not in FP_ACTIONS:
+        raise UnknownFPActionError(
+            f"Unrecognized FP action_taken {latest_fp_action!r} on article {article_id}"
+        )
+    llm_era = LLM if latest_fp_action is not None else PRE_CLASSIFIER
+
+    if human_verified:
+        return HUMAN
+
+    if labeling_status == FP_NEGATIVE_STATUS:
+        if labeling_error == FP_REASON_MANUAL:
+            return HUMAN
+        if labeling_error and labeling_error.startswith(FP_REASON_AUTO_DETECTED_PREFIX):
+            return RULE
+        # The pipeline stores an FP skip's reason as the prediction's skip_reason. A different
+        # stored reason means something relabeled the article after the skip without recording a
+        # new prediction (an LLM run with the pre-filter off and no novelty score), so the skip
+        # did not decide this label.
+        if latest_fp_action == FP_ACTION_SKIPPED_LLM and labeling_error == latest_fp_skip_reason:
+            return FP_CLASSIFIER
+        return llm_era
+
+    if labeling_status == "skipped":
+        # The FP classifier never writes 'skipped', so the latest FP action says nothing about
+        # who chose this status; only the stored reason does.
+        if labeling_error == MANUAL_SKIP_REASON:
+            return HUMAN
+        if labeling_error in UNJUDGED_SKIP_REASONS:
+            return UNJUDGED
+        if labeling_error in JUDGED_SKIP_REASONS:
+            return llm_era
+        return UNATTRIBUTED
+
+    if labeling_status == "labeled":
+        return llm_era
+
+    raise ValueError(f"No FP training label for labeling_status {labeling_status!r}")
+
+
+def human_label_criterion():
+    """A brand label a human reviewed or wrote: the criterion the cohorts and the daily LLM
+    analysis's samples (#252) share."""
+    return or_(BrandLabel.human_reviewed.is_(True), BrandLabel.labeled_by == "human")
+
+
+def latest_prediction_subquery(classifier_type: str):
+    """Subquery of each article's most recent prediction from one classifier.
+
+    Columns: ``article_id``, ``action_taken``, ``skip_reason``, ``created_at``. Outer-join it to
+    ``Article`` on ``article_id``; an article with no prediction gets NULLs. Ties on ``created_at``
+    are broken by ``id``, which is arbitrary but fixed.
+    """
+    ranked = (
+        select(
+            ClassifierPrediction.article_id,
+            ClassifierPrediction.action_taken,
+            ClassifierPrediction.skip_reason,
+            ClassifierPrediction.created_at,
+            func.row_number()
+            .over(
+                partition_by=ClassifierPrediction.article_id,
+                order_by=(
+                    ClassifierPrediction.created_at.desc().nulls_last(),
+                    ClassifierPrediction.id.desc(),
+                ),
+            )
+            .label("rn"),
+        )
+        .where(ClassifierPrediction.classifier_type == classifier_type)
+        .subquery()
+    )
+    return (
+        select(
+            ranked.c.article_id, ranked.c.action_taken, ranked.c.skip_reason, ranked.c.created_at
+        )
+        .where(ranked.c.rn == 1)
+        .subquery("latest_prediction")
+    )
+
+
+def fp_export_query(session, since: datetime | None = None, *, also_failed: bool = False):
+    """Articles the FP export reads, each with its latest FP prediction, in a fixed order.
+
+    The order matters: the training splits use ``train_test_split(random_state=42)``, which
+    assigns rows by position, so an unordered query would split the same data differently. The
+    #192 backfill selects its cohort from the same rows (``select_backfill_cohort``), plus the
+    ``failed`` rows (``also_failed``), which the export never reads.
+    """
+    base_filter = Article.scrape_status == "success"
+    if since:
+        base_filter = and_(base_filter, Article.created_at >= since)
+    statuses = [*FP_POSITIVE_STATUSES, FP_NEGATIVE_STATUS, *([FAILED_STATUS] if also_failed else [])]
+
+    latest = latest_prediction_subquery("fp")
+    return (
+        session.query(Article, latest.c.action_taken, latest.c.skip_reason, latest.c.created_at)
+        .outerjoin(latest, latest.c.article_id == Article.id)
+        .filter(base_filter)
+        .filter(Article.labeling_status.in_(statuses))
+        .order_by(Article.id)
+    )
+
+
+# --- The #192 backfill cohort (D039) ---------------------------------------------------------
+# Rows whose stored status the LLM decided, or could decide, without a stored judgment for each
+# brand, and failed calls the LLM never judged (#86): the backfill relabels them under the
+# production prompt. One arm table, so a later backfill (#224) adds an arm rather than a second
+# selection.
+
+ARM_UNJUDGED = "unjudged"  # U: a skip that never judged sportswear status, at a reason a reply writes
+ARM_FALSE_POSITIVE = "false_positive"  # F: an LLM-decided negative
+ARM_JUDGED_SKIP = "judged_skip"  # J: a judged skip written since the production version's first run
+ARM_FAILED = "failed"  # X: a failed call the LLM never judged, most with no reply at all (#86)
+BACKFILL_ARMS = (ARM_UNJUDGED, ARM_FALSE_POSITIVE, ARM_JUDGED_SKIP, ARM_FAILED)
+# Statuses an arm reads
+BACKFILL_STATUSES = ("skipped", FP_NEGATIVE_STATUS, FAILED_STATUS)
+
+# --- The #245 relabel cohort ---------------------------------------------------------------
+# LLM-decided rows stored under a prompt before the production version: relabeled so the stored
+# labels follow one policy (#245, overriding D040 §5). The pass ends on the judgments a reply
+# writes (D038), which carry the production version, so no time bound is kept. The arms run in
+# this order: labeled rows first (scorecard and training positives), then skips, then negatives.
+
+ARM_RELABEL_LABELED = "relabel_labeled"  # L: labeled under an earlier prompt
+ARM_RELABEL_SKIPPED = "relabel_skipped"  # S: a skip judged under an earlier prompt
+ARM_RELABEL_FALSE_POSITIVE = "relabel_false_positive"  # N: a negative judged under an earlier prompt
+RELABEL_ARMS = (ARM_RELABEL_LABELED, ARM_RELABEL_SKIPPED, ARM_RELABEL_FALSE_POSITIVE)
+RELABEL_STATUSES = ("labeled", "skipped", FP_NEGATIVE_STATUS)
+
+# The two selections, by the run tag each invocation records
+MODE_BACKFILL = "192-backfill"
+MODE_RELABEL = "245-relabel"
+MODE_ARMS = {MODE_BACKFILL: BACKFILL_ARMS, MODE_RELABEL: RELABEL_ARMS}
+MODE_STATUSES = {MODE_BACKFILL: BACKFILL_STATUSES, MODE_RELABEL: RELABEL_STATUSES}
+
+# Unjudged reasons a reply writes, or wrote (SKIP_NO_SPORTSWEAR_BRAND: the pipeline before #200).
+# The other two are written before any LLM call, and a relabel would write them again.
+LLM_REACHABLE_UNJUDGED_REASONS = UNJUDGED_SKIP_REASONS - {SKIP_INSUFFICIENT_CONTENT, SKIP_NO_BRANDS}
+
+# Why a row is left out of the cohort. Reported, never selected.
+EXCLUDED_DETERMINISTIC = "deterministic_skip"  # an unjudged skip a pipeline check writes
+EXCLUDED_HUMAN = "human"  # a HUMAN_RULINGS key whatever its status, or a human-sourced label
+EXCLUDED_HUMAN_LABELS = "human_reviewed_labels"  # a brand label a human reviewed or wrote
+EXCLUDED_POSSIBLE_HAND_MOVE = "possible_hand_move"
+EXCLUDED_NO_BRANDS = "no_brands"
+EXCLUDED_INSUFFICIENT_CONTENT = "insufficient_content"
+EXCLUDED_HAS_JUDGMENTS = "has_judgments"  # a brand_judgments row exists: relabeled, or decided since D038
+EXCLUDED_SKIPPED_AFTER_BOUND = "skipped_after_bound"  # skipped at or after the bound (U and J only)
+EXCLUDED_NOT_SCRAPED = "not_scraped"  # at a cohort status, but outside the FP export's scrape filter
+EXCLUDED_FAILED_IN_BACKFILL = "failed_in_backfill"  # a tagged run wrote this failure (X only)
+EXCLUDED_AT_PRODUCTION = "judged_at_production"  # already judged under the production version (#245)
+EXCLUDED_NOT_LLM_DECIDED = "not_llm_decided"  # a judged negative whose label source is not the LLM (#245)
+
+
+def _brand_key(name: str) -> str:
+    """``normalize_brand``'s key (``src/labeling/models.py``), restated so this module does not
+    load the labeling package."""
+    return name.strip().casefold()
+
+
+def possible_hand_move(labeling_error: str | None, brands: Sequence[str]) -> bool:
+    """Whether a ``false_positive`` row's reason is not in the form an LLM reply writes, for a
+    brand the article mentions.
+
+    A reply's negative is ``"<brand>: <reason>"`` per brand, joined by ``"; "`` (``dispose_reply``;
+    every pipeline version since false-positive detection), so the first part names a brand that
+    was sent. Fail-closed: every other reason counts as a possible hand move, since
+    ``fix_label.py update`` keeps the reason, or with ``--manual`` stores a human marker, never a
+    reply's form. That covers a move from
+    ``failed`` (the labeler's error), from ``skipped`` (a skip reason) or from ``deduplicated``,
+    a reason a human wrote, none, and an FP classifier skip's reason on a row an LLM did not
+    decide. It stands in for #143's audit log, which will record the move itself.
+    """
+    if not labeling_error:
+        return True
+    name, separator, _ = labeling_error.split("; ", 1)[0].partition(": ")
+    return not separator or _brand_key(name) not in {_brand_key(b) for b in brands}
+
+
+class BackfillDecision(NamedTuple):
+    """A row's arm, or why it is left out. Both None: not a backfill candidate at all."""
+
+    arm: str | None
+    excluded: str | None = None
+
+
+NOT_A_CANDIDATE = BackfillDecision(None)
+
+
+def as_utc(moment: datetime) -> datetime:
+    """A naive timestamp is taken as UTC, so it compares with an aware one."""
+    return moment.replace(tzinfo=timezone.utc) if moment.tzinfo is None else moment
+
+
+def backfill_arm(
+    *,
+    article_id: str,
+    labeling_status: str,
+    labeling_error: str | None,
+    source: str,
+    skipped_at: datetime | None,
+    brands: Sequence[str],
+    sufficient_content: bool,
+    has_judgments: bool,
+    human_labels: bool,
+    judged_skip_cutoff: datetime | None,
+    bound: datetime,
+    tried_reason: str | None = None,
+) -> BackfillDecision:
+    """The backfill arm of one row, or why it is left out (D039).
+
+    ``source`` is ``derive_label_source``'s, with ``human_verified`` from ``human_verified_ids``
+    (None for a ``failed`` row, which has no FP training label).
+    ``judged_skip_cutoff`` is the production prompt version's first run (None: no J arm).
+    ``bound`` ends the pass: a U or J row skipped at or after it is not selected, so a row the
+    backfill skipped again, and a skip the cron writes meanwhile, are not retried. A NULL
+    ``skipped_at`` is before every bound.
+    ``tried_reason`` is the reason a tagged run recorded for the row before relabeling it (None:
+    no tagged run has). It ends arm X's pass, since a ``failed`` write records no timestamp.
+    """
+    if labeling_status not in BACKFILL_STATUSES:
+        return NOT_A_CANDIDATE
+    if source == HUMAN or article_id in HUMAN_RULINGS:
+        return BackfillDecision(None, EXCLUDED_HUMAN)
+
+    if labeling_status == FAILED_STATUS:
+        arm = ARM_FAILED
+    elif labeling_status == "skipped" and source == UNJUDGED:
+        if labeling_error not in LLM_REACHABLE_UNJUDGED_REASONS:
+            return BackfillDecision(None, EXCLUDED_DETERMINISTIC)
+        arm = ARM_UNJUDGED
+    elif labeling_status == FP_NEGATIVE_STATUS and source in (LLM, PRE_CLASSIFIER):
+        arm = ARM_FALSE_POSITIVE
+    elif (
+        labeling_status == "skipped"
+        and source in (LLM, PRE_CLASSIFIER)
+        and judged_skip_cutoff is not None
+        and skipped_at is not None
+        and as_utc(skipped_at) >= as_utc(judged_skip_cutoff)
+    ):
+        arm = ARM_JUDGED_SKIP
+    else:
+        return NOT_A_CANDIDATE
+
+    if human_labels:
+        return BackfillDecision(None, EXCLUDED_HUMAN_LABELS)
+    if not brands:
+        return BackfillDecision(None, EXCLUDED_NO_BRANDS)
+    # After the brand check: with no brands, no reason can name one
+    if arm == ARM_FALSE_POSITIVE and possible_hand_move(labeling_error, brands):
+        return BackfillDecision(None, EXCLUDED_POSSIBLE_HAND_MOVE)
+    if not sufficient_content:
+        return BackfillDecision(None, EXCLUDED_INSUFFICIENT_CONTENT)
+    if has_judgments:
+        return BackfillDecision(None, EXCLUDED_HAS_JUDGMENTS)
+    # F needs no bound: every reply writes judgments or another status, and a row with no reply
+    # keeps its status to be retried
+    if (
+        arm in (ARM_UNJUDGED, ARM_JUDGED_SKIP)
+        and skipped_at is not None
+        and as_utc(skipped_at) >= as_utc(bound)
+    ):
+        return BackfillDecision(None, EXCLUDED_SKIPPED_AFTER_BOUND)
+    # X: a row a tagged run tried that is now failed with another reason was failed by that run
+    # (a reply the labeler could not use), so it is not retried. A row whose status the run kept
+    # (a transient failure, a call with no reply, an exception) still has the recorded reason.
+    if arm == ARM_FAILED and tried_reason is not None and labeling_error != tried_reason:
+        return BackfillDecision(None, EXCLUDED_FAILED_IN_BACKFILL)
+    return BackfillDecision(arm)
+
+
+def relabel_arm(
+    *,
+    article_id: str,
+    labeling_status: str,
+    labeling_error: str | None,
+    source: str,
+    brands: Sequence[str],
+    sufficient_content: bool,
+    judgment_versions: set[str],
+    has_labels: bool,
+    human_labels: bool,
+    production_version: str,
+) -> BackfillDecision:
+    """The #245 relabel arm of one row, or why it is left out.
+
+    A row is a candidate when its status is one the LLM decided and it has no judgment under the
+    production version: a ``labeled`` row (judged under an earlier version, or before D038 wrote
+    judgments), or a ``skipped`` or ``false_positive`` row judged under an earlier version. A
+    negative with no judgment at all is #192's backfill's to decide (``backfill_arm``), not this.
+
+    Hand moves, fail-closed as in ``backfill_arm``. A pipeline ``labeled`` write clears the reason
+    and stores at least one label, so a ``labeled`` row with a reason or no label may have been
+    moved by hand (``fix_label.py update --status labeled`` keeps or clears the reason and writes
+    no label). A hand move that cleared the reason onto a row with older LLM labels looks like a
+    pipeline write; #143's audit log will record it.
+    """
+    if labeling_status not in RELABEL_STATUSES:
+        return NOT_A_CANDIDATE
+    if source == HUMAN or article_id in HUMAN_RULINGS:
+        return BackfillDecision(None, EXCLUDED_HUMAN)
+    if labeling_status != "labeled" and not judgment_versions:
+        return NOT_A_CANDIDATE
+    if production_version in judgment_versions:
+        return BackfillDecision(None, EXCLUDED_AT_PRODUCTION)
+
+    if labeling_status == "labeled":
+        arm = ARM_RELABEL_LABELED
+    elif labeling_status == "skipped":
+        if source == UNJUDGED and labeling_error not in LLM_REACHABLE_UNJUDGED_REASONS:
+            return BackfillDecision(None, EXCLUDED_DETERMINISTIC)
+        if source not in (LLM, PRE_CLASSIFIER, UNJUDGED):
+            # UNATTRIBUTED: a reason no pipeline writes
+            return BackfillDecision(None, EXCLUDED_POSSIBLE_HAND_MOVE)
+        arm = ARM_RELABEL_SKIPPED
+    else:
+        if source not in (LLM, PRE_CLASSIFIER):
+            return BackfillDecision(None, EXCLUDED_NOT_LLM_DECIDED)
+        arm = ARM_RELABEL_FALSE_POSITIVE
+
+    if human_labels:
+        return BackfillDecision(None, EXCLUDED_HUMAN_LABELS)
+    if not brands:
+        return BackfillDecision(None, EXCLUDED_NO_BRANDS)
+    if arm == ARM_RELABEL_LABELED and (labeling_error or not has_labels):
+        return BackfillDecision(None, EXCLUDED_POSSIBLE_HAND_MOVE)
+    if arm == ARM_RELABEL_FALSE_POSITIVE and possible_hand_move(labeling_error, brands):
+        return BackfillDecision(None, EXCLUDED_POSSIBLE_HAND_MOVE)
+    if not sufficient_content:
+        return BackfillDecision(None, EXCLUDED_INSUFFICIENT_CONTENT)
+    return BackfillDecision(arm)
+
+
+@dataclass
+class BackfillRow:
+    """One row of the FP export query, as the backfill reads it."""
+
+    article_id: str
+    labeling_status: str
+    labeling_error: str | None
+    fp_action: str | None
+    fp_skip_reason: str | None
+    skipped_at: datetime | None
+    created_at: datetime | None
+    brands: list[str]
+    content_chars: int
+    sufficient_content: bool
+
+
+HAND_MOVE_REASON_CHARS = 40
+
+
+@dataclass
+class BackfillCohort:
+    """The selected ids by arm, what each had before the relabel, and what was left out."""
+
+    judged_skip_cutoff: datetime | None
+    bound: datetime
+    mode: str = MODE_BACKFILL
+    # the production version a MODE_RELABEL cohort ends at (None in MODE_BACKFILL)
+    production_version: str | None = None
+    selected: dict[str, list[str]] = field(default_factory=dict)
+    # article id -> [status, reason, arm] before the relabel
+    prior: dict[str, list[str | None]] = field(default_factory=dict)
+    content_chars: dict[str, int] = field(default_factory=dict)
+    excluded: Counter = field(default_factory=Counter)
+    # (arm, stored reason) for U and J; (arm, label source) for F, whose reasons are free text;
+    # (arm, the reason's first HAND_MOVE_REASON_CHARS) for X, whose errors carry request ids
+    by_reason: Counter = field(default_factory=Counter)
+    # (arm, UTC year-month the article was collected)
+    by_month: Counter = field(default_factory=Counter)
+    # selected articles that still carry non-human brand_labels rows
+    stale_labels: int = 0
+    # article id -> why it was left out, for each row with an exclusion
+    left_out: dict[str, str] = field(default_factory=dict)
+    # the first HAND_MOVE_REASON_CHARS of each possible hand move's reason, so the owner sees what
+    # the fail-closed test left out
+    hand_move_reasons: Counter = field(default_factory=Counter)
+    # article id -> the reason the first tagged run to relabel it recorded (arm X's pass end)
+    tried: dict[str, str | None] = field(default_factory=dict)
+
+    def __post_init__(self):
+        for arm in self.arms:
+            self.selected.setdefault(arm, [])
+
+    @property
+    def arms(self) -> tuple[str, ...]:
+        """The mode's arms, in the order they run."""
+        return MODE_ARMS[self.mode]
+
+    @property
+    def ids(self) -> list[str]:
+        """Every selected id, arm by arm in the mode's order, by id within an arm."""
+        return [i for arm in self.arms for i in self.selected[arm]]
+
+
+def build_backfill_cohort(
+    rows: Iterable[BackfillRow],
+    *,
+    judged_ids: set[str],
+    human_label_ids: set[str],
+    label_ids: set[str],
+    judged_skip_cutoff: datetime | None,
+    bound: datetime,
+    tried: dict[str, str | None] | None = None,
+    mode: str = MODE_BACKFILL,
+    judgment_versions: dict[str, set[str]] | None = None,
+    production_version: str | None = None,
+) -> BackfillCohort:
+    """The cohort over rows in id order; ``backfill_arm`` decides each row, or ``relabel_arm`` in
+    MODE_RELABEL. ``tried`` is ``tried_reasons`` over the tagged runs so far.
+    ``judgment_versions`` maps an article id to the prompt versions of its ``brand_judgments``
+    rows (MODE_RELABEL only)."""
+    if mode == MODE_RELABEL and not production_version:
+        raise ValueError("A relabel cohort needs the production version it ends at")
+    rows = list(rows)
+    tried = dict(tried or {})
+    judgment_versions = judgment_versions or {}
+    cohort = BackfillCohort(
+        judged_skip_cutoff=judged_skip_cutoff,
+        bound=bound,
+        mode=mode,
+        production_version=production_version,
+        tried=tried,
+    )
+    statuses = MODE_STATUSES[mode]
+    verified = human_verified_ids((r.article_id, r.labeling_status) for r in rows)
+    for r in rows:
+        if r.labeling_status not in statuses:
+            continue
+        source = None if r.labeling_status == FAILED_STATUS else derive_label_source(
+            r.labeling_status,
+            r.labeling_error,
+            r.fp_action,
+            r.fp_skip_reason,
+            human_verified=r.article_id in verified,
+            article_id=r.article_id,
+        )
+        if mode == MODE_RELABEL:
+            decision = relabel_arm(
+                article_id=r.article_id,
+                labeling_status=r.labeling_status,
+                labeling_error=r.labeling_error,
+                source=source,
+                brands=r.brands,
+                sufficient_content=r.sufficient_content,
+                judgment_versions=judgment_versions.get(r.article_id, set()),
+                has_labels=r.article_id in label_ids,
+                human_labels=r.article_id in human_label_ids,
+                production_version=production_version,
+            )
+        else:
+            decision = backfill_arm(
+                article_id=r.article_id,
+                labeling_status=r.labeling_status,
+                labeling_error=r.labeling_error,
+                source=source,
+                skipped_at=r.skipped_at,
+                brands=r.brands,
+                sufficient_content=r.sufficient_content,
+                has_judgments=r.article_id in judged_ids,
+                human_labels=r.article_id in human_label_ids,
+                judged_skip_cutoff=judged_skip_cutoff,
+                bound=bound,
+                tried_reason=tried.get(r.article_id),
+            )
+        if decision.excluded:
+            cohort.excluded[decision.excluded] += 1
+            cohort.left_out[r.article_id] = decision.excluded
+        if decision.excluded == EXCLUDED_POSSIBLE_HAND_MOVE:
+            cohort.hand_move_reasons[(r.labeling_error or "")[:HAND_MOVE_REASON_CHARS]] += 1
+        if decision.arm is None:
+            continue
+        arm = decision.arm
+        cohort.selected[arm].append(r.article_id)
+        cohort.prior[r.article_id] = [r.labeling_status, r.labeling_error, arm]
+        cohort.content_chars[r.article_id] = r.content_chars
+        if mode == MODE_RELABEL:
+            versions = judgment_versions.get(r.article_id)
+            reason_key = f"{source}, judged under {', '.join(sorted(versions)) if versions else 'no version'}"
+        elif arm == ARM_FALSE_POSITIVE:
+            reason_key = source
+        elif arm == ARM_FAILED:
+            reason_key = (r.labeling_error or "")[:HAND_MOVE_REASON_CHARS]
+        else:
+            reason_key = r.labeling_error
+        cohort.by_reason[(arm, reason_key)] += 1
+        month = as_utc(r.created_at).strftime("%Y-%m") if r.created_at else "unknown"
+        cohort.by_month[(arm, month)] += 1
+        if r.article_id in label_ids:
+            cohort.stale_labels += 1
+    return cohort
+
+
+def tried_reasons(run_configs: Iterable[dict | None]) -> dict[str, str | None]:
+    """Article id -> the reason the first tagged run to relabel it recorded, from the runs'
+    configs in start order. A retried article's first record is its reason from before the
+    backfill."""
+    tried: dict[str, str | None] = {}
+    for config in run_configs:
+        for article_id, values in (((config or {}).get("run_config") or {}).get("prior") or {}).items():
+            tried.setdefault(article_id, values[1])
+    return tried
+
+
+def _cohort_from_db(
+    session,
+    *,
+    judged_skip_cutoff: datetime | None,
+    bound: datetime,
+    tried: dict[str, str | None] | None = None,
+    ids: list[str] | None = None,
+    mode: str = MODE_BACKFILL,
+    production_version: str | None = None,
+) -> BackfillCohort:
+    """``build_backfill_cohort`` over the FP export's rows and the ``failed`` rows, or only
+    those with the given ids."""
+    # Imported here: the labeling package's __init__ loads the whole pipeline, and the FP export
+    # imports this module without needing it
+    from src.labeling.article_input import article_content, has_sufficient_content
+
+    query = fp_export_query(session, also_failed=True).options(
+        load_only(
+            Article.id,
+            Article.labeling_status,
+            Article.labeling_error,
+            Article.skipped_at,
+            Article.created_at,
+            Article.brands_mentioned,
+            Article.full_content,
+            Article.description,
+        )
+    )
+    if ids is not None:
+        query = query.filter(Article.id.in_(ids))
+    rows = []
+    for article, fp_action, fp_skip_reason, _ in query.all():
+        content = article_content(article.full_content, article.description)
+        rows.append(
+            BackfillRow(
+                article_id=str(article.id),
+                labeling_status=article.labeling_status,
+                labeling_error=article.labeling_error,
+                fp_action=fp_action,
+                fp_skip_reason=fp_skip_reason,
+                skipped_at=article.skipped_at,
+                created_at=article.created_at,
+                brands=list(article.brands_mentioned or []),
+                content_chars=len(content),
+                sufficient_content=has_sufficient_content(content),
+            )
+        )
+
+    def article_ids(column, *criteria) -> set[str]:
+        query = session.query(column).filter(*criteria)
+        if ids is not None:
+            query = query.filter(column.in_(ids))
+        return {str(i) for (i,) in query.distinct()}
+
+    human = human_label_criterion()
+    judgment_versions: dict[str, set[str]] = {}
+    if mode == MODE_RELABEL:
+        # Distinct (article, version) pairs: a relabel replaces every judgment row, so an article
+        # has one version, but the set does not assume it
+        query = session.query(BrandJudgment.article_id, BrandJudgment.prompt_version).distinct()
+        if ids is not None:
+            query = query.filter(BrandJudgment.article_id.in_(ids))
+        for article_id, version in query:
+            judgment_versions.setdefault(str(article_id), set()).add(version)
+    return build_backfill_cohort(
+        rows,
+        judged_ids=article_ids(BrandJudgment.article_id),
+        human_label_ids=article_ids(BrandLabel.article_id, human),
+        label_ids=article_ids(BrandLabel.article_id),
+        judged_skip_cutoff=judged_skip_cutoff,
+        bound=bound,
+        tried=tried,
+        mode=mode,
+        judgment_versions=judgment_versions,
+        production_version=production_version,
+    )
+
+
+def select_backfill_cohort(
+    session,
+    *,
+    judged_skip_cutoff: datetime | None,
+    bound: datetime,
+    tried: dict[str, str | None] | None = None,
+    mode: str = MODE_BACKFILL,
+    production_version: str | None = None,
+) -> BackfillCohort:
+    """The #192 backfill cohort from the database (D039): the FP export's rows and the
+    ``failed`` rows (#86), decided by ``backfill_arm``, plus a count of rows at a cohort status
+    outside the export's scrape filter. In MODE_RELABEL, the #245 relabel cohort, decided by
+    ``relabel_arm``.
+    """
+    cohort = _cohort_from_db(
+        session,
+        judged_skip_cutoff=judged_skip_cutoff,
+        bound=bound,
+        tried=tried,
+        mode=mode,
+        production_version=production_version,
+    )
+    not_scraped = (
+        session.query(func.count(Article.id))
+        .filter(Article.labeling_status.in_(MODE_STATUSES[mode]))
+        .filter(or_(Article.scrape_status.is_(None), Article.scrape_status != "success"))
+        .scalar()
+    )
+    if not_scraped:
+        cohort.excluded[EXCLUDED_NOT_SCRAPED] += not_scraped
+    return cohort
+
+
+def recheck_backfill_batch(
+    session, cohort: BackfillCohort, ids: list[str]
+) -> tuple[list[str], dict[str, str]]:
+    """The batch's ids still selected as they were, and why each other one was dropped.
+
+    The cohort is selected once per invocation, which can run for hours, so each batch is decided
+    again just before it is labeled, with the same cutoff and bound. A row whose arm, status or
+    reason is not what the cohort recorded is dropped, so a human's move during the run is not
+    overwritten. Why: its exclusion, or ``changed``.
+    """
+    fresh = _cohort_from_db(
+        session,
+        judged_skip_cutoff=cohort.judged_skip_cutoff,
+        bound=cohort.bound,
+        tried=cohort.tried,
+        ids=ids,
+        mode=cohort.mode,
+        production_version=cohort.production_version,
+    )
+    kept, dropped = [], {}
+    for i in ids:
+        if fresh.prior.get(i) == cohort.prior[i]:
+            kept.append(i)
+        else:
+            dropped[i] = fresh.left_out.get(i, "changed")
+    return kept, dropped
