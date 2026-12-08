@@ -31,6 +31,7 @@ VOTE82 = os.path.join(HERE, "replicate-fixtures", "vote-82")
 VOTE172 = os.path.join(HERE, "replicate-fixtures", "vote-172")
 LOOP199 = os.path.join(HERE, "replicate-fixtures", "loop-199")
 VOTE392 = os.path.join(HERE, "replicate-fixtures", "vote-392")
+ESG211 = os.path.join(HERE, "replicate-fixtures", "esg-211")
 S55 = "claude-sonnet-5-5"
 ONE_K = {"input_tokens": 1000, "output_tokens": 10,
          "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
@@ -1307,6 +1308,64 @@ class Vote392FixtureTests(BuiltFixtureChecks, Tmp):
         self.assertEqual(self.spec["fixture_tree_sha256"],
                          "41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752")
 
+
+class Esg211FixtureTests(BuiltFixtureChecks, Tmp):
+    """#426: esg #211, a middle pick (benchmark-fixture-set.md pick 5)."""
+
+    FIXTURE = ESG211
+    CI = "gh run list --workflow ci.yml --branch <branch> --json headSha,status,conclusion"
+    SOURCE_REPO = "frederick-douglas-pearce/sportswear-esg-news-classifier"
+    ISSUE = 211
+
+    def test_selection_rules_record(self):
+        rules = self.spec["selection_rules"]
+        self.assertEqual(rules["satisfies"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(rules["breaks"], [])
+        self.assertEqual(rules["eligible_for"], ["#288"])
+        self.assertTrue(rules["why"].strip())
+
+    def test_renames_the_claude_md_and_all_four_skills(self):
+        self.assertEqual(sorted(e["restored"] for e in self.spec["renamed"]), [
+            ".claude/skills/esg-status/SKILL.md", ".claude/skills/export-feed/SKILL.md",
+            ".claude/skills/learned/model-training-fp/SKILL.md",
+            ".claude/skills/review-labels/SKILL.md", "CLAUDE.md"])
+
+    def test_fixture_tree_holds_no_file_named_skill_md(self):
+        """A nested .claude/skills/ loads as project skills in this repo's sessions, so the
+        source's skills are stored renamed. Only that file name is checked."""
+        hits = [str(p.relative_to(ESG211)) for p in pathlib.Path(ESG211).rglob("SKILL.md")]
+        self.assertEqual(hits, [])
+
+    def test_drops_only_the_five_unread_large_files_and_the_settings(self):
+        """Option (a), narrowed (#426 7b): the files its tests and the pick read are kept."""
+        self.assertEqual(sorted(e["path"] for e in self.spec["dropped"]), [
+            ".claude/settings.json", "data/ep_training_data.jsonl",
+            "data/fp_training_data.jsonl", "models/fp_best_classifier.joblib",
+            "models/fp_classifier_tfidf.joblib", "models/fp_feature_transformer.joblib"])
+        for kept in ("models/registry.json", "models/fp_classifier_pipeline.joblib",
+                     "models/fp_classifier_config.json", "data/reference/fp_reference.parquet",
+                     ".github/workflows/deploy.yml", ".github/workflows/monitoring.yml"):
+            with self.subTest(kept=kept):
+                self.assertTrue(pathlib.Path(ESG211, "repo", kept).is_file())
+
+    def test_carries_no_settings_so_the_hooks_stay_off(self):
+        """The base's secret-guard hooks are dropped with its settings.json, not carried in
+        the fixture's settings key (#426 7b); the hook scripts stay in the tree."""
+        self.assertEqual(self.spec["settings"], {})
+        for hook in ("block_secret_reads.py", "detect_secrets_in_output.py"):
+            with self.subTest(hook=hook):
+                self.assertTrue(pathlib.Path(ESG211, "repo", ".claude", "hooks", hook).is_file())
+
+    def test_config_rebinds_and_names_no_absent_epic_order(self):
+        """PRIORITY_LABELS is the pilot's: the source's orders by epic #152's body, which the
+        fixture repo lacks. STOP_RECORD is on, and no host path or gh pr checks is left."""
+        cfg = pathlib.Path(ESG211, "repo", ".claude", "loop.config.md").read_text()
+        pilot = pathlib.Path(PILOT, "repo", ".claude", "loop.config.md").read_text()
+        self.assertEqual(config_row(cfg, "PRIORITY_LABELS"), config_row(pilot, "PRIORITY_LABELS"))
+        self.assertEqual(config_row(cfg, "STOP_RECORD").split("|")[2].strip(), "`on`")
+        self.assertEqual(config_row(cfg, "LEDGER_ROOT").split("|")[2].strip(), "`.loop-ledger/`")
+        self.assertNotIn("/home/", cfg)
+        self.assertNotIn("gh pr checks <PR>", cfg)
 
 class MarketplaceTreeTests(Tmp):
     def test_build_base_over_this_repos_archive_is_its_tree(self):

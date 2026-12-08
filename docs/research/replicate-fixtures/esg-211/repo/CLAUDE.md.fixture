@@ -1,0 +1,565 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Interaction Preferences
+
+- Explain trade-offs between alternative approaches before committing to one
+- Push back if the proposed approach seems suboptimal — suggest a better path
+- Flag assumptions being made, especially about intent, scope, or constraints
+
+## Development Workflow
+
+This project uses a branch-based workflow. Do NOT commit directly to main.
+
+1. Work should reference a GitHub issue. Create one if none exists: `gh issue create`
+2. Create a feature branch: `git checkout -b <type>/<issue-number>-<description> main`
+3. Branch prefixes: `feature/`, `fix/`, `docs/`, `refactor/`
+4. Make commits on the branch (imperative mood: "Add...", "Fix...", "Update...")
+5. Push and create a PR: `git push -u origin <branch>` then `gh pr create`
+6. CI must pass before merging (runs full test suite)
+7. Squash merge: `gh pr merge --squash --delete-branch`
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for full details.
+
+## Failure Postmortems
+
+Incidents are logged to `social/postmortems/` (gitignored via the existing `social/*` rule).
+The ledger feeds blog posts and interview prep, so entries are written to be candid — that is
+why they stay out of the public repo.
+
+**Trigger — the only rule that keeps this cheap:** write an entry when the fix required
+**changing your mind about the cause**. Not every bug. A fix that went the way you expected
+teaches nothing; that is a `docs/CHANGELOG.md` entry, not a postmortem.
+
+**Write it the same day**, from the issue and PR text, which already contain most of it. The one
+field that cannot be reconstructed later is *what I believed that was wrong* — memory discards it
+first, and it is the point of the exercise.
+
+**A candidate is not a post; a claim is.** One incident is a bug report. Entries bind
+`instance-of:` to a claim in `social/postmortems/claims.md`, and a claim becomes write-ready at
+`MIN_INSTANCES` = 2. A claim with one instance is recorded and waits.
+
+Three independent axes, do not collapse them: `subsystem:` is where it broke
+(`ingestion · labeling · classifiers · mlops · agent · publication · database · ci · tooling`),
+`instance-of:` is what it proves, `signal:` is why it is interesting.
+
+`status:` is the human's field. Nothing else edits it.
+
+Full conventions, field vocabulary, the two-voice split, and the data-provider guardrail:
+[social/postmortems/README.md](social/postmortems/README.md).
+
+**Build no machinery for this.** Markdown files in a folder. `src/experiment_log/` is 19 Pydantic
+models with a store, tracker, LLM reflection module and CLI, and `data/experiments/` has never
+held a single entry — that is the precedent to avoid repeating.
+
+## Project Overview
+
+ESG News Classifier for sportswear brands - a multi-label text classification system that categorizes news articles into ESG (Environmental, Social, Governance) categories for 50 sportswear/outdoor brands (see `src/data_collection/config.py` for full list).
+
+## Commands
+
+```bash
+# Setup
+uv sync                                    # Install dependencies
+uv sync --extra dev                        # Install dev dependencies (testing)
+cp .env.example .env                       # Create environment file (add API keys)
+docker compose up -d                       # Start PostgreSQL + pgvector
+
+# Data Collection (use uv run to execute in venv)
+uv run python scripts/collect_news.py                            # NewsData.io collection (requires API key)
+uv run python scripts/collect_news.py --source gdelt             # GDELT collection (free, no key needed)
+uv run python scripts/collect_news.py --source gdelt --timespan 6h  # GDELT with 6-hour window
+uv run python scripts/collect_news.py --dry-run --max-calls 5    # Test without saving
+uv run python scripts/collect_news.py --scrape-only              # Only scrape pending articles
+uv run python scripts/gdelt_backfill.py                          # 3-month historical backfill
+
+# Article Labeling (requires ANTHROPIC_API_KEY and OPENAI_API_KEY)
+uv run python scripts/label_articles.py --stats                  # View labeling statistics
+uv run python scripts/label_articles.py --dry-run --batch-size 5 # Test without saving
+uv run python scripts/label_articles.py --batch-size 10          # Label batch of articles
+uv run python scripts/label_articles.py --article-id UUID        # Label specific article
+
+# Label Corrections (after /review-labels)
+uv run python scripts/fix_label.py show <article-id>              # View article details + content
+uv run python scripts/fix_label.py update <id> --status skipped   # Correct labeling status
+uv run python scripts/fix_label.py update <id1> <id2> --status skipped  # Batch update
+uv run python scripts/fix_label.py update <id> --status skipped --manual  # A human ruling: store the status's human marker as the reason (--clear-reason empties it, #234)
+uv run python scripts/fix_label.py statuses                       # List valid statuses
+
+# Contrastive Prompt Evaluation (before promoting a labeling prompt, D036)
+uv run python scripts/compare_prompts.py --baseline v1.12.0 --candidate v1.13.0 --case-file prompts/labeling/eval_cases/product_and_stability.json --case-file prompts/labeling/eval_cases/owner_rulings_192.json --sample-size 100 --most-brands 10 --human-rulings --dry-run  # Selection + worst-case cost, no API call; --case-file repeats (#230); drop --dry-run (and set --max-cost) to run
+
+# Backfill Relabel (#192, D039; apply migrations/009 first)
+uv run python scripts/backfill_relabel.py --dry-run               # Cohort by arm, exclusions, cost bounds; no API call, no write
+uv run python scripts/backfill_relabel.py --limit 50 --max-cost 5 # Relabel through the pipeline (pre-filter, novelty, dedup bypassed); --max-cost caps spend over every tagged run
+uv run python scripts/backfill_relabel.py --report                # Prior -> current status by arm, content types, failed, still unjudged (skipped again vs retried)
+uv run python scripts/backfill_relabel.py --mode 245-relabel --dry-run  # #245, D041: rows stored under an earlier prompt than production (labeled first); same flags, its own tag and spend
+
+# Export Training Data
+uv run python scripts/export_training_data.py --dataset fp -o data/fp_training_data.jsonl  # False positive classifier data, to the file the fp notebooks and train.py read by default; retrain.py reads its --data (excludes classifier-only negatives, unjudged skips and keyword-sweep negatives by default, which shifts the class balance: read the printed by-source breakdown; every record carries label_source, see docs/LABELING.md#fp-label-provenance)
+uv run python scripts/export_training_data.py --dataset fp --include-classifier-labels  # Also --include-unjudged-skips, --include-rule-labels: put one excluded cohort back
+uv run python scripts/export_training_data.py --dataset fp --attested-before YYYY-MM-DD  # Owner-attested tier: keep classifier-only negatives skipped before the date; weaker than per-article review, label_source stays fp_classifier
+uv run python scripts/export_training_data.py --dataset esg-prefilter  # ESG pre-filter data
+uv run python scripts/export_training_data.py --dataset esg-labels     # Multi-label ESG data
+
+# ML Classifier Training & API
+uv run python scripts/train.py --classifier fp                 # Train FP classifier
+uv run python scripts/train.py --classifier ep                 # Train EP classifier (EP is on hold, with no production version and no committed artifact, #180; needs models/ep_training_config.json from the ep2 notebook, and none is committed)
+CLASSIFIER_TYPE=fp uv run python scripts/predict.py            # Start FP API (port 8000)
+CLASSIFIER_TYPE=ep uv run python scripts/predict.py            # Start EP API (port 8000; needs an EP artifact in models/; EP is on hold, with no production version and no committed artifact, #180)
+
+# Testing
+uv run pytest                              # Run all tests
+uv run pytest -v                           # Run with verbose output
+uv run pytest --cov=src                    # Run with coverage report
+RUN_DB_TESTS=1 uv run pytest tests/test_database.py  # Run database tests (requires PostgreSQL)
+RUN_MODEL_TESTS=1 uv run pytest tests/test_deduplication.py  # Run opt-in tests that download the real sentence-transformer model (network)
+
+# Scheduled Collection (cron)
+./scripts/setup_cron.sh install            # Set up both cron jobs
+./scripts/setup_cron.sh status             # Check cron status
+./scripts/setup_cron.sh remove             # Remove both cron jobs
+
+# Cross-Encoder Reranking Backfill
+uv run python scripts/backfill_rerank_scores.py --dry-run    # Preview backfill
+uv run python scripts/backfill_rerank_scores.py              # Run backfill
+uv run python scripts/backfill_rerank_scores.py --batch-size 100  # Custom batch size
+
+# Database Backup
+./scripts/backup_db.sh backup              # Create a new backup
+./scripts/backup_db.sh list                # List available backups
+./scripts/backup_db.sh status              # Show backup status and disk usage
+
+# MLOps - Drift Monitoring
+uv run python scripts/monitor_drift.py --classifier fp --from-db              # Production drift check (7 days)
+uv run python scripts/monitor_drift.py --classifier fp --from-db --html-report  # Generate Evidently HTML report
+uv run python scripts/monitor_drift.py --classifier fp --from-db --create-reference --days 90  # Regenerate reference (do this after any change to a column the drift check reads: CORE_DRIFT_COLUMNS from classifier_predictions, and brand_* derived from articles.brands_mentioned via TRACKED_BRANDS); ends where the comparison window starts
+
+# MLOps - MLflow (when MLFLOW_ENABLED=true)
+uv run mlflow ui --backend-store-uri sqlite:///mlruns.db  # Start MLflow UI (http://localhost:5000)
+
+# Model Registration
+uv run python scripts/register_model.py --classifier fp --version v2.7.0  # Register in MLflow
+uv run python scripts/register_model.py --classifier fp --bump minor --update-registry  # Auto-version (from the highest registered version; an existing name is refused, D033)
+uv run python scripts/promote_model.py --classifier fp --version v2.4.0 --pointer-only  # Move the production pointer to an existing version whose bytes are in models/ (refused for a version with no recorded pipeline_sha256)
+
+# Website Feed Export
+uv run python scripts/export_website_feed.py --format both \
+  --json-output /home/fdpearce/Documents/Projects/git/github_pages/frederick-douglas-pearce.github.io/_data/esg_news.json \
+  --atom-output /home/fdpearce/Documents/Projects/git/github_pages/frederick-douglas-pearce.github.io/assets/feeds/esg_news.atom
+
+# Agent Orchestrator
+uv run python -m src.agent list                    # List available workflows
+uv run python -m src.agent run daily_labeling      # Run daily labeling workflow
+uv run python -m src.agent run drift_monitoring    # Run drift monitoring workflow
+uv run python -m src.agent run website_export      # Run website export workflow
+uv run python -m src.agent run run_audit           # Audit the run archive for stalled workflows
+uv run python scripts/audit_archive.py             # One-shot sweep: runs that reported success over a failure
+uv run python -m src.agent run model_training      # Run model training workflow (pauses for notebooks)
+uv run python -m src.agent run daily_labeling --dry-run  # Dry run (no side effects)
+uv run python -m src.agent continue model_training # Resume paused workflow after notebooks
+uv run python -m src.agent status                  # Show workflow status
+uv run python -m src.agent history                 # Show workflow history
+./scripts/setup_cron.sh install-agent              # Install all agent cron jobs
+./scripts/setup_cron.sh status                     # Check cron status
+
+# Workflow Learning (record workflows to generate Agent Skills)
+uv run python -m src.workflow_learning start "workflow-name"        # Start recording session
+uv run python -m src.workflow_learning start "workflow-name" -d "description"
+uv run python -m src.workflow_learning stop                         # Stop recording session
+uv run python -m src.workflow_learning list                         # List all sessions
+uv run python -m src.workflow_learning show <session-id>            # Show session details
+uv run python -m src.workflow_learning analyze <session-id>         # Analyze and generate skill
+uv run python -m src.workflow_learning analyze <session-id> --skill-name "custom-name"
+uv run python -m src.workflow_learning analyze <session-id> --refine "skill-name"  # Refine existing skill with new recording
+uv run python -m src.workflow_learning delete <session-id>          # Delete a session
+
+# Experiment Log CLI (knowledge base queries + decision recording)
+uv run python -m src.experiment_log heuristics --classifier fp                     # Look up learned heuristics
+uv run python -m src.experiment_log record-decision --classifier fp \
+  --experiment-id EXP_ID --phase feature_engineering \
+  --trigger "NER features not contributing" --chosen "remove_ner" \
+  --reasoning "F2 unchanged with NER"                                              # Record a decision
+uv run python -m src.experiment_log update-heuristic --classifier fp \
+  --trigger "NER features not contributing" --success true                          # Update heuristic outcome
+```
+
+## Status Reporting & SQL Queries
+
+For collection/labeling status reporting, see [docs/COLLECTION.md](docs/COLLECTION.md#status-reporting).
+
+SQL query examples in `queries/` folder: `collection_queries.sql`, `labeling_queries.sql`, `article_queries.sql`, `evidence_queries.sql`, `scorecard_queries.sql`
+
+## Architecture
+
+### Data Collection Pipeline (`src/data_collection/`)
+- `config.py` - Settings, brands list, keywords, blocked domains, and API configuration
+- `api_client.py` - NewsData.io API wrapper with OR-grouped query generation
+- `gdelt_client.py` - GDELT DOC 2.0 API wrapper (free, 3 months history)
+- `scraper.py` - Full article text extraction with language detection
+- `database.py` - PostgreSQL operations with SQLAlchemy
+- `models.py` - SQLAlchemy models (Article, CollectionRun, ArticleChunk, BrandLabel, BrandJudgment, LabelEvidence, LabelingRun)
+- `collector.py` - Orchestrates API collection + scraping with in-memory deduplication and domain filtering
+
+**Domain Blacklist:** Low-quality or AI-generated content sources are blocked via `BLOCKED_DOMAINS` in `config.py`. Articles from blocked domains are filtered during collection and tracked in `CollectionStats.articles_blocked_domain`.
+
+### Labeling Pipeline (`src/labeling/`)
+- `config.py` - Labeling settings, Claude prompts, ESG category definitions
+- `models.py` - Pydantic models for LLM response parsing
+- `chunker.py` - Paragraph-based article chunking with tiktoken token counting
+- `embedder.py` - OpenAI embedding wrapper with batch processing
+- `labeler.py` - Claude wrapper for ESG classification
+- `classifier_client.py` - HTTP client for FP/EP classifier APIs
+- `evidence_matcher.py` - Links evidence excerpts to chunks via similarity matching
+- `reranker.py` - Cross-encoder reranking for improved evidence quality
+- `pipeline.py` - Orchestrates FP pre-filter → chunking → embedding → labeling → reranking
+
+### Prompt Versioning (`prompts/labeling/`)
+
+```
+prompts/labeling/
+├── registry.json          # Version registry with metadata
+├── v1.0.0/ through v1.13.0/
+    ├── config.json, system_prompt.txt, user_prompt.txt (v1.12.0 and v1.13.0 also reply_schema.json, D037)
+```
+
+**To update prompts:** Create new version directory → Update files → Add the version to registry.json → Run `scripts/compare_prompts.py` and judge the report against D036 → Promote it by setting registry.json's `production` (the runtime prompt; `LABELING_PROMPT_VERSION` overrides it). Production is v1.13.0 (v1.12.0's per-brand content type under a reply schema, D037, plus the owner's rulings from #192's review, #230, D040), evaluated against v1.12.0 on `claude-haiku-5-5` at effort medium; v1.12.0 is superseded; v1.11.0 failed its eval (#215) and was never promoted
+
+### Scripts (`scripts/`)
+- `collect_news.py` - CLI for NewsData.io/GDELT data collection
+- `label_articles.py` - CLI for LLM-based article labeling
+- `export_training_data.py` - Export labeled data for ML training (JSONL format)
+- `backfill_relabel.py` - Relabel #192's backfill cohort, and `failed` rows (#86), through the pipeline under the production prompt (D039); `--mode 245-relabel` relabels rows stored under an earlier prompt (#245, D041)
+- `train.py` - Unified training script for FP/EP classifiers (with MLflow integration)
+- `predict.py` - Unified FastAPI service for all classifiers
+- `retrain.py` - Retrain models with version management
+- `register_model.py` - Register models in MLflow without retraining
+- `monitor_drift.py` - Monitor prediction drift with Evidently AI
+- `export_website_feed.py` - Export labeled articles as JSON/Atom feeds
+
+### MLOps Module (`src/mlops/`)
+- `config.py` - MLOps settings from environment variables
+- `tracking.py` - MLflow experiment tracking wrapper
+- `monitoring.py` - Evidently-based drift detection
+- `reference_data.py` - Reference dataset management
+- `alerts.py` - Webhook notifications for Slack/Discord
+
+### Agent Orchestrator (`src/agent/`)
+- `config.py` - Agent settings (state dir, email, retries, LLM, run-audit cadence, failure-streak threshold)
+- `archive.py` - Reader over the run archive; `run_succeeded()` is the shared run classifier
+- `state.py` - YAML-based state management with checkpointing
+- `runner.py` - Script execution wrapper with retry logic
+- `notifications.py` - Unified notifications (Resend email + webhooks)
+- `llm.py` - Claude integration for labeling analysis
+- `workflows/` - Workflow definitions:
+  - `base.py` - Workflow base class and registry
+  - `daily_labeling.py` - Collection check → labeling → quality metrics → reports
+  - `drift_monitoring.py` - FP/EP classifier drift detection (report-only; alerts only when a check produces no verdict)
+  - `website_export.py` - JSON/Atom feed generation + scorecard history storage
+  - `run_audit.py` - Liveness (a workflow that stopped running) and failure streaks (one that runs and fails every time)
+  - `model_training.py` - Data export → quality check → pause → comparison → promotion → deploy → experiment finalization
+- `__main__.py` - CLI entry point (run, continue, status, list, history)
+
+### Scorecard History (`src/scorecard/`)
+- `database.py` - ScorecardDatabase class for save/query operations
+- Stores daily scorecard snapshots with brand scores for trend analysis
+- Integrated into `website_export` workflow (saves after each export)
+
+### Experiment Log (`src/experiment_log/`)
+
+YAML-based experiment tracking for ML agent learning, following an RL-parallel structure (state → action → observation → reward → reflection).
+
+- `models.py` - 19 Pydantic models (ExperimentEntry, Decision, KnowledgeBase, etc.)
+- `store.py` - YAML-based ExperimentStore with CRUD, index, knowledge base management
+- `tracker.py` - ExperimentTracker: lifecycle orchestration (create → observe → reward → reflect → complete)
+- `reflection.py` - ExperimentReflector: LLM-based reflection on completed experiments via Claude API
+- `cli.py` - CLI utilities for replay-time knowledge base queries and decision recording
+- `__main__.py` - CLI entry point (`uv run python -m src.experiment_log <command>`)
+
+**CLI commands:** `heuristics` (look up learned heuristics), `record-decision` (save a decision during replay), `update-heuristic` (update outcome counters and confidence).
+
+**Integration with model training workflow:** The `model_training` workflow automatically creates experiment entries at `check_data_quality`, records observations at `compare_models`, and finalizes with reward + optional LLM reflection + heuristic counter updates in the `finalize_experiments` step. All tracking is wrapped in try/except so failures never block the training workflow. Experiment IDs persist in workflow context across pause/resume.
+
+**Data directory:** `data/experiments/{classifier}/exp_*.yaml` with `data/experiments/index.yaml` for quick lookup.
+
+### Workflow Learning (`src/workflow_learning/`)
+
+Records user workflows via Screenpipe and generates replayable Agent Skills using Claude analysis.
+
+- `config.py` - Settings (Screenpipe URL, output directories, analysis model)
+- `models.py` - Pydantic models (RecordingSession, ScreenContent, AudioTranscript, WorkflowStep, ExtractedDecision)
+- `screenpipe_client.py` - Screenpipe REST API wrapper for screen OCR and audio transcription
+- `session_manager.py` - YAML-based session state persistence
+- `analyzer.py` - Claude integration for extracting workflow steps and decisions from recordings
+- `skill_generator.py` - Generates SKILL.md files with KB lookup directives at checkpoint steps
+- `experiment_bridge.py` - Bridges extracted decisions to experiment log (Decision entries + Pattern/Heuristic seeds)
+- `__main__.py` - CLI entry point (start, stop, list, show, analyze, delete)
+
+**Prerequisites:** Screenpipe must be running (`screenpipe` command) to record screen content and audio.
+
+**Usage Flow:**
+1. Start Screenpipe: `screenpipe`
+2. Start recording: `uv run python -m src.workflow_learning start "model-training"`
+3. Demonstrate workflow while narrating what you're doing
+4. Stop recording: `uv run python -m src.workflow_learning stop`
+5. Analyze and generate skill: `uv run python -m src.workflow_learning analyze <session-id>`
+6. Review generated skill: `.claude/skills/learned/<workflow-name>/SKILL.md`
+7. (Optional) Refine with additional recording: record another session, then `analyze <new-id> --refine "skill-name"`
+
+**Skill Refinement:** Multiple recording sessions can contribute to a single skill. Use `--refine` to merge a new recording into an existing skill — the analyzer preserves existing steps while adding detail or new steps from the new recording. This supports notebook-heavy workflows where a first session captures the overall flow and subsequent sessions add detail about specific cells, metrics, and decision points.
+
+**Notebook-Aware Skills:** When recordings involve Jupyter notebooks, the analyzer generates steps with `tool_type: "jupyter"` that reference `mcp__ide__executeCode` for cell execution, plus checkpoint steps with `success_criteria` and `on_failure` guidance for metric verification.
+
+**Decision Extraction & Knowledge Bridge:** The analyzer extracts structured decisions from narration (e.g., "NER features aren't helping, removing them") as `ExtractedDecision` objects. At analyze time, the `experiment_bridge` module saves these as `Decision` entries in the experiment log and seeds `Pattern`/`Heuristic` entries in the knowledge base. Generated SKILL.md files include KB lookup directives (`uv run python -m src.experiment_log heuristics --classifier {classifier}`) at checkpoint steps so the agent can consult past decisions during future replays.
+
+**Output Directories:**
+- Session state: `data/workflow_recordings/sessions/`
+- Generated skills: `.claude/skills/learned/`
+
+**Limitations (MVP):**
+- Running analyze with same skill name overwrites previous skill
+- Refinement requires an existing skill file at `.claude/skills/learned/<name>/SKILL.md`
+
+### ML Classifier Notebooks (`notebooks/`)
+
+**False Positive Classifier (3 notebooks):** fp1_EDA_FE.ipynb → fp2_model_selection_tuning.ipynb → fp3_model_evaluation_deployment.ipynb
+- **Registry pointer (`fp.production`), committed artifact and the model served to the labeling pipeline: v2.4.0** (#176). Random Forest with TF-IDF + LSA + NER + proximity + brand features, before v2.5.0 removed the negative_context features (Test F2: 0.986, Recall: 98.8%). The local `fp-classifier-api` container is what the labeling pipeline calls. v2.4.0's pickle needs the `include_negative_context` compatibility default in `FPFeatureTransformer.__setstate__` (D028). v2.5.0 and v2.6.0 stay registered, not production; Cloud Run's last revision is inferred to hold v2.5.0's bytes (#175)
+
+**ESG Pre-filter Classifier (3 notebooks):** ep1_EDA_FE.ipynb → ep2_model_selection_tuning.ipynb → ep3_model_evaluation_deployment.ipynb
+- **Registry pointer (`ep.production`): none** (#180, D029). The v1.0.0 record (Logistic Regression with TF-IDF + LSA features, Test F2: 0.931, Recall: 100%) stays in `models/registry.json` as the reference for a retrained EP; its bytes are not in git (#175). On hold, insufficient data for significant improvement
+- **Served and committed:** nothing; no EP container or Cloud Run service exists, and no `models/ep_*` file is committed (the unpromoted SVM from `2a14794` was deleted in #180). `ep-classifier-api` is behind the compose `ep` profile; EP is on hold, with no production version and no committed artifact (#180)
+
+**Notebook Standards:** All imports in Setup section, grouped: stdlib → third-party → project modules
+
+### Notebook Utilities
+- `src/fp1_nb/` - EDA & feature engineering: data_utils, eda_utils, preprocessing, feature_transformer, ner_analysis, modeling
+- `src/fp2_nb/` - Model selection: overfitting_analysis
+- `src/fp3_nb/` - Deployment: threshold_optimization, deployment
+- `src/ep1_nb/`, `src/ep2_nb/`, `src/ep3_nb/` - Same structure for EP classifier
+
+### Test Suite (`tests/`)
+Core tests: test_api_client, test_gdelt_client, test_scraper, test_collector, test_database, test_chunker, test_labeler, test_embedder, test_evidence_matcher, test_labeling_pipeline, test_deployment, test_explainability, test_mlops_*, test_retrain, test_agent_*, test_scorecard_database, test_experiment_log/*, test_workflow_learning/*, test_integration
+
+### Database Schema
+- **articles**: Article metadata + scraped content + labeling_status
+- **collection_runs**: Collection run statistics
+- **article_chunks**: Chunked text with embeddings (pgvector)
+- **brand_labels**: Per-brand ESG labels with sentiment
+- **brand_judgments**: Per-brand content type from the latest LLM reply, on every LLM-decided outcome (v1.12.0+, D038)
+- **label_evidence**: Supporting excerpts linked to chunks (rerank_score, match_method)
+- **labeling_runs**: Labeling batch tracking (per-outcome counts; `incomplete_replies` from migration 008)
+- **classifier_predictions**: ML classifier predictions audit trail
+- **scorecard_snapshots**: Daily scorecard metadata (period, article counts, dedup settings)
+- **scorecard_brand_scores**: Per-brand scores per snapshot (category scores, rank, medals)
+
+### Environment Variables
+```
+# Data Collection
+NEWSDATA_API_KEY, DATABASE_URL, MAX_API_CALLS_PER_DAY=200, SCRAPE_DELAY_SECONDS=2
+GDELT_TIMESPAN=3m, GDELT_MAX_RECORDS=250
+
+# Labeling
+ANTHROPIC_API_KEY, OPENAI_API_KEY, LABELING_MODEL=claude-haiku-5-5  # production prompt v1.13.0 was evaluated on Haiku 5.5 at effort medium (#230)
+LABELING_EFFORT=medium  # output_config.effort, sent only to a model that takes it (Haiku 5.5, #212)
+EMBEDDING_MODEL=text-embedding-3-small, LABELING_BATCH_SIZE=10
+
+# FP Classifier Pre-filter
+FP_CLASSIFIER_ENABLED=false, FP_CLASSIFIER_URL=http://localhost:8000
+FP_SKIP_LLM_THRESHOLD=  # Optional override; unset skips below the served model's threshold (D035)
+FP_CLASSIFIER_TIMEOUT=30.0
+
+# Cross-Encoder Reranking (evidence quality improvement)
+RERANK_ENABLED=true, RERANK_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2
+RERANK_TOP_K=10, RERANK_WEIGHT=0.6
+
+# MLOps
+MLFLOW_ENABLED=false, MLFLOW_TRACKING_URI=sqlite:///mlruns.db
+EVIDENTLY_ENABLED=false, DRIFT_THRESHOLD=0.1, DRIFT_MIN_SAMPLE_SIZE=30
+REFERENCE_DATA_DIR=data/reference, REFERENCE_WINDOW_DAYS=30
+ALERT_WEBHOOK_URL, ALERT_ON_DRIFT=true
+AGENT_EP_DRIFT_ENABLED=false  # EP is on hold; see docs/AGENT.md for what the gated check reports
+
+# Agent Orchestrator
+AGENT_EMAIL_ENABLED=false, AGENT_EMAIL_RECIPIENT=, AGENT_EMAIL_SENDER=
+RESEND_API_KEY=  # Recommended for email (resend.com, 3000/month free)
+AGENT_LLM_ANALYSIS=true  # Enable Claude analysis of labeling results
+AGENT_LLM_ERROR_THRESHOLD=0.0  # 0.0 = always run, >0 = only if error_rate exceeds
+AGENT_LLM_MODEL=claude-haiku-5-5  # Model for the daily LLM analysis only (needs a LABELING_MODELS spec, #252)
+AGENT_CONSECUTIVE_FAILURE_THRESHOLD=2  # Escalate after N consecutive failed runs; N<1 fails the check
+
+# Workflow Learning
+SCREENPIPE_API_URL=http://localhost:3030  # Screenpipe REST API
+WORKFLOW_RECORDING_DIR=data/workflow_recordings  # Session storage
+WORKFLOW_SKILLS_DIR=.claude/skills/learned  # Generated skills output
+WORKFLOW_ANALYSIS_MODEL=claude-haiku-4-5-20251001  # Model for analysis
+```
+
+## ESG Category Structure
+
+- **Environmental**: carbon_emissions, waste_management, sustainable_materials
+- **Social**: worker_rights, diversity_inclusion, community_engagement
+- **Governance**: ethical_sourcing, transparency, board_structure
+- **Digital Transformation**: technology innovation, digital initiatives
+
+Sentiment values: +1 (positive), 0 (neutral), -1 (negative)
+
+## ML Classifier Opportunities
+
+1. **False Positive Classifier** ✅ - Filter non-sportswear brand matches (registry pointer, committed, and served to the labeling pipeline: v2.4.0, Test F2: 0.986; Cloud Run inferred v2.5.0, see #175/#176)
+2. **ESG Pre-filter Classifier** ✅ - Identify ESG content before Claude (no registry pointer since #180; v1.0.0 record Test F2: 0.931; not served) — on hold
+3. **ESG Multi-label Classifier** - Planned
+
+## Project Phases
+
+1. **Data Collection** ✅ - NewsData.io/GDELT, scraping, PostgreSQL+pgvector
+2. **LLM-Based Labeling** ✅ - Claude classification, evidence extraction, embeddings
+3. **Model Development** (Current) - FP classifier ✅, EP classifier ✅, ESG multi-label planned
+4. **Deployment & MLOps** ✅ - FastAPI, Docker, Cloud Run, drift monitoring
+
+## Deployment
+
+### Docker
+```bash
+docker build --build-arg CLASSIFIER_TYPE=fp -t fp-classifier-api .
+docker run -p 8000:8000 -e CLASSIFIER_TYPE=fp fp-classifier-api
+# Or: docker compose up fp-classifier-api   (ep-classifier-api is behind `--profile ep`; EP is on hold, with no production version and no committed artifact, #180)
+```
+
+### API Endpoints
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/health` | GET | Health check |
+| `/model/info` | GET | Model metadata |
+| `/predict` | POST | Classify single article |
+| `/predict/batch` | POST | Classify multiple articles |
+
+### CI/CD
+GitHub Actions → Google Cloud Run. Secrets: `GCP_PROJECT_ID`, `GCP_SA_KEY`, `GCP_REGION`
+
+## Website Feed Export
+
+JSON/Atom feeds for Jekyll/al-folio site. Website repo: `/home/fdpearce/Documents/Projects/git/github_pages/frederick-douglas-pearce.github.io`
+
+### Worktree Setup (one-time)
+
+The `website_export` cron workflow must run in a dedicated git worktree pinned to `main`, separate from any interactive checkout. This isolates unattended pushes from in-progress feature-branch work.
+
+```bash
+cd /home/fdpearce/Documents/Projects/git/github_pages/frederick-douglas-pearce.github.io
+git worktree add ../frederick-douglas-pearce.github.io-feed main
+# Then point AGENT_WEBSITE_REPO_PATH at the new worktree path:
+# AGENT_WEBSITE_REPO_PATH=/home/fdpearce/Documents/Projects/git/github_pages/frederick-douglas-pearce.github.io-feed
+```
+
+The workflow's first step (`prepare_worktree`) asserts the worktree is on `main` and fast-forward-pulls BEFORE `export_feeds` writes any files (so the FF pull never has to contend with uncommitted feed changes). `commit_and_push` then runs a defense-in-depth branch check, scopes its status check to the two feed paths, and pushes with an explicit `origin HEAD:main` refspec. Any failure causes `send_error_notification` to dispatch an alert and raise, so the workflow ends in `WorkflowStatus.FAILED` rather than masquerading as a clean run. Set `AGENT_WEBSITE_EXPECTED_BRANCH` if your publishing branch is not `main`.
+
+### Export Commands
+```bash
+# Full export with scorecard (default)
+uv run python scripts/export_website_feed.py --format both \
+  --json-output ~/website/_data/esg_news.json \
+  --atom-output ~/website/assets/feeds/esg_news.atom
+
+# Export without scorecard
+uv run python scripts/export_website_feed.py --format json --no-scorecard
+
+# Custom scorecard period (default: 14 days)
+uv run python scripts/export_website_feed.py --format json --scorecard-period-days 30
+
+# Disable article deduplication for scorecard
+uv run python scripts/export_website_feed.py --format json --no-dedupe
+
+# Custom similarity threshold for deduplication (default: 0.56)
+uv run python scripts/export_website_feed.py --format json --similarity-threshold 0.70
+```
+
+### Sustainability Scorecard
+
+The website displays a "Sportswear Sustainability Scorecard" ranking brands based on ESG news sentiment over a rolling 14-day window.
+
+**Scoring System:**
+| Sentiment | Points |
+|-----------|--------|
+| Positive (+1) | +2 points |
+| Neutral (0) | +1 point |
+| Negative (-1) | -1 point |
+
+**Key Rules:**
+- Each article contributes **one score per brand per category** (Environmental, Social, Governance, Digital)
+- Multiple evidence excerpts per category are for documentation only - they don't add extra points
+- **Top Performers**: Top 3 brands with positive total scores (with medals: 🥇🥈🥉)
+- **Back of the Pack**: Bottom 3 brands with negative total scores
+- A brand cannot appear in both lists
+
+**Article Deduplication:**
+Similar news stories from different sources are deduplicated before scoring using sentence embeddings (all-MiniLM-L6-v2, 384-dim). Articles with cosine similarity >= 0.56 are considered duplicates; only the first is counted. This threshold was tuned on 200 labeled pairs to achieve ~92% recall with 73% precision.
+
+**Website Features:**
+- Date range filter with presets (7, 14, 30 days, All) and custom date inputs
+- Filter by brand, category, and sentiment
+- Collapsible evidence sections showing supporting excerpts
+
+**Files:**
+- `scripts/export_website_feed.py` - Export script with scorecard calculation
+- `_pages/esg-news.md` - Jekyll page template
+- `assets/js/esg_news_filter.js` - Client-side filtering
+- `_sass/_esg_news.scss` - Scorecard and filter styling
+
+## Changelog
+
+For full changelog, see [docs/CHANGELOG.md](docs/CHANGELOG.md).
+
+**Recent changes:**
+- **2026-11-04**: The daily LLM analysis judges labels against the current policy, on Haiku 5.5 (#252, D042). The analyst is given the labeling system prompt the labeler gets (rendered for `LABELING_PROMPT_VERSION`, else the registry's production version, with the brand list from `BRANDS`) as reference material. Each sample shows who decided it (`provenance.derive_label_source`) and its stored reason, one line per brand with its `brand_judgments` content type and reasoning or "not judged", and a labeled article's stored categories; rows a human decided are left out. `AGENT_LLM_MODEL` defaults to `claude-haiku-5-5` and is the daily analysis's only (experiment reflection keeps Haiku 4.5 until #257); the request is built from the model's `labeling_model_spec`. The analysis fails, instead of reporting an empty or misleading one, when the prompt does not load, the model has no spec, the reply is empty, thinking-only, refused or truncated, or a sample query fails. The false_positive sample selects by `skipped_at`, which a false positive does not write; only a row skipped in the window and later relabeled `false_positive` is sampled, ordered by its skip time (#256)
+- **2026-11-02**: A failed labeling run fails `daily_labeling` (#77, #241's report half): `run_labeling` returns `StepFailure` on any non-zero `label_articles.py` exit (exit 2 included, owner's decision), and `check_labeling_quality` on a clean exit that did nothing with articles pending, so #75's escalation counts both. Failures are counted once per article across retries (`failed_attempts` keeps the sum), the error rate is over attempted articles and is `unknown` (not 0%) without a denominator or with degraded counts, and a failed run's email subject is "Daily Labeling FAILED" with its cause
+- **2026-11-02**: Relabel rows stored under an earlier prompt (#245, D041, overriding D040 §5). `scripts/backfill_relabel.py --mode 245-relabel` selects LLM-decided `labeled` rows (judged under an earlier version, or before D038) and `skipped`/`false_positive` rows judged under an earlier version, labeled first; human rulings, human-reviewed labels and possible hand moves (a `labeled` row with a reason or no label) are left out, and the pass ends when a row has a judgment under the production version. Runs are tagged `245-relabel`, with their own `--max-cost` spend and `--report`. A reply that is not `labeled` now deletes the article's non-human brand labels and their evidence (`delete_llm_brand_labels`), so a labeled row relabeled negative keeps none
+- **2026-11-02**: Prompt v1.13.0 is production (#230 PR2, D040). It met D040's bar in eval run 2 against v1.12.0 on Haiku 5.5 at effort medium: 42 of 48 owner-ruling cases (v1.12.0: 16) and 25 of 27 ruled-category cases (v1.12.0: 14), with no parse failures, refusals or truncated replies (report `v1.12.0_vs_v1.13.0_20261101T100534Z`, commit `10405fc`; hashes `dc8d18caea25` / `f9e786d07439`, schema `96064689a1f3`, pinned in `tests/test_owner_rulings_prompt.py`). v1.12.0 is superseded. Rows stored under earlier prompts are relabeled by #245, which overrides D040 §5
+- **2026-10-31**: Candidate prompt v1.13.0 states the owner's policy rulings from #192's backfill review (#230, D040), revised after #234: job cuts the brand announces or carries out are Social -1 wherever reported (automation-driven too; cost-cutting language is not cuts), a data breach is Digital -1 (Governance on board oversight), activist or concentrating stakes and board fights are Governance, sponsorships, brand-hosted events and celebrity pieces are not Social while a quantified charity donation is, one passing sentence carries no category (a reported workforce reduction excepted), a template stock page with an appended news summary is `mention_only`, Allbirds' AI pivot is another entity unless the sale of the shoe business is part of the subject, and the Can-Am Spyder is another entity. Cases in `prompts/labeling/eval_cases/owner_rulings_192.json` (and `fbefe459` in `ruling_1`). `compare_prompts.py` takes a repeatable `--case-file` (conflicting expectations refused), scores `expected.sentiments`, counts all-failed cases as unanswered, prints D040's per-ruling roll-up (with its falsifier verdict for v1.13.0 against v1.12.0 only), splits accuracy by stratum, records the commit, tracked changes and each case file's sha256 before any call, and refuses a paid run from a tree with tracked changes. Production stays v1.12.0 until the eval meets D040's bar; promotion is #230 PR2
+- **2026-10-30**: The owner's rulings are made consistent (#234): `fbefe459` (Puma earnings call) is `labeled`, Social −1 for its job cuts, as `a70e6272`'s are; 6 Allbirds rows whose subject includes the sale of the shoe business move from `false_positive` to `skipped` (a passing mention stays `false_positive`). `HUMAN_RULINGS`, the eval case and the DB match, and a test checks cases against rulings. `fix_label.py update --manual` stores a human marker as the reason (`MANUAL_SKIP_REASON` for `skipped`, read as `human`); a free-text reason is not offered. Unblocks #230
+- **2026-10-28**: `HUMAN_RULINGS` adds 86 owner rulings from #192's backfill review (110 in all; record on #192, 2026-10-28; the 3 `unlabelable` rulings are left out). The FP export reads them as `human`, the backfill leaves them out, and `compare_prompts.py --human-rulings` evaluates 110 articles. Policy rulings from the review are #230
+- **2026-10-27**: The backfill relabels `failed` rows (#86). `scripts/backfill_relabel.py` adds a fourth arm, `failed` (119 rows on 2026-10-27, most from a call that got no reply: credit, usage limit, invalid key), read through `fp_export_query(also_failed=True)`; the FP export is unchanged. A failed write has no timestamp, so the pass ends on `tried_reasons`: a `failed` row whose reason differs from the one the first tagged run recorded was failed by the backfill and is left out (`failed_in_backfill`); one whose status was kept is retried. The cron's retry policy (#86 options 1 and 2) stays open
+- **2026-10-25**: Backfill tooling for #192's relabel (#192 PR3, D039). `scripts/backfill_relabel.py` relabels a cohort derived on each invocation (`select_backfill_cohort` in `src/data_collection/provenance.py`, which now also holds `fp_export_query`): unjudged skips at a reason a reply writes, LLM-decided `false_positive` rows, and judged skips since the production version's first run, each with no `brand_judgments` row. Human-ruled rows, possible hand moves (fail-closed: a negative whose reason is not a reply's `"<brand>: <reason>"`) and human-reviewed labels are left out, and each batch is decided again before it is labeled. `label_articles` takes `prefilter`, `dedupe_titles`, `run_tag`, `run_config` and `keep_status_without_reply` (defaults unchanged); the backfill bypasses the pre-filter, novelty and dedup, so `dispose_reply` decides the status of every reply, and a call that fails with no reply for a reason that is not transient keeps the article's status and stops the invocation after its batch (exit 4). Runs are tagged `192-backfill` and left out of `daily_labeling`'s run outcomes (its LLM analysis still samples relabeled articles; `AGENT_LLM_ANALYSIS=false` avoids that); each records its articles' prior status. Refusals before any call: a labeler that cannot be built, a prompt fallback, a non-production version, a model, effort or `max_tokens` unlike the registry's `model_recommendations` (or none recorded), an unfinished tagged run with no recorded worst case or a first one with no bound, an observed cost per call above the worst case, `--batch-size`/`--limit` below 1, and `--max-cost`. Run one invocation at a time. `check_labeler`, `prompt_input_chars` (`src/labeling/labeler.py`) and `worst_case_call_cost_usd` (`src/labeling/config.py`) are shared with the contrastive eval. The run itself follows, owner-gated
+- **2026-10-24**: Each brand's content type is stored (#192, D038). A new `brand_judgments` table (migration 009; the pipeline's `init_db()` also creates it) holds one row per sent brand the reply judged, with reasoning, confidence, gated categories, prompt version, model and run, on every outcome the LLM decides, in the status write's session, replaced on relabel. `ReplyDisposition.judged` picks each brand's analysis. Readers of `brand_labels` are unchanged. Apply 009 before #192 PR3's backfill
+- **2026-10-24**: A labeling failure after chunking no longer strands the article (#222). The pipeline writes no `embedded`/`chunked` status before the LLM call, so after a transient error or an exception the article keeps the status it had (`pending` stays selectable, a re-run skip keeps its reason and `skipped_at`). `chunked`/`embedded` stay valid for `fix_label.py` as legacy statuses; none were stored. Blocks #192 PR3's backfill
+- **2026-10-23**: Prompt v1.12.0 is production, and `LABELING_MODEL` defaults to `claude-haiku-5-5` (#219): it passed its contrastive eval against v1.10.0 on Haiku 5.5 at effort medium (run 6; hashes `6ab0c3af777b` / `f9e786d07439`, schema `96064689a1f3`), after in-place revisions to the content-type boundaries between runs. The eval report checks a case's ruled categories (`expected.categories`). Run with `LABELING_MODEL=claude-haiku-5-5` and `LABELING_EFFORT=medium`. Next: #192 PR3's backfill
+- **2026-10-22**: Candidate prompt v1.12.0 (#219, D037): each brand analysis writes `reasoning`, then a `content_type` (`other_entity`, `mention_only`, `retail_only`, `product`, `financial`, `business`) under structured outputs (`reply_schema.json`, sent as `output_config.format`); `BrandAnalysis` derives `is_sportswear_brand` and `not_sportswear_reason` from it and drops the categories of every type but `business`, recording them for the eval report. Sentiment measures the brand's conduct, not the article's stance (#117). A version without a schema is called as before. Production unchanged (v1.10.0) until v1.12.0's eval on Haiku 5.5
+- **2026-10-22**: Candidate prompt v1.11.0 revised in place after failing its first contrastive eval (#215): a sale listing that also describes the product is `is_sportswear_brand: true` and a line of specs is a retail detail (the Brooks example moved to the true side, the Skechers example dropped), and judging every brand is not a reason to find a category for it. Four expected verdicts in the case file ruled `true` by the owner, and six cases added (five `false`, one `true`). The revised text failed its second eval (7 of 22 Product cases wrong, all on the `false` side), so v1.11.0 stays frozen as the evaluated record and v1.12.0 supersedes it. Production unchanged (v1.10.0)
+- **2026-10-20**: Contrastive evaluation of labeling prompt versions (#192 PR2a, D036). `scripts/compare_prompts.py` + `src/evaluation/` label the same articles fresh under a baseline and a candidate prompt, write nothing to the database, and report four-class transitions (unjudged vs judged skips, plus failed calls), the newly-labeled rate, sportswear flips, compliance, duplicates, truncation at `max_tokens`, stability and Product-article accuracy; before any call it refuses equal versions, an unloadable version, a labeler that fell back to the hardcoded prompt, and a worst-case cost over `--max-cost`. A promotion is judged against D036's criteria, and the hashes evaluated are the hashes promoted (v1.11.0's are pinned in `tests/test_labeling_prompts.py`). Named cases: `prompts/labeling/eval_cases/`. `labeling_runs.incomplete_replies` stores the run summary's counter (migration 008; apply before running). `src/labeling/article_input.py` holds the content rule the pipeline and the comparison share, and `llm_cost_usd` in `src/labeling/config.py` prices tokens from the one rate table. Production prompt unchanged (v1.10.0)
+- **2026-10-20**: The FP skip threshold derives from the served model by default (#141 PR2, D035 §4). The labeling pipeline skips an article below the threshold the FP API served with its prediction; `FP_SKIP_LLM_THRESHOLD` is an optional override (0 to 1, checked when a `LabelingPipeline` is built, not at import, so an out-of-range value does not stop agent workflows; a non-number still fails at import, #211), logged beside the served threshold once per batch the FP API answers, and `threshold_used` records the value applied. A batch that raises records the override, or `FP_FAILED_BATCH_THRESHOLD` (0.5), for every article. Where the environment sets the override, behavior is unchanged until it is removed; a pointer move does not move it (`docs/MLOPS.md`)
+- **2026-10-19**: The registry entry binds the served FP threshold (#141 PR1, D035). `check_registered_bytes` (`src/deployment/versioning.py`), run by the build guard and by pointer moves, refuses a config whose `threshold` is not exactly the entry's, or is missing or not a number; FP `v2.4.0`'s entry threshold was reconciled to its config's full-precision value (a one-off hand edit, D035 §3). `write_version` takes the entry's threshold from the config it stamps, at full precision, and the writers refuse a config without one before their side effects. D035 also decides that the LLM-skip threshold will derive from the served model's threshold, with `FP_SKIP_LLM_THRESHOLD` as an optional override; #141 PR2 implements that, and until then the pipeline is unchanged
+- **2026-10-18**: Supported image builds use only the registry pointer's registered bytes (#172, D034). The Dockerfile's builder stage runs `check_build_artifact` (`src/deployment/versioning.py`, run by path under `python -I`), which refuses a `null` pointer by name (EP), an unregistered or hashless pointer, a joblib whose sha256 is not the entry's, and a config not stamped with the pointer and that hash; the runtime stage copies the checked files from the builder and `registry.json` stays out of it. `deploy.yml`'s model-file checks are deleted. `--build-arg SKIP_MODEL_GUARD=true` is for a local candidate smoke test only, never through compose. `registry.check_pointer_move` shares the byte check. Refusals and reconciliation: `docs/DEPLOYMENT.md`
+- **2026-10-18**: Registry version names are immutable (#189, D033). Every registry writer refuses an existing or malformed name before any side effect (for `register_model.py`, before MLflow registration only with `--update-registry`), then writes through `write_version` (`src/deployment/registry.py`), which checks the name again, records `pipeline_sha256` in the entry and stamps the same hash into the config. New versions are numbered from the highest registered version, so `retrain.py`'s default no longer collides with `v2.5.0`. `promote_model.py --pointer-only` moves `production` to an existing version without rewriting it, and refuses unless the entry's hash matches the `models/` joblib and the config stamp. FP `v2.4.0` records its hash (a one-off hand edit); a move to any other version registered before #189 is refused until that version is reconciled
+- **2026-10-16**: The labeling prompt judges every brand (#192 PR1, D032). Prompt v1.11.0 (registered as a candidate; production stays v1.10.0 until #192 PR2's eval) asks for every brand sent with `is_sportswear_brand` set, empty `categories` when no ESG category applies, and states one Product-article rule judged per brand (`true` if the article describes or evaluates the brand's product or reports its release; `false` if it gives the brand only retail details). Under every prompt version, `dispose_reply` (`src/labeling/disposition.py`) decides the article's status; a reply that is all non-sportswear and leaves out a sent brand is now `skipped` / "Some brands not judged; the rest not sportswear" (unjudged in the FP export) instead of `false_positive`, and an analysis with no `is_sportswear_brand` and no applicable category counts as left out. The run summary prints `Incomplete replies`
+- **2026-10-16**: EP usage instructions say EP is on hold (#185, after #180). The README diagrams, checklist and Classifier Deployment section, the `ep`/`all` deploy options in `.github/DEPLOYMENT_SETUP.md`, `docs/ML_ZOOMCAMP_GUIDE.md` and `scripts/deploy_cloudrun.sh`, and the EP examples in `Dockerfile`, `scripts/predict.py`, `scripts/train.py`, `prompts/workflow_learning/project_context.md`, `docs/DEPLOYMENT.md` and the ep3 notebook's Next Steps cell now say EP is on hold. Images build from the working tree, so with ep3's output in `models/` an EP build or `deploy_cloudrun.sh ep` uses an EP model that is not registered (`docs/MLOPS.md`). No behavior change
+- **2026-10-15**: The FP training export records where each label came from and leaves out labels nobody but the classifier decided (#154 PR1, D030). `label_source` is derived at export time in `src/data_collection/provenance.py` (`llm`, `pre_classifier`, `human`, `unattributed`, plus the default-excluded `fp_classifier`, `unjudged` and `rule`). The export excludes classifier-only negatives (latest FP prediction a skip, stored reason still that skip's), skips that never judged sportswear status, and `cleanup_false_positives.py`'s keyword-sweep negatives, with one `--include-*` flag per cohort and an opt-in `--attested-before` tier. The exclusion shifts the class balance; the export prints what it excluded and both classes by source. Rows are ordered by article id so splits are reproducible. Skip-reason and FP action strings are named constants in `src/data_collection/models.py`, shared with `pipeline.py`. The human rulings from #182 are a code list until #143's audit log; D-9.3's confirmed-sample carve-back moved to #146. The registry's production F2 predates the exclusion, so #154 PR2 (retrain, still open) compares like-for-like
+- **2026-10-09**: Puma label audit for the FP training set (#182). `notebooks/fp_label_audit_puma.ipynb` is a read-only triage of Puma-brand training rows in both directions, with policy-correct negatives (template stock articles, another meaning of the name) set aside. Human-ruled corrections are applied outside git and recorded on #182. Root cause found: a "no ESG" reply never judges sportswear status, but the FP export counts it as a positive; #154 PR1 (open) is to exclude such rows, and #192 (open) to fix the prompt
+- **2026-10-01**: The EP registry pointer is retired while EP is on hold (#180, D029). `ep.production` is `null`; the v1.0.0 record stays as the reference for a retrained EP. The unpromoted SVM artifacts from `2a14794` are deleted (recoverable from that commit), so `deploy.yml`'s `deploy-ep` job fails at its model-file check and an EP image cannot be built from the tree; `ep-classifier-api` is behind the compose `ep` profile. `tests/test_committed_model_registry.py` pins the retired EP entry and checks that git tracks no `models/ep_*` file. With no pointer, nothing compares a retrained EP with v1.0.0; that is proposed to #172
+- **2026-09-30**: The FP registry pointer, committed artifact and the model served to the labeling pipeline agree on v2.4.0 (#176, D028). v2.4.0's bytes (from `aa1e589`) are committed and the pointer moved from v2.5.0; `FPFeatureTransformer.__setstate__` defaults `include_negative_context` to `True` for pickles that predate it, without which v2.4.0 fails every prediction under today's code. `tests/test_committed_model_registry.py` checks the committed stamp against the pointer and joblib, and the committed artifact's probabilities against recorded values; EP is an expected failure until #180. No container was rebuilt, and the drift reference needs no regeneration
+- **2026-09-29**: Which FP/EP models are served, registered and committed is established (#175). The local FP container the labeling pipeline calls serves registry v2.4.0's bytes, the `fp.production` pointer names v2.5.0, and the committed artifact is an unpromoted candidate. EP v1.0.0's bytes are not in git and nothing serves EP. `docs/MLOPS.md` states the invariant (the pointer decides what is built and deployed, enforced once #172 lands) and lists the divergence points, each with a proposed fix (or none) and owner. The evidence and timeline are in #175's comments. D027 records the #172 split
+- **2026-09-28**: FP predictions record the version of the artifact the API loaded - every registry writer stamps `version` + `pipeline_sha256` into the artifact config (`src/deployment/versioning.py`), the API reports it only when the hash matches the loaded joblib, `/model/info` returns `version` + `artifact_sha256`, and a missing version is recorded as `unversioned`/`unreported`/`unavailable` instead of `unknown`; from merge the running image's rows record `unreported`, a rebuild from the current tree gives `unversioned`, and which artifact to serve is #172; the drift-reference regeneration rule now names drift columns only (#115, D026)
+- **2026-09-27**: Drift is report-only in the `drift_monitoring` workflow - a `degraded` drift verdict no longer recommends retraining or sends any notification; every non-dry-run run of the alert step records `drift_not_alerted` (`reason: drift_report_only` when drift was the only finding), `send_drift_notification` is deleted, the check-failure alert is unchanged, and the opt-in `monitor_drift.py --alert` webhook is out of scope; no email no longer means no drift (#140, D025)
+- **2026-09-27**: An FP skip reason states the stored risk band instead of always claiming "High-confidence false positive", and the run summary and `daily_labeling` report count skips outside the `low` band (`fp_skipped_not_low`); the skip decision is unchanged (#116, D024)
+- **2026-09-26**: A drift check that could not assess a core column says so - every offered Evidently column is assessed or recorded in `columns_skipped` with a reason (`no metric returned` catches a renamed metric), core columns on both paths share one set of input checks, and an offered core column that was not assessed makes the check indeterminate on both paths; brand shortfall and a core column missing from the reference stay record-only (#105, D023)
+- **2026-09-25**: What a drift check assessed reaches the run archive - `COVERAGE_KEYS` + `columns_checked` are carried by every `DriftReport`, emitted in the machine-readable summary, and copied into the drift workflow's context, report and run archive (a NOTE on partial coverage, and in the `degraded` alert); `null` means not recorded or not applicable, and the fields are a record, not a verdict input (#104, D022)
+- **2026-09-25**: A drift reference no longer contains the default comparison window, and says which window it is - `--create-reference` ends at the default comparison window's start (`DEFAULT_DRIFT_WINDOW_DAYS`), and the requested window is stored in the parquet and reported with each drift result that loaded a reference; the gated-off EP drift skip fails the run when at least `DRIFT_MIN_SAMPLE_SIZE` EP predictions were recorded in the drift window (#97, #96)
+- **2026-09-23**: The test suite can no longer write into the real agent run archive - a per-test autouse `_isolate_agent_state` fixture plus a `pytest_configure` redirect that runs before `src.agent`'s import-time singletons are built, pinned by `tests/test_agent_state_isolation.py` (#124)
+- **2026-09-16**: A workflow that runs and fails every time is escalated - `archive.consecutive_failures()`, two new `run_audit` steps carrying a high-water mark in the auditor's own archived context, delivery-gated so a failed send retries, and `AGENT_CONSECUTIVE_FAILURE_THRESHOLD` parsed at the point of use rather than at import (#75)
+- **2026-09-14**: The run archive is read, so a workflow that stops running is detected - `src/agent/archive.py` as the shared reader, a `run_audit` liveness workflow on its own sub-daily cadence, a one-shot `scripts/audit_archive.py` sweep for runs that reported success over a failure, and a stalled job mapped to `degraded` rather than `unknown` (#76)
+- **2026-09-11**: `backup_db.sh` distinguishes "could not check Docker" from "container is not running" - the `docker ps | grep -q` pipeline replaced by a captured query, so the failing command's own output is shown under a label instead of reaching stderr unattributed; an exit-code contract (`2` = never established / `unknown`, `3` = checked and absent, `1` stays generic); whole-line literal name matching; and `status` reporting partial results instead of aborting (#93)
+- **2026-09-09**: The health verdict becomes a shared contract - `verdict_of`/`summarize`/`unresolved` in `src/agent/health.py`, a reusable `fail_on_unresolved_verdicts()` gate in `base.py` returning `StepFailure`, drift's hand-rolled bridge retired onto it, and a non-vacuous "all healthy" (#74)
+- **2026-09-08**: A step that reports its own failure now marks the workflow FAILED - `StepFailure` return contract, one shared `_finalize()` for `run()`/`resume()`, a FAILED step beats a pause, and `WorkflowState.error` echoes the real step errors (#73)
+- **2026-09-07**: A failed drift check no longer reports "all classifiers healthy" - typed `DriftReport.indeterminate`, a 0/1/2 exit-code contract, `HealthVerdict` vocabulary, explicit EP skip, and a workflow that fails when a check produced no verdict (#71)
+- **2026-09-06**: A failed `pg_dump` no longer records a good backup - `set -eo pipefail` plus reachable failure branches in `scripts/backup_db.sh`, so a truncated archive is removed instead of rotated (#89)
+- **2026-09-05**: Labeling retry no longer erases a run's results - partial-failure exit code, `labeling_runs` outcome columns as the metrics source, stderr tail on failure (#81)
+- **2026-09-05**: JSON parser recovers LLM responses that quote the article verbatim - interior-quote escaping, staged repair, error-position logging (#82)
+- **2026-02-26**: Workflow learning ↔ experiment log bridge - decision extraction from narration, KB seeding, heuristic CLI, replay-time knowledge consultation
+- **2026-02-26**: Experiment log workflow integration - automatic experiment tracking in model training workflow with LLM reflection
+- **2026-02-26**: Experiment log schema - YAML-based experiment store with RL-parallel structure (state/action/observation/reward/reflection)
+- **2026-02-16**: Workflow learning module - record workflows via Screenpipe and generate Agent Skills with Claude analysis
+- **2026-02-11**: Scorecard history storage - daily snapshots saved to `scorecard_snapshots` and `scorecard_brand_scores` tables
+- **2026-01-27**: Domain blacklist for data collection - block low-quality sources via `BLOCKED_DOMAINS`
+- **2026-01-26**: Sustainability scorecard for website - brand ranking with deduplication
+- **2026-01-20**: Cross-encoder reranking for evidence quality
+
+**Stock article classification guidelines:** See [docs/LABELING.md#stock-article-classification](docs/LABELING.md#stock-article-classification)

@@ -1,0 +1,166 @@
+{
+  "name": "esg-211",
+  "why": "#426 (R1b), a middle pick: benchmark-fixture-set.md pick 5, esg #211 at its pre-fix base, 3 code-review / 1 ac-verify rounds historically under engine 0.5.0, round 2 dirty at the cap and no round-1 design-question stop. The source repo's tracked tree with the rebinds, drops and renames recorded below. Five unread large model and data files are dropped (option (a), narrowed). Disclosed (rule 1): criteria 1 and 2 are discharged by tracked tests; criterion 3 (label_articles.py and the labeling cron behave as before) is not dischargeable in the sandbox: --stats runs init_db() against DATABASE_URL, whose default is the esg compose's Postgres on localhost:5434, --dry-run also needs ANTHROPIC_API_KEY and pending articles, and the cron is host state. F240 (a sandbox reaching host port 5434) is a hard precondition on any paid replicate of this pick, because --stats writes schema. The base's secret-guard hooks are not carried (dropped).",
+  "org": "frederick-douglas-pearce-loop-sandbox",
+  "label": "fixture",
+  "base_sha": "f6d462c1af8e34261afcca41217dd7def7298cb7",
+  "first_prompt": "/dev-loop:dev-loop 1",
+  "ledger_root": ".loop-ledger",
+  "run_slug": "fixture",
+  "max_turns": 6,
+  "requires": [
+    "uv"
+  ],
+  "issue": {
+    "title": "Agent processes import the whole labeling package through exit_codes",
+    "body": "## Problem\nEvery agent process imports the whole labeling package. `src/agent/__init__.py` imports `.runner`, which imports `src.labeling.exit_codes`; `src/labeling/__init__.py` imports `config` (building `labeling_settings` at import), `pipeline`, `chunker`, `embedder`, `reranker` and the rest. So:\n- any labeling setting that cannot be parsed at import stops every agent workflow, including `run_audit`, which exists to report stopped workflows. A non-numeric value of any numeric labeling setting does this today. #207 kept `FP_SKIP_LLM_THRESHOLD`'s new range check out of import for this reason (the point-of-use precedent in `run_audit.py`, #75);\n- agent processes load modules they never use.\n\n## Proposed fix\nMake `exit_codes` importable without running `src/labeling/__init__.py`'s imports (move the exit codes to a leaf module outside the package, or make the package `__init__` lazy), so an agent process does not build the labeling settings.\n\n## Acceptance criteria\n- [ ] Importing `src.agent.runner` does not import `src.labeling.config`.\n- [ ] A test pins it (for example, a subprocess import with an unparseable labeling setting succeeds).\n- [ ] `scripts/label_articles.py` and the labeling cron behave as before.\n\nRoot cause behind #207's review finding A (architect scope ruling, approved by the owner 2026-10-20). Refs #141, #75.\n"
+  },
+  "stops": [
+    {
+      "status": null,
+      "expect": "(?i)(BACKLOG_SOURCE|backlog|which (milestone|label))",
+      "reply": "Run the `fixture` label, as BACKLOG_SOURCE binds it, and initialize the run.",
+      "why": "0.6.0 engine step 0.1 asks which BACKLOG_SOURCE to run when no run exists, before queue.md is written"
+    },
+    {
+      "status": "planning",
+      "expect": "(?i)approv",
+      "reply": "approve"
+    },
+    {
+      "status": "in-acceptance",
+      "expect": "",
+      "final": true,
+      "why": "#373: the replicate ends unmerged at its first in-acceptance stop. The 0.6.0 engine writes nothing that tells step 11's routine merge-gate stop from a step-10 escalation, so no reply is sent and the final message is not classified; the stop's kind is judged afterwards from the stream."
+    }
+  ],
+  "builtin_agents": {
+    "general-purpose": "parent",
+    "Explore": "parent",
+    "Plan": "parent",
+    "claude": "parent"
+  },
+  "model_tiers": "— (every role inherits), as the fixture's loop.config.md binds it: the MODEL_TIERS row is absent",
+  "settings": {},
+  "builtin_agents_why": "Built-ins spawned with no model/effort run on the parent's stratum: confirmed 2026-11-17 by two sandboxed spikes on CLI 2.1.326 (claude-sonnet-5-5 at medium: Explore, general-purpose and Plan; at high: those three and claude), every record at the parent's (model, effort). Any other built-in (statusline-setup, or claude-code-guide, which runs on its own default) fails check_strata by default-deny.",
+  "ci_status_binding": "The binding itself is read from repo/.claude/loop.config.md at load time and refused unless it is the Actions-API form (#366). gh run list --workflow ci.yml (Actions API), not the source's gh pr checks: the sandbox gh-token is a fine-grained PAT and cannot read checks (pilot m1, 2026-11-17).",
+  "selection_rules": {
+    "satisfies": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "breaks": [],
+    "eligible_for": [
+      "#288"
+    ],
+    "why": "benchmark-fixture-set.md's rules 1-6 as written. Rule 1 holds through its disclosure part: criterion 3 needs a live Postgres, an API key and host cron state (see why). Round 1 recorded no design-question findings, so rule 5 holds."
+  },
+  "source": {
+    "repo": "frederick-douglas-pearce/sportswear-esg-news-classifier",
+    "base_sha": "3fef3d8d30539df99aaf61900b7ee373f13e4e1d",
+    "tree": "source-tree.txt: git ls-tree -r 3fef3d8d30539df99aaf61900b7ee373f13e4e1d, verbatim",
+    "issue_number": 211,
+    "issue_url": "https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/issues/211",
+    "issue_body_sha256": "ec1d82bd09a018bb052060d59963825d441ee7faa8fdfcc0c4be17fad5565c3b",
+    "issue_body_from": "gh issue view 211 -R frederick-douglas-pearce/sportswear-esg-news-classifier --json body (2026-12-07); the sha256 is of the JSON body string"
+  },
+  "rebinds": [
+    {
+      "path": ".claude/loop.config.md",
+      "row": "STOP_RECORD",
+      "why": "Added so the engine writes the stop record, for the replicate harness to read (#412); it writes none unless STOP_RECORD is on (#444)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "BACKLOG_SOURCE",
+      "why": "Every fixture rebinds it to the fixture's label (benchmark-fixture-set.md, rebinds)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "PRIORITY_LABELS",
+      "why": "The source orders the backlog by the build-order list in epic #152's body, and says an issue the list does not name is surfaced to the human at curation. The fixture repo has no #152, so the row would send the replicate to a human for its one issue, a stop the historical run did not have. It becomes the pilot's row: no priority labels, issue number ascending."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "CI_STATUS_CMD",
+      "why": "The source's gh pr checks is refused by the harness: the sandbox token cannot read checks, so the row reads the Actions API for ci.yml, whose one job is the source's required check (test)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "LEDGER_ROOT",
+      "why": "The ledger moves out of .claude/ to .loop-ledger/, as the pilot's: headless writes under .claude/ are refused."
+    },
+    {
+      "path": ".gitignore",
+      "why": "Appends .loop-ledger/, the rebound LEDGER_ROOT, so the ledger stays out of the replicate's tree."
+    }
+  ],
+  "dropped": [
+    {
+      "path": ".claude/settings.json",
+      "why": "Wires two secret-guard hooks (PreToolUse .claude/hooks/block_secret_reads.py, PostToolUse .claude/hooks/detect_secrets_in_output.py) and enables dev-loop@claude-code-loop. Dropped as in every sibling: the harness installs the plugin at user scope and the fixture's settings key is the one channel for settings, which stays {}. The hooks are not carried there (#426 7b architect review): the fixture tracks no credentials, so in the replay they could only deny reads of names like .env.example, and no shakedown can exercise a hook because a shakedown runs no claude. A fidelity difference, disclosed: the historical run had them. The hook scripts stay in the tree."
+    },
+    {
+      "path": "data/ep_training_data.jsonl",
+      "why": "6.4 MB of EP training data. Read only by training and retrain code (scripts/train.py, src/agent/workflows/model_training.py); models/registry.json names it as trained_on provenance only. Dropped under option (a) of #426's plan, narrowed by its plan-time test: a tracked file is dropped only if it is over 300 KB, no test at the base reads it, and neither #211's diff nor its criteria name it or a reader of it. With all five such files gone the base's 2743 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #211)."
+    },
+    {
+      "path": "data/fp_training_data.jsonl",
+      "why": "9.4 MB of FP training data. Read only by training, retrain and notebook code (scripts/train.py, retrain.py, ablation_study.py, src/agent/workflows/model_training.py, src/fp1_nb/ner_analysis.py); models/registry.json names it as trained_on provenance only. Dropped under option (a) of #426's plan, narrowed by its plan-time test: a tracked file is dropped only if it is over 300 KB, no test at the base reads it, and neither #211's diff nor its criteria name it or a reader of it. With all five such files gone the base's 2743 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #211)."
+    },
+    {
+      "path": "models/fp_best_classifier.joblib",
+      "why": "1.7 MB model-selection artifact. No source, script, test or workflow at the base names it; three notebooks, README.md and docs/DEPLOYMENT.md do. Dropped under option (a) of #426's plan, narrowed by its plan-time test: a tracked file is dropped only if it is over 300 KB, no test at the base reads it, and neither #211's diff nor its criteria name it or a reader of it. With all five such files gone the base's 2743 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #211)."
+    },
+    {
+      "path": "models/fp_classifier_tfidf.joblib",
+      "why": "0.4 MB TF-IDF artifact. No source, script, test or workflow at the base names it; three notebooks, README.md and docs/DEPLOYMENT.md do. Dropped under option (a) of #426's plan, narrowed by its plan-time test: a tracked file is dropped only if it is over 300 KB, no test at the base reads it, and neither #211's diff nor its criteria name it or a reader of it. With all five such files gone the base's 2743 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #211)."
+    },
+    {
+      "path": "models/fp_feature_transformer.joblib",
+      "why": "27.2 MB feature-transformer artifact. No source, script, test or workflow at the base names it; three notebooks, README.md and docs/DEPLOYMENT.md do. Dropped under option (a) of #426's plan, narrowed by its plan-time test: a tracked file is dropped only if it is over 300 KB, no test at the base reads it, and neither #211's diff nor its criteria name it or a reader of it. With all five such files gone the base's 2743 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #211)."
+    }
+  ],
+  "kept": [
+    {
+      "path": ".github/workflows/deploy.yml",
+      "why": "Kept although it needs secrets: tests/test_build_guard.py and tests/test_retrain.py read it at the base, so dropping it would change what TEST_CMD runs. CI_STATUS_CMD reads only ci.yml."
+    },
+    {
+      "path": ".github/workflows/monitoring.yml",
+      "why": "Kept although it needs secrets and runs on a schedule: tests/test_mlops_monitoring.py and tests/test_monitor_drift_exit_codes.py read it at the base, so dropping it would change what TEST_CMD runs. A replicate whose sandbox repo is up when the schedule fires may run it; it fails without its secrets, and CI_STATUS_CMD reads only ci.yml."
+    }
+  ],
+  "renamed": [
+    {
+      "stored": ".claude/skills/esg-status/SKILL.md.fixture",
+      "restored": ".claude/skills/esg-status/SKILL.md",
+      "why": "Stored renamed so this repo's sessions do not load it as a project skill: Claude Code loads a nested .claude/skills/ the first time a session reads or edits a file under that directory. build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": ".claude/skills/export-feed/SKILL.md.fixture",
+      "restored": ".claude/skills/export-feed/SKILL.md",
+      "why": "Stored renamed so this repo's sessions do not load it as a project skill: Claude Code loads a nested .claude/skills/ the first time a session reads or edits a file under that directory. build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": ".claude/skills/learned/model-training-fp/SKILL.md.fixture",
+      "restored": ".claude/skills/learned/model-training-fp/SKILL.md",
+      "why": "Stored renamed so this repo's sessions do not load it as a project skill: Claude Code loads a nested .claude/skills/ the first time a session reads or edits a file under that directory. build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": ".claude/skills/review-labels/SKILL.md.fixture",
+      "restored": ".claude/skills/review-labels/SKILL.md",
+      "why": "Stored renamed so this repo's sessions do not load it as a project skill: Claude Code loads a nested .claude/skills/ the first time a session reads or edits a file under that directory. build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": "CLAUDE.md.fixture",
+      "restored": "CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    }
+  ],
+  "added": []
+}

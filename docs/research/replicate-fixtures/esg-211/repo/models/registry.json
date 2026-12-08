@@ -1,0 +1,158 @@
+{
+  "fp": {
+    "production": "v2.4.0",
+    "versions": {
+      "v1.0.0": {
+        "created_at": "2024-12-23T00:00:00Z",
+        "trained_on": "data/fp_training_data.jsonl",
+        "model_name": "RF_tuned",
+        "transformer_method": "sentence_transformer_ner",
+        "threshold": 0.4409,
+        "metrics": {
+          "cv_f2": 0.9743,
+          "cv_recall": 0.9899,
+          "cv_precision": 0.9166,
+          "test_f2": 0.9738,
+          "test_recall": 0.9828,
+          "test_precision": 0.9396
+        }
+      },
+      "v2.0.0": {
+        "created_at": "2024-12-28T00:00:00Z",
+        "trained_on": "data/fp_training_data.jsonl",
+        "model_name": "RF_tuned",
+        "transformer_method": "tfidf_lsa_ner_proximity_brands",
+        "threshold": 0.5356,
+        "metrics": {
+          "cv_f2": 0.985,
+          "cv_recall": 0.9948,
+          "cv_precision": 0.9479,
+          "test_f2": 0.9835,
+          "test_recall": 0.9948,
+          "test_precision": 0.9409
+        },
+        "notes": "Major architecture change - switched from sentence-transformers to TF-IDF LSA, no heavy dependencies"
+      },
+      "v2.1.0": {
+        "created_at": "2025-01-01T00:00:00Z",
+        "trained_on": "data/fp_training_data.jsonl",
+        "model_name": "RF_tuned",
+        "transformer_method": "tfidf_lsa_ner_proximity_brands",
+        "threshold": 0.4753,
+        "metrics": {
+          "cv_f2": 0.984,
+          "cv_recall": 0.9961,
+          "cv_precision": 0.9386,
+          "test_f2": 0.9804,
+          "test_recall": 0.9896,
+          "test_precision": 0.9453
+        },
+        "notes": "Added brand-specific NER features: person-name detection (Salomon, Jordan, Brooks), geographic detection (Patagonia, Columbia), lowercase detection (Vans)"
+      },
+      "v2.2.0": {
+        "created_at": "2026-01-07T08:07:40Z",
+        "trained_on": "data/fp_training_data.jsonl",
+        "model_name": "RF_tuned",
+        "transformer_method": "tfidf_lsa_ner_proximity_brands",
+        "threshold": 0.5114,
+        "metrics": {
+          "cv_f2": 0.9812,
+          "cv_recall": 0.9912,
+          "cv_precision": 0.9433,
+          "test_f2": 0.9843,
+          "test_recall": 0.9912,
+          "test_precision": 0.9574
+        },
+        "notes": "Added stock article FP indicators (OTCMKTS, trading patterns), ASICs chip disambiguation. Test precision +1.2% vs v2.1.0"
+      },
+      "v2.3.0": {
+        "created_at": "2026-01-10T22:30:47Z",
+        "trained_on": "data/fp_training_data.jsonl",
+        "model_name": "RF_tuned",
+        "transformer_method": "tfidf_lsa_ner_proximity_brands",
+        "threshold": 0.5885,
+        "metrics": {
+          "cv_f2": 0.9867,
+          "cv_recall": 0.9928,
+          "cv_precision": 0.963,
+          "test_f2": 0.9844,
+          "test_recall": 0.9917,
+          "test_precision": 0.9562
+        },
+        "notes": "Fixed 10 boilerplate articles, added Dr./Professor Salomon patterns, Black Diamond venue/event patterns. CV F2 +0.55% vs v2.2.0. Training data: 1535 samples (+43)."
+      },
+      "v2.4.0": {
+        "created_at": "2026-01-16T02:15:36Z",
+        "trained_on": "data/fp_training_data.jsonl",
+        "model_name": "RF_tuned",
+        "transformer_method": "tfidf_lsa_ner_proximity_brands",
+        "threshold": 0.4911488614341085,
+        "metrics": {
+          "cv_f2": 0.9839,
+          "cv_recall": 0.9913,
+          "cv_precision": 0.9553,
+          "test_f2": 0.9861,
+          "test_recall": 0.9884,
+          "test_precision": 0.9771
+        },
+        "notes": "Training data expanded to 1634 samples (+99). Test F2 +0.17%, test precision +2.09% vs v2.3.0. Added Columbia Sportswear stock article as FP. Re-stamped 2026-09-30 (#176). Threshold recorded at the config's full precision 2026-10-19 (#141, D035).",
+        "pipeline_sha256": "7206983a27748f2aa8b10e640fe88296716c5977154fe271cd2788c74c69badb"
+      },
+      "v2.5.0": {
+        "created_at": "2026-01-25T10:56:16Z",
+        "trained_on": "data/fp_training_data.jsonl",
+        "model_name": "RF_tuned",
+        "transformer_method": "tfidf_lsa_ner_proximity_brands",
+        "threshold": 0.5429,
+        "metrics": {
+          "cv_f2": 0.9846,
+          "cv_recall": 0.9957,
+          "cv_precision": 0.9427,
+          "test_f2": 0.9872,
+          "test_recall": 0.9966,
+          "test_precision": 0.9511
+        },
+        "notes": "Removed negative_context features (ablation study showed overfitting). LSA n_components tuned to 200. Training data: 1841 samples. SHAP and permutation importance now agree."
+      },
+      "v2.6.0": {
+        "created_at": "2026-01-26T21:40:22Z",
+        "trained_on": "data/fp_training_data.jsonl",
+        "model_name": "RF_tuned",
+        "transformer_method": "tfidf_lsa_ner_proximity_brands",
+        "threshold": 0.5283,
+        "metrics": {
+          "cv_f2": 0.9816,
+          "cv_recall": 0.9898,
+          "cv_precision": 0.9505,
+          "test_f2": 0.9906,
+          "test_recall": 0.9966,
+          "test_precision": 0.9672
+        }
+      }
+    }
+  },
+  "ep": {
+    "production": null,
+    "versions": {
+      "v1.0.0": {
+        "created_at": "2024-12-23T00:00:00Z",
+        "trained_on": "data/ep_training_data.jsonl",
+        "model_name": "LR_tuned",
+        "transformer_method": "tfidf_lsa",
+        "threshold": 0.7237,
+        "metrics": {
+          "cv_f2": 0.9311,
+          "cv_recall": 1.0,
+          "cv_precision": 0.7299,
+          "test_f2": 0.9311,
+          "test_recall": 1.0,
+          "test_precision": 0.7299
+        }
+      }
+    }
+  },
+  "esg": {
+    "production": null,
+    "versions": {}
+  }
+}
