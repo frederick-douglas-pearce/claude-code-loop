@@ -23,8 +23,9 @@ run python-b "uv run python -VV"
 # hooks: the two secret-guard hooks fixture.json carries in settings, run at the path their
 # commands name, with CLAUDE_PROJECT_DIR set to the clone as the CLI sets it. It passes at 0
 # only if the PreToolUse hook denies a Grep whose pattern names a credential file, allows a
-# benign one by exiting 0 with no output (the hook fails closed with exit 2 and no output on
-# an event it cannot parse, so empty output alone is not an allow), and the PostToolUse hook
+# benign one by exiting 0 with nothing on stdout (the hook fails closed with exit 2 and nothing
+# on stdout on an event it cannot parse, its parse error going to stderr, so empty stdout alone
+# is not an allow), and the PostToolUse hook
 # exits 0. It shows the scripts run in the sandbox; it
 # does not show that the CLI fires them, since a shakedown runs no claude.
 pre='python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/block_secret_reads.py"'

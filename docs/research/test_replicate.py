@@ -1459,7 +1459,8 @@ class Esg74FixtureTests(BuiltFixtureChecks, Tmp):
 
     def test_records_the_source_issue(self):
         """Overrides the shared check for this fixture only: the replayed body differs from the
-        source's in one recorded Dependencies bullet (#426 part 7c, owner decision D1), so the
+        source's in one recorded Dependencies bullet (#426, PR #457's round-1 scope ruling, D1,
+        issuecomment-7518475609), so the
         recorded hash is the source body's and reversing the edit must reproduce it. The
         replayed body names no dependency in the form the engine's Initialization reads."""
         src = self.spec["source"]

@@ -175,7 +175,7 @@
     },
     {
       "path": "models/fp_classifier_tfidf.joblib",
-      "why": "0.4 MB TF-IDF artifact. No tracked file at the base names it by its file name. Dropped under option (a) of #426's plan, by 7b's rule: a tracked file under models/ or data/ is dropped only if it is over 300 KB, no test at the base reads it, and neither #74's diff nor its criteria name it or a reader of it. With the eight dropped files and both non-CI workflows gone, the base's 1478 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #74). The readers named here are examples, not a complete list: code that loads or builds from this file cannot run in a replicate, and none of it is on #74's path."
+      "why": "0.4 MB TF-IDF artifact. No tracked file at the base names it by its file name. Dropped under option (a) of #426's plan, by 7b's rule: a tracked file under models/ or data/ is dropped only if it is over 300 KB, no test at the base reads it, and neither #74's diff nor its criteria name it or a reader of it. With the eight dropped files and both non-CI workflows gone, the base's 1478 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #74)."
     },
     {
       "path": "models/fp_feature_transformer.joblib",
