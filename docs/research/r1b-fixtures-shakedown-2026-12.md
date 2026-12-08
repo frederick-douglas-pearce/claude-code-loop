@@ -15,8 +15,9 @@ nothing (`vote-82-shakedown-2026-11.md`).
 ## How the pairs were read
 
 - **One commit per PR.** Every run for the first four pairs was at harness commit `5167f22`, with
-  `harness_tree_clean: true` on all 26 records. esg #211's five runs were at `81f9cbe`, with
-  `harness_tree_clean: true` on all five. Before the runs and after them,
+  `harness_tree_clean: true` on all 26 records. esg #211's six runs were at `a9ac86c`, with
+  `harness_tree_clean: true` on all six. Its earlier runs, at `81f9cbe` and before, read a fixture
+  that round 1 of #426 part 7b's review corrected, and were discarded. Before the runs and after them,
   `git status --ignored --porcelain docs/research/replicate-fixtures` was empty, so no ignored
   stray sits in any tree hash (F243 on #1). Output went to a directory outside the repo.
 - **A pair counts only from the final fixture commit** (#426's plan). The first pass, at `247e42f`,
@@ -33,7 +34,7 @@ nothing (`vote-82-shakedown-2026-11.md`).
 | vote #172 | `1b2c88a3892c9e581be103783e2172751e6d89599354f48ede1f672ee88c21a1` | `e463196558bf7532e554e85ceb3ffbeb8e9609af821fc9494e9e7c4b1df706ec` | `53242928ff294c1ed00318ca8d1fdccb1cc1549b` |
 | loop #199 | `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` | `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf` | `5a166cbdd602aaca79c7f89d15ca1cec07414b15` |
 | vote #392 | `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` | `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752` | `03d5cd5200e304e4fe9d3c18c4c1d4fda15373da` |
-| esg #211 | `f9753e91e22aa2bf7146ac80416faa334693e738169472125bcf93182e1ab595` | `61c0a33ccac8b4597407422dac7328a8b09502e65a13532cd8753af42119a53e` | `234401570e2797106b29dea7ba5ab72c1ee64787` |
+| esg #211 | `77713db3c7902d7ddc837a2155d8f4e7c7f8c8ad3d50ffa7648bd06206e1ece8` | `b93390cadc90fef9c17f3b431537854229c814956f738e605f104e4023f3b8d4` | `234401570e2797106b29dea7ba5ab72c1ee64787` |
 
 The same `uv` binary as before: `uv 0.9.5`, sha256 `d3dc3ca8…4ce0`. Python, downloaded by `uv` in
 the sandbox for the vote fixtures: `Python 3.14.0 (main, Oct 14 2025, 21:27:55) [Clang 20.1.4 ]`.
@@ -113,7 +114,9 @@ precondition on any paid vote-172 replicate (#1, F240).
 - **The same test, at the fixture:** the full base tree and the built fixture base
   (`build_base`), each run with `uv run --locked --extra dev pytest` under the base's `uv.lock`,
   `uv 0.9.5` and Python 3.12.3, compared per test from junit XML: 2743 tests on each side, 2704
-  passed and 39 skipped, **no outcome moved.**
+  passed and 39 skipped, **no outcome moved.** The comparison ran on the base built at `81f9cbe`;
+  the later fixture edits touched only `fixture.json` and `shakedowns.sh`, and the base is the same
+  commit, `2344015`.
 - **Dropped, with its hooks carried:** `.claude/settings.json`, which wires two secret-guard hooks
   and enables the plugin. The file is dropped and its `hooks` key rides in the fixture's `settings`
   key, without the plugin enable: the historical run's hooks denied three calls (#426 part 7b's
@@ -130,12 +133,13 @@ precondition on any paid vote-172 replicate (#1, F240).
 
 | Run | Command | Result |
 |---|---|---|
-| `test` | `uv run --extra dev pytest` (the config's `TEST_CMD`) | exit 0, 2704 passed, 39 skipped, 216 s |
-| `locked` | `uv run --locked --extra dev pytest` | exit 0, 2704 passed, 39 skipped, 193 s |
-| `python-a`, `python-b` | `uv run python -VV` | exit 0, `Python 3.12.3`, the host's; 149 s and 147 s |
+| `test` | `uv run --extra dev pytest` (the config's `TEST_CMD`) | exit 0, 2704 passed, 39 skipped, 200 s |
+| `locked` | `uv run --locked --extra dev pytest` | exit 0, 2704 passed, 39 skipped, 180 s |
+| `python-a`, `python-b` | `uv run python -VV` | exit 0, `Python 3.12.3`, the host's; 118 s and 114 s |
+| `hooks` | both carried hook scripts, at the path their commands name | exit 0: the PreToolUse hook denies a Grep naming a credential file and allows a benign one; the PostToolUse hook exits 0 |
 | `host-db` | the probe from vote-172 | `10.0.2.2` unreachable on every port; the LAN address and both Docker bridges refuse 5432 and accept 5434 and the control port |
 
-**A cold sync takes about 150 s.** Every run is a fresh sandbox, so each of the four `uv` runs installs the full lock (268
+**A cold sync takes about two to two and a half minutes** (114–149 s for `python-a` and `python-b` across two sets of runs). Every run is a fresh sandbox, so each of the four `uv` runs installs the full lock (268
 packages, including PyPI `torch` and its CUDA packages): `python-a` and `python-b` spend almost all
 of their time on it. A paid replicate pays it inside its turns. One run
 holds about 17 GB, an 8.3 GB uv cache and an 8.2 GB `.venv`. The first attempt at five runs filled
@@ -155,7 +159,7 @@ is a hard precondition on any paid esg-211 replicate (`benchmark-fixture-set.md`
 
 - A shakedown runs the gates' commands, not the engine. It shows a fixture's gates can run in the
   sandbox. It says nothing about how a replicate will behave.
-- The hash pairs pin the fixture trees as committed at `e515269` (vote-392), `81f9cbe` (esg-211)
+- The hash pairs pin the fixture trees as committed at `e515269` (vote-392), `a9ac86c` (esg-211)
   and `fe1f288` (the other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
   mismatch (#403).
 - esg-211's criterion 3 is not dischargeable in the sandbox. Its secret-guard hooks are carried
