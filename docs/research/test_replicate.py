@@ -1137,6 +1137,15 @@ class RosterAndMemoryTests(Tmp):
         self.assertIn("roster/pm.md: differs from the pilot's", breaks)
         self.assertIn("roster_extra 'pm.md' is a pilot file", breaks)
 
+    def test_naming_a_memory_file_does_not_excuse_it(self):
+        """roster_extra excuses roster/ files only: memory/ stays the pilot's exactly, even
+        for a file the key names (#426 acceptance gate, the h-memory-extra-excused survivor)."""
+        d = self.fixture()
+        (pathlib.Path(d) / "memory" / "x.md").write_text("x")
+        spec = {"roster_extra": [{"name": "x.md", "why": "named, but in memory/"}]}
+        self.assertIn("memory/x.md: not the pilot's and not named in roster_extra",
+                      roster_and_memory_breaks(d, spec))
+
     def test_a_missing_pilot_file_fails_even_with_the_key(self):
         spec = {"roster_extra": [{"name": "ba.md", "why": "the base names it"}]}
         breaks = roster_and_memory_breaks(self.fixture(["ba.md"], drop=["pm.md"]), spec)
