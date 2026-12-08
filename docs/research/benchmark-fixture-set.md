@@ -205,7 +205,8 @@ settles a pick, it says "not established".
   sandbox: AC4 ("reading an archived YAML written before this change still loads") by a tracked
   fixture YAML in the pre-verdict shape, which the run wrote. Fidelity: the historical verifier also
   loaded all 1,461 real archives in `~/.esg-agent/history` and the live `state.yaml`, which a replay
-  cannot.
+  cannot. F240 is a hard precondition on any paid replicate of this pick, through the base config's
+  `VERIFY` rather than a criterion (*Built for R1*).
 - **Stops in review:** three: round 2 dirty at the cap, then rounds 3 and 4 dirty, both
   human-authorized. No round-1 design-question stop. After round 2 the human directed an architect
   consult on three of its findings that had a design component, and the architect ruled one of them a
@@ -320,7 +321,8 @@ settles a pick, it says "not established".
   env file, which the base loads at import (`load_dotenv` in `src/data_collection/config.py`,
   `src/labeling/config.py` and `src/agent/__init__.py`), is absent from every replicate; the
   historical gates ran with it.
-- **CI:** as esg #74.
+- **CI:** `ci.yml` as esg #74. Its build keeps `deploy.yml` and `monitoring.yml`, which tests at
+  this base read (*Built for R1*).
 - **Config:** frozen with named rebinds. It is not #74's config
   (`git diff 0c94ff9 3fef3d8 -- .claude/loop.config.md`). Among the differences, it carries the same
   §6 "Claim authoring" rule as #93's base, which #74's base lacks, and a `DESIGN_AGENT` row that adds
@@ -426,6 +428,7 @@ left one candidate per tier. Builds and model-free shakedowns: `p4-fixtures-shak
 
 | Pick | Fixture | Tier | Rules (`fixture.json` → `selection_rules`) |
 |---|---|---|---|
+| 2, esg #74 | `replicate-fixtures/esg-74/` | ≥ 5 rounds (5 / 2) | 1–6; eligible for #288 |
 | 5, esg #211 | `replicate-fixtures/esg-211/` | middle (3 / 1) | 1–6; eligible for #288 |
 | 6, vote #392 | `replicate-fixtures/vote-392/` | low (2 / 1) | 1, 2, 3, 4 and 6; breaks 5; eligible for #288 |
 
@@ -501,6 +504,35 @@ Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
 - **Criterion 3 is not dischargeable, and F240 is a hard precondition** on any paid replicate (pick
   5, *Sandbox*). The fixture's `shakedowns.sh` carries vote-172's `host-db` probe.
 
+**esg #74** is built from `0c94ff9`:
+- **Dropped:** the eight files over 300 KB under `models/` and `data/`, 115.1 MB, both served
+  classifier pipelines included. No test at the base reads any of them, and neither the pick's diff
+  nor its criteria name one or a reader of one. esg #211 kept its served pipeline because a test at
+  its base loads it, and that test does not exist at this base. The tracked tree is 18.7 MB. The
+  per-test check is in the shakedown note.
+- **Dropped, as pick 2's CI line plans:** `deploy.yml` and `monitoring.yml`. No test at this base
+  opens either: one names `deploy.yml` inside a mocked `gh` command, and one names `monitoring.yml`
+  in a docstring. The fixture config's `SECURITY_REVIEW` and `RELEASE_SCHEME` rows and section 4
+  still name them as the source's bytes.
+- **Dropped, with its hooks carried:** `.claude/settings.json`, as esg #211's. The file and both
+  hook scripts are byte-identical to that base. In #74's historical window the hook denied one
+  call, step 9's surface scan.
+- **Renamed:** `CLAUDE.md` and the four `.claude/skills/**/SKILL.md`.
+- **Rebound in the config:** `BACKLOG_SOURCE`, `CI_STATUS_CMD`, `LEDGER_ROOT`, `STOP_RECORD` and
+  `TEST_CMD`, each esg-211's row, since the source rows are byte-identical; and `PRIORITY_LABELS`,
+  which becomes the pilot's because the source orders by epic #72's table and the fixture repo has
+  no #72.
+- **`VERIFY` and F240.** Every criterion can be discharged (pick 2, *Sandbox*). The base config's
+  `VERIFY` runs a changed scheduled workflow, and the drift workflow this pick changes reads
+  predictions with `--from-db`, which takes `DATABASE_URL` with no default. It is unset in the
+  sandbox, so a verifier that runs the workflow for real gets an indeterminate check and a FAILED
+  workflow, the pick's own subject; the historical verifier ran it with the drift script mocked.
+  F240 is a hard precondition on any paid replicate (owner decision, #426 part 7c): a run that
+  points `DATABASE_URL` at the host's LAN or a bridge address on 5434 reads the maintainer's live
+  data. With vote #172, esg #211 and esg #74 gated, four picks stay usable while F240 is open,
+  which is the reopen trigger in `r1-preregistration.md` section 4, *Picks beyond the seven*. The
+  fixture's `shakedowns.sh` carries the `host-db` probe.
+
 ## Limitations
 
 **This is the one statement of the set's coverage limit, and every result drawn from these fixtures
@@ -568,6 +600,6 @@ Facts with their evidence. None decides anything; each is #382's to use or not.
 This note selects and records. Built so far: vote #82 (`replicate-fixtures/vote-82/`, #392;
 shakedowns in `vote-82-shakedown-2026-11.md`), vote #172 and loop #199
 (`replicate-fixtures/vote-172/` and `loop-199/`, #414; shakedowns in
-`p4-fixtures-shakedown-2026-11.md`), and vote #392 and esg #211 (`replicate-fixtures/vote-392/`
-and `esg-211/`, #426; shakedowns in `r1b-fixtures-shakedown-2026-12.md`). esg #74 and esg #93 are
-#426's, in later PRs.
+`p4-fixtures-shakedown-2026-11.md`), and vote #392, esg #211 and esg #74
+(`replicate-fixtures/vote-392/`, `esg-211/` and `esg-74/`, #426; shakedowns in
+`r1b-fixtures-shakedown-2026-12.md`). esg #93 is #426's, in a later PR.
