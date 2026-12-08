@@ -1376,6 +1376,14 @@ class Esg211FixtureTests(BuiltFixtureChecks, Tmp):
         sh = pathlib.Path(ESG211, "shakedowns.sh").read_text()
         self.assertIn("test_cmd='uv run --extra dev pytest'", sh)
 
+    def test_hashes_are_pinned(self):
+        """Pins esg #211's pair as R1's pre-registration registers it (section 2, read from
+        r1b-fixtures-shakedown-2026-12.md), so an edit to this fixture fails here."""
+        self.assertEqual(self.spec["fixture_sha256"],
+                         "f9753e91e22aa2bf7146ac80416faa334693e738169472125bcf93182e1ab595")
+        self.assertEqual(self.spec["fixture_tree_sha256"],
+                         "61c0a33ccac8b4597407422dac7328a8b09502e65a13532cd8753af42119a53e")
+
 class MarketplaceTreeTests(Tmp):
     def test_build_base_over_this_repos_archive_is_its_tree(self):
         """`run` builds the marketplace with build_base over `git archive <pin>` and,

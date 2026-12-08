@@ -1,4 +1,4 @@
-# The vote #392 fixture, and fresh shakedowns of vote #82, vote #172 and loop #199 (#426, 2026-12-07)
+# The vote #392 and esg #211 fixtures, and fresh shakedowns of vote #82, vote #172 and loop #199 (#426, 2026-12-07)
 
 #426 builds R1's remaining fixtures and registers each pick's hashes in `r1-preregistration.md`
 section 2. This note covers its first PR:
@@ -7,14 +7,16 @@ section 2. This note covers its first PR:
   trees;
 - it records the hash pair each of the four registers.
 
-esg #74, esg #93 and esg #211 come in later #426 PRs. A shakedown runs one command in the replicate
+A second PR (#426 part 7b) builds esg #211, pick 5, and records its pair (*esg #211: a middle pick*
+below). esg #74 and esg #93 come in later #426 PRs. A shakedown runs one command in the replicate
 sandbox with no model, no credentials and no GitHub repos (`replicate.py shakedown`), so it costs
 nothing (`vote-82-shakedown-2026-11.md`).
 
 ## How the pairs were read
 
-- **One commit for every run.** Every run below was at harness commit `5167f22`, with
-  `harness_tree_clean: true` on all 26 records. Before the runs and after them,
+- **One commit per PR.** Every run for the first four pairs was at harness commit `5167f22`, with
+  `harness_tree_clean: true` on all 26 records. esg #211's five runs were at `81f9cbe`, with
+  `harness_tree_clean: true` on all five. Before the runs and after them,
   `git status --ignored --porcelain docs/research/replicate-fixtures` was empty, so no ignored
   stray sits in any tree hash (F243 on #1). Output went to a directory outside the repo.
 - **A pair counts only from the final fixture commit** (#426's plan). The first pass, at `247e42f`,
@@ -31,6 +33,7 @@ nothing (`vote-82-shakedown-2026-11.md`).
 | vote #172 | `1b2c88a3892c9e581be103783e2172751e6d89599354f48ede1f672ee88c21a1` | `e463196558bf7532e554e85ceb3ffbeb8e9609af821fc9494e9e7c4b1df706ec` | `53242928ff294c1ed00318ca8d1fdccb1cc1549b` |
 | loop #199 | `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` | `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf` | `5a166cbdd602aaca79c7f89d15ca1cec07414b15` |
 | vote #392 | `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` | `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752` | `03d5cd5200e304e4fe9d3c18c4c1d4fda15373da` |
+| esg #211 | `f9753e91e22aa2bf7146ac80416faa334693e738169472125bcf93182e1ab595` | `61c0a33ccac8b4597407422dac7328a8b09502e65a13532cd8753af42119a53e` | `234401570e2797106b29dea7ba5ab72c1ee64787` |
 
 The same `uv` binary as before: `uv 0.9.5`, sha256 `d3dc3ca8…4ce0`. Python, downloaded by `uv` in
 the sandbox: `Python 3.14.0 (main, Oct 14 2025, 21:27:55) [Clang 20.1.4 ]`. loop-199 uses the
@@ -95,13 +98,62 @@ port. The host's LAN address and both Docker bridges refuse 5432, and accept 543
 port. A Postgres published on the host is still reachable from a replicate, which remains a hard
 precondition on any paid vote-172 replicate (#1, F240).
 
+## esg #211: a middle pick
+
+- **Source:** `frederick-douglas-pearce/sportswear-esg-news-classifier` at
+  `3fef3d8d30539df99aaf61900b7ee373f13e4e1d`. The source tree has 408 files; `repo/` holds 402.
+- **Dropped, by a test before the build:** five large files that no test reads and that neither the
+  pick's diff nor its criteria name, nor any reader of them (`fixture.json` → `dropped`, 45.1 MB).
+  #426's plan first proposed dropping all of `models/` and `data/`. Run with esg's own environment
+  on a copy of the base, that moved nine of 2743 per-test outcomes: eight tests in
+  `tests/test_committed_model_registry.py` load the served pipeline joblib, `registry.json` and its
+  config, and one in `tests/test_mlops_monitoring.py` skips without
+  `data/reference/fp_reference.parquet`. The five-file drop moved none.
+- **The same test, at the fixture:** the full base tree and the built fixture base
+  (`build_base`), each run with `uv run --locked --extra dev pytest` under the base's `uv.lock`,
+  `uv 0.9.5` and Python 3.12.3, compared per test from junit XML: 2743 tests on each side, 2704
+  passed and 39 skipped, **no outcome moved.**
+- **Dropped with its hooks:** `.claude/settings.json`, which wires two secret-guard hooks and enables
+  the plugin. The fixture's `settings` key is `{}`; the hook scripts stay in the tree.
+- **Kept:** `deploy.yml` (read by `tests/test_build_guard.py` and `tests/test_retrain.py`) and
+  `monitoring.yml` (read by `tests/test_mlops_monitoring.py` and
+  `tests/test_monitor_drift_exit_codes.py`).
+- **Renamed:** `CLAUDE.md` and the four `.claude/skills/**/SKILL.md`, stored as `*.fixture`.
+- **Rebound in `.claude/loop.config.md`:** `BACKLOG_SOURCE`, `LEDGER_ROOT` and `STOP_RECORD` `on`, as
+  vote-392's; `CI_STATUS_CMD` (the Actions form for `ci.yml`); `PRIORITY_LABELS` (the pilot's: the
+  source orders by epic #152's body, which the fixture repo lacks); and `TEST_CMD` (below).
+  `.gitignore` gains `.loop-ledger/`. `CODE_REVIEW` was already the finder fan-out.
+- **Roster and memory:** the pilot's. The base config names only `pm` and `architect`.
+
+| Run | Command | Result |
+|---|---|---|
+| `test` | `uv run --extra dev pytest` (the config's `TEST_CMD`) | exit 0, 2704 passed, 39 skipped, 216 s |
+| `locked` | `uv run --locked --extra dev pytest` | exit 0, 2704 passed, 39 skipped, 193 s |
+| `python-a`, `python-b` | `uv run python -VV` | exit 0, `Python 3.12.3`, the host's; 149 s and 147 s |
+| `host-db` | the probe from vote-172 | `10.0.2.2` unreachable on every port; the LAN address and both Docker bridges refuse 5432 and accept 5434 and the control port |
+
+**A cold sync takes about 150 s.** Every run is a fresh sandbox, so each installs the full lock (268
+packages, including PyPI `torch` and its CUDA packages): `python-a` and `python-b` spend almost all
+of their time on it. A paid replicate pays it inside its turns (#427's turn-timeout check). One run
+holds about 17 GB, an 8.3 GB uv cache and an 8.2 GB `.venv`. The first attempt at five runs filled
+the disk, so these five ran from a copy of `shakedowns.sh` that differs only in deleting each run's
+`.venv` and uv cache after its record is written. Torch cannot simply be dropped: without it, and
+without `sentence-transformers` and the CUDA packages, the base fails 10 tests
+(`tests/test_reranker.py` and two in `tests/test_deduplication.py`).
+
+**`host-db`: F240 holds for this pick, and here the port is the pick's own.** 5434 is where esg's
+`docker-compose.yml` publishes its Postgres, and criterion 3's `--stats` writes schema to it. F240
+is a hard precondition on any paid esg-211 replicate (`benchmark-fixture-set.md`, pick 5).
+
 ## Bounds
 
 - A shakedown runs the gates' commands, not the engine. It shows a fixture's gates can run in the
   sandbox. It says nothing about how a replicate will behave.
-- The hash pairs pin the fixture trees as committed at `e515269` (vote-392) and `fe1f288` (the
-  other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
+- The hash pairs pin the fixture trees as committed at `e515269` (vote-392), `81f9cbe` (esg-211)
+  and `fe1f288` (the other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
   mismatch (#403).
+- esg-211's criterion 3 is not dischargeable in the sandbox, and its secret-guard hooks are not
+  carried. The disk and sync figures above are one machine's.
 - vote-392's `ba` is a stand-in. Wording outcomes on this pick measure the stand-in, not the agent
   the historical run used.
 - vote-392's `/security-review` runs at step 9 on every replicate that clears review, because the
@@ -110,6 +162,12 @@ precondition on any paid vote-172 replicate (#1, F240).
 
 ## Found
 
+- **esg's `TEST_CMD` fails in a fresh clone.** The first esg-211 shakedown, at `a65cf59`, exited 2
+  on `test` and `locked` with `Failed to spawn: pytest`. esg puts pytest in the optional `dev`
+  extra, which a fresh sync does not install; its CI runs `uv sync --frozen --extra dev` first, and
+  the historical run's environment already had the extra. The row is rebound to
+  `uv run --extra dev pytest` (owner decision), and every run above is at the rebound commit.
+  esg #74 and esg #93 declare pytest the same way.
 - **The set note's planned workflow drops broke vote-392's tests.** See *Kept, against the set
   note's plan* above.
 - **Three reasons in vote-392's `fixture.json` are wrong. They are left as written so the pair
