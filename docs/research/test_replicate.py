@@ -1504,7 +1504,7 @@ class Esg74FixtureTests(BuiltFixtureChecks, Tmp):
         """The base's two secret-guard hooks ride in the fixture's settings key, without its
         plugin enable, as esg-211's do: the whole value is the source's at 0c94ff9, a hook
         script exists in repo/ at each of the two paths its commands name, and shakedowns.sh
-        names both paths."""
+        names both paths and judges the benign PreToolUse call by its exit status."""
         settings = self.spec["settings"]
         self.assertEqual(sorted(settings), ["hooks"])
         # The whole value: an extra key on a hook (a short "timeout", say, which makes it a
@@ -1524,6 +1524,11 @@ class Esg74FixtureTests(BuiltFixtureChecks, Tmp):
             with self.subTest(script=script):
                 self.assertTrue(pathlib.Path(ESG74, "repo", script).is_file())
                 self.assertIn('"$CLAUDE_PROJECT_DIR/%s"' % script, sh)
+        # The benign call must pass on its exit status, not on empty stdout alone: the hook fails
+        # closed with exit 2 and nothing on stdout (#426 7c, round 1 ge.4; Class B survivor
+        # s-hooks-allow-exit-check-removed). Both the capture and the check are pinned.
+        self.assertIn("| $pre); allow_exit=\\$?", sh)
+        self.assertIn('[ \\"\\$allow_exit\\" = 0 ]', sh)
 
     def test_config_rebinds_and_names_no_absent_epic_order(self):
         """PRIORITY_LABELS is the pilot's: the source orders by epic #72's implementation-order
