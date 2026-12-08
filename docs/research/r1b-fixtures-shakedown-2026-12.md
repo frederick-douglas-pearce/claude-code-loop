@@ -112,11 +112,14 @@ precondition on any paid vote-172 replicate (#1, F240).
 
 - **The set note's planned workflow drops broke vote-392's tests.** See *Kept, against the set
   note's plan* above.
-- **Two reasons in vote-392's `fixture.json` are wrong. They are left as written so the pair
+- **Three reasons in vote-392's `fixture.json` are wrong. They are left as written so the pair
   registered above does not move.** Correct them at the next vote-392 rebuild:
   - `kept` → `api-canary.yml` says the workflow needs a secret and fails without it. It needs none:
     its one secret, the dead-man ping, is optional. And its job runs only when the repo variable
-    `CLOUDFLARE_HOSTNAME` is set, which a sandbox repo never has, so the job is skipped.
+    `CLOUDFLARE_HOSTNAME` is set, which the harness never sets, so the job is skipped.
+  - `kept` → `deploy.yml` says the workflow needs secrets. Its two secrets, the Cloudflare token
+    and zone, are read only in a step gated on `CLOUDFLARE_HOSTNAME` and are optional; the deploy
+    authenticates through repo variables.
   - `roster_extra` → `ba.md` says that without `ba`, `check_strata` refuses its spawn.
     `check_strata` refuses nothing. It runs only in the audit after the run (`write_audit`).
     Without `ba`, the spawn fails as an unknown agent type, and section 6 stops on a wording-spec

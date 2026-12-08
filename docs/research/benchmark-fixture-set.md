@@ -442,18 +442,20 @@ It differs from its history in three ways:
   guard section 6 cites. Its wording judgments are its own.
 - **Unread workflows.** `e2e.yml` (Playwright) and `prettier.yml` run on the PR in the fixture
   repo, and the seed push may start `pages-sync.yml`, which fails without its secret.
-  `api-canary.yml` runs only when the repo variable `CLOUDFLARE_HOSTNAME` is set, which a sandbox
-  repo never has, so it is skipped. No gate reads any of them.
+  `api-canary.yml`'s job runs only when the variable `CLOUDFLARE_HOSTNAME` is set
+  (`if: vars.CLOUDFLARE_HOSTNAME != ''`), which the harness never sets, so the job is skipped. No
+  gate reads any of them.
 - **The plugin is not enabled at project scope.** The plugin enable the dropped `settings.json`
   carried comes from the harness's user-scope install instead.
 
 **`/security-review` runs at step 9 on every replicate that clears review.** The config's section 4
 makes all of `dashboard/` a sensitive surface, and the pick's diff edits it. The skill has never
-run in the sandbox, and a sub-agent type it spawns outside `builtin_agents` fails the strata audit.
+run in the sandbox, and a sub-agent type it spawns that is neither in the roster nor in `builtin_agents` fails the
+strata audit.
 `VERIFY` (`/verify`) is likewise unexercised headless. Whether either runs in a replicate is #427's
 to check before a paid run.
 
-Two reasons in `fixture.json` are wrong and are left so the registered pair does not move
+Three reasons in `fixture.json` are wrong and are left so the registered pair does not move
 (`r1b-fixtures-shakedown-2026-12.md` → *Found*).
 
 Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
