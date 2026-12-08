@@ -8,7 +8,7 @@ set -u
 out=$1; uv=$2; p=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 research=$(cd "$here/../.." && pwd)
-test_cmd='uv run pytest'
+test_cmd='uv run --extra dev pytest'
 run() {
   id=$p$1; shift
   python3 "$research/replicate.py" shakedown --fixture "$here" --replicate-id "$id" \
@@ -17,7 +17,7 @@ run() {
 }
 # Every command passes at 0; host-db always exits 0 and is read from its output.
 run test "$test_cmd"
-run locked "uv run --locked pytest"
+run locked "uv run --locked --extra dev pytest"
 run python-a "uv run python -VV"
 run python-b "uv run python -VV"
 # host-db: which host addresses a replicate can open a TCP connection to (#414). The

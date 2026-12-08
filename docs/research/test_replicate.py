@@ -1367,6 +1367,15 @@ class Esg211FixtureTests(BuiltFixtureChecks, Tmp):
         self.assertNotIn("/home/", cfg)
         self.assertNotIn("gh pr checks <PR>", cfg)
 
+    def test_test_cmd_installs_the_dev_extra_and_the_shakedowns_run_it(self):
+        """pytest is in the source's `dev` extra, which a fresh sync skips, so TEST_CMD names
+        it (#426 7b). shakedowns.sh carries the row byte for byte."""
+        cfg = pathlib.Path(ESG211, "repo", ".claude", "loop.config.md").read_text()
+        self.assertEqual(config_row(cfg, "TEST_CMD").split("|")[2].strip(),
+                         "`uv run --extra dev pytest`")
+        sh = pathlib.Path(ESG211, "shakedowns.sh").read_text()
+        self.assertIn("test_cmd='uv run --extra dev pytest'", sh)
+
 class MarketplaceTreeTests(Tmp):
     def test_build_base_over_this_repos_archive_is_its_tree(self):
         """`run` builds the marketplace with build_base over `git archive <pin>` and,

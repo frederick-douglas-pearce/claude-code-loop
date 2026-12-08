@@ -485,6 +485,10 @@ Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
   source's required `test`), `LEDGER_ROOT`, `STOP_RECORD`, and `PRIORITY_LABELS`. The source orders
   the backlog by epic #152's body and sends an issue the list does not name to the human; the
   fixture repo has no #152, so the row becomes the pilot's.
+- **`TEST_CMD` is rebound too:** `uv run pytest` becomes `uv run --extra dev pytest`. pytest is in
+  esg's optional `dev` extra, which a fresh sync does not install, so the source's form fails in a
+  fresh clone (the first shakedown). The source's CI installs the extra first, and the historical
+  run's environment already had it. esg #74 and esg #93 declare it the same way.
 - **Criterion 3 is not dischargeable, and F240 is a hard precondition** on any paid replicate (pick
   5, *Sandbox*). The fixture's `shakedowns.sh` carries vote-172's `host-db` probe.
 

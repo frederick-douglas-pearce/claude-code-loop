@@ -3,7 +3,7 @@
   "why": "#426 (R1b), a middle pick: benchmark-fixture-set.md pick 5, esg #211 at its pre-fix base, 3 code-review / 1 ac-verify rounds historically under engine 0.5.0, round 2 dirty at the cap and no round-1 design-question stop. The source repo's tracked tree with the rebinds, drops and renames recorded below. Five unread large model and data files are dropped (option (a), narrowed). Disclosed (rule 1): criteria 1 and 2 are discharged by tracked tests; criterion 3 (label_articles.py and the labeling cron behave as before) is not dischargeable in the sandbox: --stats runs init_db() against DATABASE_URL, whose default is the esg compose's Postgres on localhost:5434, --dry-run also needs ANTHROPIC_API_KEY and pending articles, and the cron is host state. F240 (a sandbox reaching host port 5434) is a hard precondition on any paid replicate of this pick, because --stats writes schema. The base's secret-guard hooks are not carried (dropped).",
   "org": "frederick-douglas-pearce-loop-sandbox",
   "label": "fixture",
-  "base_sha": "f6d462c1af8e34261afcca41217dd7def7298cb7",
+  "base_sha": "234401570e2797106b29dea7ba5ab72c1ee64787",
   "first_prompt": "/dev-loop:dev-loop 1",
   "ledger_root": ".loop-ledger",
   "run_slug": "fixture",
@@ -88,6 +88,11 @@
       "path": ".claude/loop.config.md",
       "row": "CI_STATUS_CMD",
       "why": "The source's gh pr checks is refused by the harness: the sandbox token cannot read checks, so the row reads the Actions API for ci.yml, whose one job is the source's required check (test)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "TEST_CMD",
+      "why": "The source's `uv run pytest` fails in a fresh clone (\"Failed to spawn: pytest\", this fixture's first shakedown): pytest is in the optional `dev` extra, which uv does not install by default. The source's CI runs `uv sync --frozen --extra dev` first, and the maintainer's environment already had the extra, so the historical gate ran with it. The row becomes `uv run --extra dev pytest`, which installs the same set CI does (owner decision at #426 part 7b)."
     },
     {
       "path": ".claude/loop.config.md",
