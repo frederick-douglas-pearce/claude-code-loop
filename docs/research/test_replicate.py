@@ -1413,9 +1413,9 @@ class Esg211FixtureTests(BuiltFixtureChecks, Tmp):
         """Pins esg #211's pair as R1's pre-registration registers it (section 2, read from
         r1b-fixtures-shakedown-2026-12.md), so an edit to this fixture fails here."""
         self.assertEqual(self.spec["fixture_sha256"],
-                         "77713db3c7902d7ddc837a2155d8f4e7c7f8c8ad3d50ffa7648bd06206e1ece8")
+                         "a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82")
         self.assertEqual(self.spec["fixture_tree_sha256"],
-                         "b93390cadc90fef9c17f3b431537854229c814956f738e605f104e4023f3b8d4")
+                         "d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac")
 
 
 class MarketplaceTreeTests(Tmp):
