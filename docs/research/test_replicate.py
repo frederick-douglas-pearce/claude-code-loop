@@ -1361,6 +1361,17 @@ class Esg211FixtureTests(BuiltFixtureChecks, Tmp):
         self.assertEqual([e["matcher"] for e in hooks["PreToolUse"]],
                          ["Read|Edit|Write|Grep|Glob|NotebookEdit|Bash"])
         self.assertEqual([e["matcher"] for e in hooks["PostToolUse"]], ["Read|Grep|Bash"])
+        # The whole value, as the source's .claude/settings.json carries it at 3fef3d8: an
+        # extra key on a hook (a short "timeout", say, which makes it a non-blocking error)
+        # would carry the hook and switch it off, and the checks above do not see it.
+        self.assertEqual(hooks, {
+            "PreToolUse": [{"matcher": "Read|Edit|Write|Grep|Glob|NotebookEdit|Bash", "hooks": [
+                {"type": "command",
+                 "command": 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/block_secret_reads.py"'}]}],
+            "PostToolUse": [{"matcher": "Read|Grep|Bash", "hooks": [
+                {"type": "command",
+                 "command": 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/detect_secrets_in_output.py"'}]}],
+        })
         scripts = []
         for event, entries in hooks.items():
             for entry in entries:
