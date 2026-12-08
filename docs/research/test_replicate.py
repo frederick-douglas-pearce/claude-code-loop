@@ -1356,6 +1356,11 @@ class Esg211FixtureTests(BuiltFixtureChecks, Tmp):
         self.assertEqual(sorted(settings), ["hooks"])
         hooks = settings["hooks"]
         self.assertEqual(sorted(hooks), ["PostToolUse", "PreToolUse"])
+        # The source's matchers: the historical denies came through Bash, so a PreToolUse
+        # matcher that dropped it would carry the hook and turn it off.
+        self.assertEqual([e["matcher"] for e in hooks["PreToolUse"]],
+                         ["Read|Edit|Write|Grep|Glob|NotebookEdit|Bash"])
+        self.assertEqual([e["matcher"] for e in hooks["PostToolUse"]], ["Read|Grep|Bash"])
         scripts = []
         for event, entries in hooks.items():
             for entry in entries:
@@ -1392,6 +1397,7 @@ class Esg211FixtureTests(BuiltFixtureChecks, Tmp):
                       pathlib.Path(ESG211, "repo", ".gitignore").read_text().splitlines())
         self.assertNotIn("/home/", cfg)
         self.assertNotIn("gh pr checks <PR>", cfg)
+        self.assertIn("~/.esg-agent/history/", cfg)
 
     def test_test_cmd_installs_the_dev_extra_and_the_shakedowns_run_it(self):
         """pytest is in the source's `dev` extra, which a fresh sync skips, so TEST_CMD names

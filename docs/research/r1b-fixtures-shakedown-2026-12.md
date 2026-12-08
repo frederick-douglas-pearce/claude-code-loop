@@ -139,9 +139,10 @@ precondition on any paid vote-172 replicate (#1, F240).
 | `hooks` | both carried hook scripts, at the path their commands name | exit 0: the PreToolUse hook denies a Grep naming a credential file and allows a benign one; the PostToolUse hook exits 0 |
 | `host-db` | the probe from vote-172 | `10.0.2.2` unreachable on every port; the LAN address and both Docker bridges refuse 5432 and accept 5434 and the control port |
 
-**A cold sync takes about two to two and a half minutes** (114–149 s for `python-a` and `python-b` across two sets of runs). Every run is a fresh sandbox, so each of the four `uv` runs installs the full lock (268
-packages, including PyPI `torch` and its CUDA packages): `python-a` and `python-b` spend almost all
-of their time on it. A paid replicate pays it inside its turns. One run
+**A cold sync takes about two minutes** (114–149 s for `python-a` and `python-b` across two
+sets of runs). Every run is a fresh sandbox, so each of the four `uv` runs installs the full lock
+(268 packages, including PyPI `torch` and its CUDA packages): `python-a` and `python-b` spend
+almost all of their time on it. A paid replicate pays it inside its turns. One run
 holds about 17 GB, an 8.3 GB uv cache and an 8.2 GB `.venv`. The first attempt at five runs filled
 the disk, so these runs came from a copy of `shakedowns.sh` that differs in deleting each run's
 `.venv` and uv cache after its record is written, timing each run, and naming the fixture
@@ -166,8 +167,9 @@ is a hard precondition on any paid esg-211 replicate (`benchmark-fixture-set.md`
   in `settings`, and no shakedown shows that the CLI fires them; the first replicate's transcript
   is where that shows. The maintainer's untracked env file, which the base loads at import, is
   absent from every replicate; the historical gates ran with it.
-- Step 10's mutation copy may cold-sync a second `.venv` (8.2 GB measured for one), and the free
-  disk a paid esg-211 replicate needs for it is not measured here. The remedy is the harness's
+- Step 10's mutation copy may build a second `.venv` from the run's uv cache (8.2 GB measured for
+  one; uv copies rather than hardlinks in the sandbox), and the free disk a paid esg-211 replicate
+  needs for it is not measured here. The remedy is the harness's
   (a shared, hardlinked uv cache).
 - The disk and sync figures above are one machine's.
 - vote-392's `ba` is a stand-in. Wording outcomes on this pick measure the stand-in, not the agent
