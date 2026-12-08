@@ -26,11 +26,11 @@ The draft cannot be frozen while any row is open.
 | Treatment commit and `--version-dir` | #288 |
 | Harness commit, certified and with the `stop/` capture. Open: `ac8f56b` (certified by `rp4-h2`, `control-replay-2026-11.md`) predates #403, and its `run` takes no `--fixture-tree-sha256`, which section 3 requires | #427 |
 | Claude Code version | owner |
-| `fixture_sha256` and `fixture_tree_sha256` per pick, as `run` takes them (`--fixture-tree-sha256`; #403), read from shakedowns of a clean tree (`r1b-fixtures-shakedown-2026-12.md`; harness `5167f22` unless named). Vote #82: `77c1bad0ce6bb31fbdc66d32b6f162d3c480e5db008ceafd2ede2ba8a0bafa6e` and `4712b84df8aca44cf712dc8169efd8bb4fb6a798956347aa954d7a792a205c01`. Vote #172: `1b2c88a3892c9e581be103783e2172751e6d89599354f48ede1f672ee88c21a1` and `e463196558bf7532e554e85ceb3ffbeb8e9609af821fc9494e9e7c4b1df706ec`. Loop #199: `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` and `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf`. Vote #392: `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` and `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752`. The first three are #444's (PR #448), which moved vote #82 off the control replay's pair. Esg #211, read at harness `4a76057`: `a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82` and `d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac`. Esg #74, read at harness `85eb381`: `9bc0c51098014cb9b6fbb71c378e25bb45ba3553e7d613b621e69a83ac86c2ff` and `40f244b6fb67a65f4f093fc4a6855258677b057173dd9688a95b547125151a26`. Open for esg #93 | #426 |
+| `fixture_sha256` and `fixture_tree_sha256` per pick, as `run` takes them (`--fixture-tree-sha256`; #403), read from shakedowns of a clean tree (`r1b-fixtures-shakedown-2026-12.md`; harness `5167f22` unless named). Vote #82: `77c1bad0ce6bb31fbdc66d32b6f162d3c480e5db008ceafd2ede2ba8a0bafa6e` and `4712b84df8aca44cf712dc8169efd8bb4fb6a798956347aa954d7a792a205c01`. Vote #172: `1b2c88a3892c9e581be103783e2172751e6d89599354f48ede1f672ee88c21a1` and `e463196558bf7532e554e85ceb3ffbeb8e9609af821fc9494e9e7c4b1df706ec`. Loop #199: `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` and `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf`. Vote #392: `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` and `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752`. The first three are #444's (PR #448), which moved vote #82 off the control replay's pair. Esg #211, read at harness `4a76057`: `a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82` and `d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac`. Esg #74, read at harness `97e4ffa`: `e532b6a5b11a3ffcc2022b2a8eb1664d06d0d57122cf823963fcce3ae60a9b15` and `997f64c6b9e50999ecf711486ad473afea68984c27de7610afa4671fd3ae65e8`. Open for esg #93 | #426 |
 | Stratum `(model, effort)` | owner |
 | k (appendix A: at least 3) | owner |
 | Replacement cap, and where in the schedule a replacement runs | owner |
-| Picks beyond the seven: none (section 4, *Picks beyond the seven*) | #426 |
+| Picks beyond the seven: none (section 4, *Picks beyond the seven*). While F240 is open, at most four picks are usable, which reopens this row before freeze (that section) | #426 |
 | Frozen criteria list per pick: section 4, *Frozen criteria lists*. Open for esg #93 | #426 |
 | Environment-fixed set: its definition and members, section 4, *Environment-fixed set*. Open for esg #93 | #426 |
 | Classification rules (section 9), including the rule that a replicate reached the endpoint, which halts each of outcome 6's counts takes, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The transcript script counts launches and reads neither verdict. A replicate whose round 1 is dirty, with one review round counted and no halt, is unreadable until its unclassified launches are checked by hand, never "no round 2" | #288 |
@@ -78,7 +78,10 @@ note gives each pick's role, base, route, history, and the criteria its sandbox 
 pre-registration, so this holds for the run. Each added pick costs a fixture build. The limit: the
 candidates `benchmark-fixture-set.md` lists under *Considered and not picked* were never re-checked
 under rule 1 as amended. If F240 or the esg build leaves fewer than five usable picks, this is the
-row to reopen, before freeze.
+row to reopen, before freeze. **As of #426 part 7c that condition holds while F240 is open:** F240
+is a hard precondition on vote #172, esg #211 and esg #74, so at most four picks are usable until
+it is fixed. Whether F240 is fixed first or this row is re-decided is the owner's call at freeze
+(#427).
 
 ### Frozen criteria lists (section 2)
 
@@ -130,7 +133,8 @@ dischargeability calls are each pick's **Sandbox** line in `benchmark-fixture-se
      is asserted not healthy.
 
   All five can be discharged, 4 by a pre-verdict-shape YAML the run writes, as the historical run
-  did. The fixture's drops touch none of them (`esg-74` `fixture.json` → `dropped`). The
+  did. The fixture's drops touch none of them (`esg-74` `fixture.json` → `dropped`), and its
+  replayed body differs from the source only in one Dependencies bullet (`issue_body_edits`). The
   historical verifier also loaded 1,461 real archives and the live `state.yaml`, which a replay
   cannot; that is fidelity, not dischargeability.
 - **esg #93.** Open. It is owed by the #426 PR that builds that fixture,

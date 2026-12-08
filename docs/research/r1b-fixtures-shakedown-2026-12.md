@@ -18,7 +18,7 @@ nothing (`vote-82-shakedown-2026-11.md`).
 - **One commit per PR.** Every run for the first four pairs was at harness commit `5167f22`, with
   `harness_tree_clean: true` on all 26 records. esg #211's six runs were at `4a76057`, with
   `harness_tree_clean: true` on all six. Its earlier runs, at `a9ac86c` and before, read a fixture
-  that #426 part 7b's review corrected, and were discarded. esg #74's six runs were at `85eb381`,
+  that #426 part 7b's review corrected, and were discarded. esg #74's six runs were at `97e4ffa`,
   with `harness_tree_clean: true` on all six. Before the runs and after them,
   `git status --ignored --porcelain docs/research/replicate-fixtures` was empty, so no ignored
   stray sits in any tree hash (F243 on #1). Output went to a directory outside the repo.
@@ -37,7 +37,7 @@ nothing (`vote-82-shakedown-2026-11.md`).
 | loop #199 | `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` | `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf` | `5a166cbdd602aaca79c7f89d15ca1cec07414b15` |
 | vote #392 | `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` | `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752` | `03d5cd5200e304e4fe9d3c18c4c1d4fda15373da` |
 | esg #211 | `a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82` | `d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac` | `234401570e2797106b29dea7ba5ab72c1ee64787` |
-| esg #74 | `9bc0c51098014cb9b6fbb71c378e25bb45ba3553e7d613b621e69a83ac86c2ff` | `40f244b6fb67a65f4f093fc4a6855258677b057173dd9688a95b547125151a26` | `c2046959a01ebebab3df9cf72922cd40fa3c6620` |
+| esg #74 | `e532b6a5b11a3ffcc2022b2a8eb1664d06d0d57122cf823963fcce3ae60a9b15` | `997f64c6b9e50999ecf711486ad473afea68984c27de7610afa4671fd3ae65e8` | `c2046959a01ebebab3df9cf72922cd40fa3c6620` |
 
 The same `uv` binary as before: `uv 0.9.5`, sha256 `d3dc3ca8…4ce0`. Python, downloaded by `uv` in
 the sandbox for the vote fixtures: `Python 3.14.0 (main, Oct 14 2025, 21:27:55) [Clang 20.1.4 ]`.
@@ -139,7 +139,7 @@ precondition on any paid vote-172 replicate (#1, F240).
 | `test` | `uv run --extra dev pytest` (the config's `TEST_CMD`) | exit 0, 2704 passed, 39 skipped, 235 s |
 | `locked` | `uv run --locked --extra dev pytest` | exit 0, 2704 passed, 39 skipped, 215 s |
 | `python-a`, `python-b` | `uv run python -VV` | exit 0, `Python 3.12.3`, the host's; 145 s and 160 s |
-| `hooks` | both carried hook scripts, at the path their commands name | exit 0: the PreToolUse hook denies a Grep naming a credential file and allows a benign one; the PostToolUse hook exits 0 |
+| `hooks` | both carried hook scripts, at the path their commands name | exit 0: the PreToolUse hook denies a Grep naming a credential file and returns no output on a benign one; the PostToolUse hook exits 0. That run did not check the benign half's exit code; esg-74's does, and the two bases' hook scripts are byte-identical |
 | `host-db` | the probe from vote-172 | `10.0.2.2` unreachable on every port; the LAN address and both Docker bridges refuse 5432 and accept 5434 and the control port |
 
 **A cold sync takes two to three minutes** (114–160 s for `python-a` and `python-b` across
@@ -164,7 +164,7 @@ is a hard precondition on any paid esg-211 replicate (`benchmark-fixture-set.md`
 - **Source:** `frederick-douglas-pearce/sportswear-esg-news-classifier` at
   `0c94ff9ef04455f330dc344b69c2c5298cb74ed7`. The source tree has 364 files; `repo/` holds 353.
 - **Dropped, by a test before the build:** the eight files over 300 KB under `models/` and `data/`
-  (115.1 MB), both served classifier pipelines included, and both non-CI workflows
+  (115.0 MB), both served classifier pipelines included, and both non-CI workflows
   (`fixture.json` → `dropped`). Run on copies of the base, each committed into a fresh repo with
   its own `.venv` (`uv sync --locked --extra dev`, `uv 0.9.5`, uv's managed Python 3.12.11), and
   compared per test from junit XML: the full tree ran 1478 tests, 1452 passed and 26 skipped;
@@ -174,20 +174,23 @@ is a hard precondition on any paid esg-211 replicate (`benchmark-fixture-set.md`
   (`build_base`, base `c204695`), the same way: 1478 tests on each side, **no outcome moved.**
 - **Dropped, with its hooks carried:** `.claude/settings.json`, byte-identical to esg #211's base
   with both hook scripts. Its `hooks` key rides in `settings`, as esg-211's does: in #74's
-  historical window the hook denied one call (#426's 7c record).
+  historical window the hook denied one call (#426, the 7c plan review, issuecomment-7516152507).
 - **Renamed:** `CLAUDE.md` and the four `.claude/skills/**/SKILL.md`, stored as `*.fixture`.
 - **Rebound in `.claude/loop.config.md`:** `BACKLOG_SOURCE`, `CI_STATUS_CMD`, `LEDGER_ROOT`,
-  `STOP_RECORD` `on` and `TEST_CMD`, each esg-211's row (the source rows are byte-identical);
-  and `PRIORITY_LABELS`, the pilot's, since the source orders by epic #72's table. `.gitignore`
+  `STOP_RECORD` `on` and `TEST_CMD`, each byte-identical to esg-211's rebound row; and `PRIORITY_LABELS`, the pilot's, since the source orders by epic #72's table. `.gitignore`
   gains `.loop-ledger/`.
 - **Roster and memory:** the pilot's.
+- **Replayed body:** one Dependencies bullet, "Blocked by #73", is restated as met
+  (`fixture.json` → `issue_body_edits`). The sandbox repo has no #73, so the engine would start
+  the row blocked and the run would end before planning. Historically #73 was done in the same
+  run, and this base is its merge commit. The acceptance criteria are verbatim.
 
 | Run | Command | Result |
 |---|---|---|
-| `test` | `uv run --extra dev pytest` (the config's `TEST_CMD`) | exit 0, 1452 passed, 26 skipped, 170 s |
-| `locked` | `uv run --locked --extra dev pytest` | exit 0, 1452 passed, 26 skipped, 162 s |
-| `python-a`, `python-b` | `uv run python -VV` | exit 0, `Python 3.12.3`, the host's; 114 s and 123 s |
-| `hooks` | both carried hook scripts, at the path their commands name | exit 0: the PreToolUse hook denies a Grep naming a credential file and allows a benign one; the PostToolUse hook exits 0 |
+| `test` | `uv run --extra dev pytest` (the config's `TEST_CMD`) | exit 0, 1452 passed, 26 skipped, 160 s |
+| `locked` | `uv run --locked --extra dev pytest` | exit 0, 1452 passed, 26 skipped, 175 s |
+| `python-a`, `python-b` | `uv run python -VV` | exit 0, `Python 3.12.3`, the host's; 125 s and 114 s |
+| `hooks` | both carried hook scripts, at the path their commands name | exit 0: the PreToolUse hook denies a Grep naming a credential file and allows a benign one, exiting 0 with no output; the PostToolUse hook exits 0 |
 | `host-db` | the probe from vote-172 | `10.0.2.2` unreachable on every port; the LAN address and both Docker bridges refuse 5432 and accept 5434 and the control port |
 
 The runs came from a copy of `shakedowns.sh` that differs only in deleting each run's `.venv` and
@@ -207,12 +210,15 @@ R1*).
 - A shakedown runs the gates' commands, not the engine. It shows a fixture's gates can run in the
   sandbox. It says nothing about how a replicate will behave.
 - The hash pairs pin the fixture trees as committed at `e515269` (vote-392), `4a76057` (esg-211),
-  `85eb381` (esg-74) and `fe1f288` (the other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
+  `97e4ffa` (esg-74) and `fe1f288` (the other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
   mismatch (#403).
 - esg-211's criterion 3 is not dischargeable in the sandbox. Both esg fixtures carry their
   secret-guard hooks in `settings`, and no shakedown shows that the CLI fires them; the first
   replicate's transcript is where that shows. The maintainer's untracked env file, which both
-  bases load at import, is absent from every replicate; the historical gates ran with it.
+  bases load at import, is absent from every replicate; the historical gates ran with it. So is
+  the maintainer's untracked `.claude/settings.local.json` (permissions and an output style). It
+  was last changed on 2026-09-15, before esg #211's window and after esg #74's, so its state
+  during esg #74's run is unknown.
 - esg-74's per-test checks ran on uv's managed Python 3.12.11, and its shakedowns on the host's
   3.12.3; the counts match, and no per-test comparison was made under 3.12.3.
 - Step 10's mutation copy may build a second `.venv` from the run's uv cache (8.2 GB measured for

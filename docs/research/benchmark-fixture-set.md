@@ -505,21 +505,25 @@ Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
   5, *Sandbox*). The fixture's `shakedowns.sh` carries vote-172's `host-db` probe.
 
 **esg #74** is built from `0c94ff9`:
-- **Dropped:** the eight files over 300 KB under `models/` and `data/`, 115.1 MB, both served
+- **Dropped:** the eight files over 300 KB under `models/` and `data/`, 115.0 MB, both served
   classifier pipelines included. No test at the base reads any of them, and neither the pick's diff
   nor its criteria name one or a reader of one. esg #211 kept its served pipeline because a test at
   its base loads it, and that test does not exist at this base. The tracked tree is 18.7 MB. The
   per-test check is in the shakedown note.
 - **Dropped, as pick 2's CI line plans:** `deploy.yml` and `monitoring.yml`. No test at this base
   opens either: one names `deploy.yml` inside a mocked `gh` command, and one names `monitoring.yml`
-  in a docstring. The fixture config's `SECURITY_REVIEW` and `RELEASE_SCHEME` rows and section 4
-  still name them as the source's bytes.
+  in a docstring. Which rows of the fixture config still name them is in their `dropped`
+  reasons.
 - **Dropped, with its hooks carried:** `.claude/settings.json`, as esg #211's. The file and both
   hook scripts are byte-identical to that base. In #74's historical window the hook denied one
   call, step 9's surface scan.
 - **Renamed:** `CLAUDE.md` and the four `.claude/skills/**/SKILL.md`.
+- **Replayed body:** one Dependencies bullet, "Blocked by #73", is restated as met
+  (`fixture.json` → `issue_body_edits`). The sandbox repo has no #73, so the engine would start the
+  row blocked. Historically #73 was done in the same run, and this base is its merge commit. The
+  acceptance criteria are verbatim.
 - **Rebound in the config:** `BACKLOG_SOURCE`, `CI_STATUS_CMD`, `LEDGER_ROOT`, `STOP_RECORD` and
-  `TEST_CMD`, each esg-211's row, since the source rows are byte-identical; and `PRIORITY_LABELS`,
+  `TEST_CMD`, each byte-identical to esg-211's rebound row; and `PRIORITY_LABELS`,
   which becomes the pilot's because the source orders by epic #72's table and the fixture repo has
   no #72.
 - **`VERIFY` and F240.** Every criterion can be discharged (pick 2, *Sandbox*). The base config's
@@ -529,8 +533,8 @@ Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
   workflow, the pick's own subject; the historical verifier ran it with the drift script mocked.
   F240 is a hard precondition on any paid replicate (owner decision, #426 part 7c): a run that
   points `DATABASE_URL` at the host's LAN or a bridge address on 5434 reads the maintainer's live
-  data. With vote #172, esg #211 and esg #74 gated, four picks stay usable while F240 is open,
-  which is the reopen trigger in `r1-preregistration.md` section 4, *Picks beyond the seven*. The
+  data. With vote #172, esg #211 and esg #74 gated, at most four picks stay usable while F240 is
+  open (esg #93's exposure is settled by its build), which is the reopen trigger in `r1-preregistration.md` section 4, *Picks beyond the seven*. The
   fixture's `shakedowns.sh` carries the `host-db` probe.
 
 ## Limitations
