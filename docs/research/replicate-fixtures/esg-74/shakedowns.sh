@@ -23,18 +23,20 @@ run python-b "uv run python -VV"
 # hooks: the two secret-guard hooks fixture.json carries in settings, run at the path their
 # commands name, with CLAUDE_PROJECT_DIR set to the clone as the CLI sets it. It passes at 0
 # only if the PreToolUse hook denies a Grep whose pattern names a credential file, allows a
-# benign one, and the PostToolUse hook exits 0. It shows the scripts run in the sandbox; it
+# benign one by exiting 0 with no output (the hook fails closed with exit 2 and no output on
+# an event it cannot parse, so empty output alone is not an allow), and the PostToolUse hook
+# exits 0. It shows the scripts run in the sandbox; it
 # does not show that the CLI fires them, since a shakedown runs no claude.
 pre='python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/block_secret_reads.py"'
 post='python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/detect_secrets_in_output.py"'
 grep_ev() { printf '{"tool_name": "Grep", "tool_input": {"pattern": "%s"}, "tool_response": "ok"}' "$1"; }
 run hooks "export CLAUDE_PROJECT_DIR=\"\$PWD\"
 deny=\$(printf '%s' '$(grep_ev id_rsa)' | $pre)
-allow=\$(printf '%s' '$(grep_ev fixture)' | $pre)
+allow=\$(printf '%s' '$(grep_ev fixture)' | $pre); allow_exit=\$?
 printf '%s' '$(grep_ev fixture)' | $post; post_exit=\$?
-echo \"deny: \$deny\"; echo \"allow: [\$allow]\"; echo \"post exit: \$post_exit\"
+echo \"deny: \$deny\"; echo \"allow: [\$allow] exit \$allow_exit\"; echo \"post exit: \$post_exit\"
 case \"\$deny\" in *'\"permissionDecision\": \"deny\"'*) ;; *) exit 1;; esac
-[ -z \"\$allow\" ] && [ \"\$post_exit\" = 0 ]"
+[ -z \"\$allow\" ] && [ \"\$allow_exit\" = 0 ] && [ \"\$post_exit\" = 0 ]"
 # host-db: which host addresses a replicate can open a TCP connection to (#414). The
 # targets are slirp4netns's host alias 10.0.2.2, the host's LAN address and every Docker
 # bridge address, each on 5432 (Postgres's default), 5434 (the port this pick's own

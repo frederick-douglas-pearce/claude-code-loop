@@ -1457,11 +1457,35 @@ class Esg74FixtureTests(BuiltFixtureChecks, Tmp):
         hits = [str(p.relative_to(ESG74)) for p in pathlib.Path(ESG74).rglob("SKILL.md")]
         self.assertEqual(hits, [])
 
+    def test_records_the_source_issue(self):
+        """Overrides the shared check for this fixture only: the replayed body differs from the
+        source's in one recorded Dependencies bullet (#426 part 7c, owner decision D1), so the
+        recorded hash is the source body's and reversing the edit must reproduce it. The
+        replayed body names no dependency in the form the engine's Initialization reads."""
+        src = self.spec["source"]
+        self.assertEqual(src["issue_number"], self.ISSUE)
+        self.assertEqual(src["repo"], self.SOURCE_REPO)
+        self.assertEqual(src["issue_url"],
+                         "https://github.com/%s/issues/%d" % (self.SOURCE_REPO, self.ISSUE))
+        body = self.spec["issue"]["body"]
+        edits = self.spec["issue_body_edits"]
+        self.assertEqual(len(edits), 1)
+        edit = edits[0]
+        self.assertIn("Blocked by #73", edit["from"])
+        self.assertTrue(edit["why"].strip())
+        self.assertEqual(body.count(edit["to"]), 1)
+        self.assertNotIn(edit["from"], body)
+        self.assertEqual(hashlib.sha256(body.replace(edit["to"], edit["from"]).encode()).hexdigest(),
+                         src["issue_body_sha256"])
+        self.assertIsNone(re.search(r"(?i)blocked by|depends on", body))
+        self.assertIn("## Acceptance criteria", body)
+
     def test_drops_the_eight_large_files_both_workflows_and_the_settings(self):
-        """Option (a) by 7b's rule (#426 7c): the eight large model and data files no test
-        reads, both served pipelines included, and the two non-CI workflows (owner decision
-        at 7c's implement step). What the base's tests read stays, and nothing is recorded as
-        kept."""
+        """Option (a) by 7b's rule (#426 7c): the eight large model and data files, both
+        served pipelines included, and the two non-CI workflows (owner decision at 7c's
+        implement step); nothing is recorded as kept. Four files the fixture needs are checked
+        present. That no base test reads a dropped file is the per-test check's evidence
+        (r1b-fixtures-shakedown-2026-12.md), not this test's."""
         self.assertEqual(sorted(e["path"] for e in self.spec["dropped"]), [
             ".claude/settings.json", ".github/workflows/deploy.yml",
             ".github/workflows/monitoring.yml", "data/ep_training_data.jsonl",
@@ -1477,9 +1501,9 @@ class Esg74FixtureTests(BuiltFixtureChecks, Tmp):
 
     def test_carries_the_source_hooks_and_nothing_else_in_settings(self):
         """The base's two secret-guard hooks ride in the fixture's settings key, without its
-        plugin enable, as esg-211's do: the whole value is the source's at 0c94ff9, and each
-        command names a hook script under $CLAUDE_PROJECT_DIR/.claude/hooks/ that exists in
-        repo/ and that shakedowns.sh runs."""
+        plugin enable, as esg-211's do: the whole value is the source's at 0c94ff9, a hook
+        script exists in repo/ at each of the two paths its commands name, and shakedowns.sh
+        names both paths."""
         settings = self.spec["settings"]
         self.assertEqual(sorted(settings), ["hooks"])
         # The whole value: an extra key on a hook (a short "timeout", say, which makes it a
@@ -1502,16 +1526,22 @@ class Esg74FixtureTests(BuiltFixtureChecks, Tmp):
 
     def test_config_rebinds_and_names_no_absent_epic_order(self):
         """PRIORITY_LABELS is the pilot's: the source orders by epic #72's implementation-order
-        table, which the fixture repo lacks. BACKLOG_SOURCE reads the fixture's label,
-        STOP_RECORD is on, the ledger is .loop-ledger/ and gitignored, and neither a `/home/`
-        path nor the source's `gh pr checks <PR>` binding is left. The source's
-        `~/.esg-agent/history/` reference stays."""
+        table, which the fixture repo lacks. BACKLOG_SOURCE is the siblings' label row, whole.
+        The only lines left naming #72 are the source's two in VERIFY and section 3, which
+        order nothing. STOP_RECORD is on, the ledger is .loop-ledger/ and gitignored, and
+        neither a `/home/` path nor the source's `gh pr checks <PR>` binding is left. The
+        source's `~/.esg-agent/history/` reference stays."""
         cfg = pathlib.Path(ESG74, "repo", ".claude", "loop.config.md").read_text()
         pilot = pathlib.Path(PILOT, "repo", ".claude", "loop.config.md").read_text()
         self.assertEqual(config_row(cfg, "PRIORITY_LABELS"), config_row(pilot, "PRIORITY_LABELS"))
-        self.assertNotIn("implementation-order table", cfg)
-        self.assertIn("`gh issue list --label %s --state open`" % self.spec["label"],
-                      config_row(cfg, "BACKLOG_SOURCE"))
+        self.assertEqual(config_row(cfg, "BACKLOG_SOURCE"),
+                         "| `BACKLOG_SOURCE` | GitHub label **`fixture`** | `gh issue list --label "
+                         "fixture --state open`; run slug `fixture`. Initialize the run if none "
+                         "exists. |")
+        lines72 = [l for l in cfg.splitlines() if "#72" in l]
+        self.assertEqual(len(lines72), 2)
+        self.assertTrue(lines72[0].startswith("| `VERIFY` |"))
+        self.assertIn("**#72 is such a row.**", lines72[1])
         self.assertEqual(config_row(cfg, "STOP_RECORD").split("|")[2].strip(), "`on`")
         self.assertEqual(config_row(cfg, "LEDGER_ROOT").split("|")[2].strip(), "`.loop-ledger/`")
         self.assertIn(".loop-ledger/",
