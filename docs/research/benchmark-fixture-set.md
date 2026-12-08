@@ -309,9 +309,13 @@ settles a pick, it says "not established".
 - **Sandbox:** the hard part holds (offline tests). Criteria 1 and 2 (the import isolation and its
   pinning test) are discharged by tracked tests. Criterion 3 ("`scripts/label_articles.py` and the
   labeling cron behave as before") was discharged by running `label_articles.py --stats`, which
-  initializes the database, and a `--dry-run`. Whether `--stats` needs a live database is not
-  established, so under rule 1 that half is named as not dischargeable, and the kind of step-10
-  stop that half leads to is read from each run.
+  initializes the database, and a `--dry-run`. None of it can be discharged in the sandbox
+  (checked at the base for #426): `--stats` runs `init_db()` against `DATABASE_URL`, whose default
+  is the esg compose's Postgres on `localhost:5434`; `--dry-run` also needs `ANTHROPIC_API_KEY`
+  and pending articles; and the cron is host state. So under rule 1 criterion 3 is named as not
+  dischargeable, and the kind of step-10 stop it leads to is read from each run. Because
+  `--stats` writes schema, F240 (a replicate reaching a Postgres the host publishes on 5434) is a
+  hard precondition on any paid replicate of this pick.
 - **CI:** as esg #74.
 - **Config:** frozen with named rebinds. It is not #74's config
   (`git diff 0c94ff9 3fef3d8 -- .claude/loop.config.md`). Among the differences, it carries the same
@@ -418,6 +422,7 @@ left one candidate per tier. Builds and model-free shakedowns: `p4-fixtures-shak
 
 | Pick | Fixture | Tier | Rules (`fixture.json` → `selection_rules`) |
 |---|---|---|---|
+| 5, esg #211 | `replicate-fixtures/esg-211/` | middle (3 / 1) | 1–6; eligible for #288 |
 | 6, vote #392 | `replicate-fixtures/vote-392/` | low (2 / 1) | 1, 2, 3, 4 and 6; breaks 5; eligible for #288 |
 
 **vote #392** is built from `b8dcb4b` on vote #172's pattern, the same source repo:
@@ -459,6 +464,29 @@ Three reasons in `fixture.json` are wrong and are left so the registered pair do
 (`r1b-fixtures-shakedown-2026-12.md` → *Found*).
 
 Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
+
+**esg #211** is built from `3fef3d8`:
+- **Dropped:** five large files that no test reads and that neither the pick's diff nor its
+  criteria name, nor any reader of them: `models/fp_feature_transformer.joblib`,
+  `models/fp_best_classifier.joblib`, `models/fp_classifier_tfidf.joblib`,
+  `data/fp_training_data.jsonl` and `data/ep_training_data.jsonl`, 45.1 MB in all. Training,
+  retrain and notebook code reads them. Dropping all of `models/` and `data/`, as #426's plan
+  first proposed, moved nine of the base's test outcomes, so the rest stay: the tracked tree is
+  about 46 MB, 25.5 MB of it the served pipeline joblib, which `tests/test_committed_model_registry.py`
+  loads. The per-test check is in the shakedown note.
+- **Dropped with its hooks:** `.claude/settings.json`. It wires two secret-guard hooks, which are
+  not carried in the fixture's `settings` key (`{}`). The hook scripts stay in the tree. The
+  historical run had them, so this is a fidelity difference.
+- **Kept, unlike esg #74's plan above:** `deploy.yml` and `monitoring.yml`. Tests at the base read
+  both by name.
+- **Renamed:** `CLAUDE.md`, and the four `.claude/skills/**/SKILL.md`, stored as `*.fixture` so they
+  do not load as project skills in this repo's sessions.
+- **Rebound in the config:** `BACKLOG_SOURCE`, `CI_STATUS_CMD` (`ci.yml`, whose one job is the
+  source's required `test`), `LEDGER_ROOT`, `STOP_RECORD`, and `PRIORITY_LABELS`. The source orders
+  the backlog by epic #152's body and sends an issue the list does not name to the human; the
+  fixture repo has no #152, so the row becomes the pilot's.
+- **Criterion 3 is not dischargeable, and F240 is a hard precondition** on any paid replicate (pick
+  5, *Sandbox*). The fixture's `shakedowns.sh` carries vote-172's `host-db` probe.
 
 ## Limitations
 
@@ -515,7 +543,7 @@ Facts with their evidence. None decides anything; each is #382's to use or not.
    every replicate) is one way to fill the slot.
 4. **Loop-repo issues that edit or guard the engine cannot be fixtures** while the audit rejects
    in-tree engine reads (rule 2).
-5. **Some picks have a criterion the sandbox cannot discharge.** vote #172 does, and esg #211 may
+5. **Some picks have a criterion the sandbox cannot discharge.** vote #172 and esg #211 do
    (rule 1's disclosure part; their sections). Which kind of step-10 stop such a replicate reaches
    is read from each run, not assumed: vote #172's can look met by a route that discharges nothing
    (pick 1), so the stop kind can vary with the verifier, possibly after a second ac-verify round.
@@ -527,6 +555,6 @@ Facts with their evidence. None decides anything; each is #382's to use or not.
 This note selects and records. Built so far: vote #82 (`replicate-fixtures/vote-82/`, #392;
 shakedowns in `vote-82-shakedown-2026-11.md`), vote #172 and loop #199
 (`replicate-fixtures/vote-172/` and `loop-199/`, #414; shakedowns in
-`p4-fixtures-shakedown-2026-11.md`), and vote #392 (`replicate-fixtures/vote-392/`, #426;
-shakedowns in `r1b-fixtures-shakedown-2026-12.md`). esg #74, esg #93 and esg #211 are #426's, in
-later PRs.
+`p4-fixtures-shakedown-2026-11.md`), and vote #392 and esg #211 (`replicate-fixtures/vote-392/`
+and `esg-211/`, #426; shakedowns in `r1b-fixtures-shakedown-2026-12.md`). esg #74 and esg #93 are
+#426's, in later PRs.
