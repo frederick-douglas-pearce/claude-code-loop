@@ -1563,13 +1563,13 @@ class Esg74FixtureTests(BuiltFixtureChecks, Tmp):
         self.assertIn('run test "$test_cmd"', sh)
 
     def test_hashes_are_pinned(self):
-        """Pins esg #74's pair as literals, the values read from its shakedowns at 97e4ffa
+        """Pins esg #74's pair as literals, the values read from its shakedowns at 7b8ddff
         (r1b-fixtures-shakedown-2026-12.md), so an edit to this fixture fails here. The test
         does not read r1-preregistration.md."""
         self.assertEqual(self.spec["fixture_sha256"],
-                         "e532b6a5b11a3ffcc2022b2a8eb1664d06d0d57122cf823963fcce3ae60a9b15")
+                         "89b0efe159504bf14f72338850860ba63f34bd154bc564445261344fc1ad904d")
         self.assertEqual(self.spec["fixture_tree_sha256"],
-                         "997f64c6b9e50999ecf711486ad473afea68984c27de7610afa4671fd3ae65e8")
+                         "cb9bb5bc30960dc71bb0179ace271a80e0dbeff8fd6891fbb7d9d0d0b8353617")
 
 
 class MarketplaceTreeTests(Tmp):

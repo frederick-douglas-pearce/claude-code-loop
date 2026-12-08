@@ -18,8 +18,9 @@ nothing (`vote-82-shakedown-2026-11.md`).
 - **One commit per PR.** Every run for the first four pairs was at harness commit `5167f22`, with
   `harness_tree_clean: true` on all 26 records. esg #211's six runs were at `4a76057`, with
   `harness_tree_clean: true` on all six. Its earlier runs, at `a9ac86c` and before, read a fixture
-  that #426 part 7b's review corrected, and were discarded. esg #74's six runs were at `97e4ffa`,
-  with `harness_tree_clean: true` on all six. Before the runs and after them,
+  that #426 part 7b's review corrected, and were discarded. esg #74's six runs were at `7b8ddff`,
+  with `harness_tree_clean: true` on all six. Its earlier runs, at `85eb381` and `97e4ffa`, read a
+  fixture that #426 part 7c's review corrected, and were discarded. Before the runs and after them,
   `git status --ignored --porcelain docs/research/replicate-fixtures` was empty, so no ignored
   stray sits in any tree hash (F243 on #1). Output went to a directory outside the repo.
 - **A pair counts only from the final fixture commit** (#426's plan). The first pass, at `247e42f`,
@@ -37,7 +38,7 @@ nothing (`vote-82-shakedown-2026-11.md`).
 | loop #199 | `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` | `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf` | `5a166cbdd602aaca79c7f89d15ca1cec07414b15` |
 | vote #392 | `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` | `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752` | `03d5cd5200e304e4fe9d3c18c4c1d4fda15373da` |
 | esg #211 | `a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82` | `d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac` | `234401570e2797106b29dea7ba5ab72c1ee64787` |
-| esg #74 | `e532b6a5b11a3ffcc2022b2a8eb1664d06d0d57122cf823963fcce3ae60a9b15` | `997f64c6b9e50999ecf711486ad473afea68984c27de7610afa4671fd3ae65e8` | `c2046959a01ebebab3df9cf72922cd40fa3c6620` |
+| esg #74 | `89b0efe159504bf14f72338850860ba63f34bd154bc564445261344fc1ad904d` | `cb9bb5bc30960dc71bb0179ace271a80e0dbeff8fd6891fbb7d9d0d0b8353617` | `c2046959a01ebebab3df9cf72922cd40fa3c6620` |
 
 The same `uv` binary as before: `uv 0.9.5`, sha256 `d3dc3ca8…4ce0`. Python, downloaded by `uv` in
 the sandbox for the vote fixtures: `Python 3.14.0 (main, Oct 14 2025, 21:27:55) [Clang 20.1.4 ]`.
@@ -187,9 +188,9 @@ is a hard precondition on any paid esg-211 replicate (`benchmark-fixture-set.md`
 
 | Run | Command | Result |
 |---|---|---|
-| `test` | `uv run --extra dev pytest` (the config's `TEST_CMD`) | exit 0, 1452 passed, 26 skipped, 160 s |
-| `locked` | `uv run --locked --extra dev pytest` | exit 0, 1452 passed, 26 skipped, 175 s |
-| `python-a`, `python-b` | `uv run python -VV` | exit 0, `Python 3.12.3`, the host's; 125 s and 114 s |
+| `test` | `uv run --extra dev pytest` (the config's `TEST_CMD`) | exit 0, 1452 passed, 26 skipped, 141 s |
+| `locked` | `uv run --locked --extra dev pytest` | exit 0, 1452 passed, 26 skipped, 138 s |
+| `python-a`, `python-b` | `uv run python -VV` | exit 0, `Python 3.12.3`, the host's; 118 s and 110 s |
 | `hooks` | both carried hook scripts, at the path their commands name | exit 0: the PreToolUse hook denies a Grep naming a credential file and allows a benign one, exiting 0 with no output; the PostToolUse hook exits 0 |
 | `host-db` | the probe from vote-172 | `10.0.2.2` unreachable on every port; the LAN address and both Docker bridges refuse 5432 and accept 5434 and the control port |
 
@@ -210,7 +211,7 @@ R1*).
 - A shakedown runs the gates' commands, not the engine. It shows a fixture's gates can run in the
   sandbox. It says nothing about how a replicate will behave.
 - The hash pairs pin the fixture trees as committed at `e515269` (vote-392), `4a76057` (esg-211),
-  `97e4ffa` (esg-74) and `fe1f288` (the other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
+  `7b8ddff` (esg-74) and `fe1f288` (the other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
   mismatch (#403).
 - esg-211's criterion 3 is not dischargeable in the sandbox. Both esg fixtures carry their
   secret-guard hooks in `settings`, and no shakedown shows that the CLI fires them; the first
