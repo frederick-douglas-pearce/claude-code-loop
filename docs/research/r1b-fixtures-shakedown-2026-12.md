@@ -36,8 +36,9 @@ nothing (`vote-82-shakedown-2026-11.md`).
 | esg #211 | `f9753e91e22aa2bf7146ac80416faa334693e738169472125bcf93182e1ab595` | `61c0a33ccac8b4597407422dac7328a8b09502e65a13532cd8753af42119a53e` | `234401570e2797106b29dea7ba5ab72c1ee64787` |
 
 The same `uv` binary as before: `uv 0.9.5`, sha256 `d3dc3ca8…4ce0`. Python, downloaded by `uv` in
-the sandbox: `Python 3.14.0 (main, Oct 14 2025, 21:27:55) [Clang 20.1.4 ]`. loop-199 uses the
-host's `Python 3.12.3`, read-only, with no `uv`.
+the sandbox for the vote fixtures: `Python 3.14.0 (main, Oct 14 2025, 21:27:55) [Clang 20.1.4 ]`.
+loop-199 uses the host's `Python 3.12.3`, read-only, with no `uv`. esg-211's `uv` selects the
+host's `Python 3.12.3` (its `.python-version` is `3.12`).
 
 ## vote #392: the low pick
 
@@ -113,8 +114,10 @@ precondition on any paid vote-172 replicate (#1, F240).
   (`build_base`), each run with `uv run --locked --extra dev pytest` under the base's `uv.lock`,
   `uv 0.9.5` and Python 3.12.3, compared per test from junit XML: 2743 tests on each side, 2704
   passed and 39 skipped, **no outcome moved.**
-- **Dropped with its hooks:** `.claude/settings.json`, which wires two secret-guard hooks and enables
-  the plugin. The fixture's `settings` key is `{}`; the hook scripts stay in the tree.
+- **Dropped, with its hooks carried:** `.claude/settings.json`, which wires two secret-guard hooks
+  and enables the plugin. The file is dropped and its `hooks` key rides in the fixture's `settings`
+  key, without the plugin enable: the historical run's hooks denied three calls (#426 part 7b's
+  scope ruling). The `hooks` run below executes both scripts in the sandbox.
 - **Kept:** `deploy.yml` (read by `tests/test_build_guard.py` and `tests/test_retrain.py`) and
   `monitoring.yml` (read by `tests/test_mlops_monitoring.py` and
   `tests/test_monitor_drift_exit_codes.py`).
@@ -132,17 +135,20 @@ precondition on any paid vote-172 replicate (#1, F240).
 | `python-a`, `python-b` | `uv run python -VV` | exit 0, `Python 3.12.3`, the host's; 149 s and 147 s |
 | `host-db` | the probe from vote-172 | `10.0.2.2` unreachable on every port; the LAN address and both Docker bridges refuse 5432 and accept 5434 and the control port |
 
-**A cold sync takes about 150 s.** Every run is a fresh sandbox, so each installs the full lock (268
+**A cold sync takes about 150 s.** Every run is a fresh sandbox, so each of the four `uv` runs installs the full lock (268
 packages, including PyPI `torch` and its CUDA packages): `python-a` and `python-b` spend almost all
-of their time on it. A paid replicate pays it inside its turns (#427's turn-timeout check). One run
+of their time on it. A paid replicate pays it inside its turns. One run
 holds about 17 GB, an 8.3 GB uv cache and an 8.2 GB `.venv`. The first attempt at five runs filled
-the disk, so these five ran from a copy of `shakedowns.sh` that differs only in deleting each run's
-`.venv` and uv cache after its record is written. Torch cannot simply be dropped: without it, and
+the disk, so these runs came from a copy of `shakedowns.sh` that differs in deleting each run's
+`.venv` and uv cache after its record is written, timing each run, and naming the fixture
+directory by its absolute path. Torch cannot simply be dropped: without it, and
 without `sentence-transformers` and the CUDA packages, the base fails 10 tests
 (`tests/test_reranker.py` and two in `tests/test_deduplication.py`).
 
 **`host-db`: F240 holds for this pick, and here the port is the pick's own.** 5434 is where esg's
-`docker-compose.yml` publishes its Postgres, and criterion 3's `--stats` writes schema to it. F240
+`docker-compose.yml` publishes its Postgres, and criterion 3's `--stats` writes schema to it if a
+replicate points `DATABASE_URL` at the host's LAN or a bridge address (the default `localhost` is
+the sandbox's own loopback). F240
 is a hard precondition on any paid esg-211 replicate (`benchmark-fixture-set.md`, pick 5).
 
 ## Bounds
@@ -152,8 +158,14 @@ is a hard precondition on any paid esg-211 replicate (`benchmark-fixture-set.md`
 - The hash pairs pin the fixture trees as committed at `e515269` (vote-392), `81f9cbe` (esg-211)
   and `fe1f288` (the other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
   mismatch (#403).
-- esg-211's criterion 3 is not dischargeable in the sandbox, and its secret-guard hooks are not
-  carried. The disk and sync figures above are one machine's.
+- esg-211's criterion 3 is not dischargeable in the sandbox. Its secret-guard hooks are carried
+  in `settings`, and no shakedown shows that the CLI fires them; the first replicate's transcript
+  is where that shows. The maintainer's untracked env file, which the base loads at import, is
+  absent from every replicate; the historical gates ran with it.
+- Step 10's mutation copy may cold-sync a second `.venv` (8.2 GB measured for one), and the free
+  disk a paid esg-211 replicate needs for it is not measured here. The remedy is the harness's
+  (a shared, hardlinked uv cache).
+- The disk and sync figures above are one machine's.
 - vote-392's `ba` is a stand-in. Wording outcomes on this pick measure the stand-in, not the agent
   the historical run used.
 - vote-392's `/security-review` runs at step 9 on every replicate that clears review, because the
@@ -162,7 +174,7 @@ is a hard precondition on any paid esg-211 replicate (`benchmark-fixture-set.md`
 
 ## Found
 
-- **esg's `TEST_CMD` fails in a fresh clone.** The first esg-211 shakedown, at `a65cf59`, exited 2
+- **esg's `TEST_CMD` fails in a fresh clone.** The first esg-211 shakedowns with usable records, at `a65cf59`, exited 2
   on `test` and `locked` with `Failed to spawn: pytest`. esg puts pytest in the optional `dev`
   extra, which a fresh sync does not install; its CI runs `uv sync --frozen --extra dev` first, and
   the historical run's environment already had the extra. The row is rebound to

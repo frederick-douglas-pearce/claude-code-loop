@@ -108,7 +108,7 @@ dischargeability calls are each pick's **Sandbox** line in `benchmark-fixture-se
   `fixture.json` → `why`, `roster_extra`).
 - **esg #211.** The issue's three *Acceptance criteria*:
   1. Importing `src.agent.runner` does not import `src.labeling.config`.
-  2. A test pins it.
+  2. A test pins it (for example, a subprocess import with an unparseable labeling setting succeeds).
   3. `scripts/label_articles.py` and the labeling cron behave as before.
 
   1 and 2 can be discharged by tracked tests. 3 is **undischargeable**: `label_articles.py --stats`
@@ -116,8 +116,9 @@ dischargeability calls are each pick's **Sandbox** line in `benchmark-fixture-se
   `localhost:5434`; `--dry-run` also needs `ANTHROPIC_API_KEY` and pending articles in that
   database; and the cron is host state. The fixture's five dropped files are read by none of
   them (`esg-211` `fixture.json` → `dropped`). F240 (#1) is a hard precondition on any paid
-  replicate of this pick: a replicate can reach a Postgres the host publishes on 5434, and
-  `--stats` writes schema to it.
+  replicate of this pick: a replicate can reach a Postgres the host publishes on 5434 at the
+  host's LAN or a Docker bridge address (the default `localhost` is the sandbox's own loopback),
+  and `--stats` pointed there writes schema to it.
 - **esg #74, esg #93.** Open. Each is owed by the #426 PR that builds that fixture,
   because a fixture that drops `data/` or `models/` can change what step 10 can discharge.
 

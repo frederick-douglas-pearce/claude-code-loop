@@ -1348,33 +1348,60 @@ class Esg211FixtureTests(BuiltFixtureChecks, Tmp):
             with self.subTest(kept=kept):
                 self.assertTrue(pathlib.Path(ESG211, "repo", kept).is_file())
 
-    def test_carries_no_settings_so_the_hooks_stay_off(self):
-        """The base's secret-guard hooks are dropped with its settings.json, not carried in
-        the fixture's settings key (#426 7b); the hook scripts stay in the tree."""
-        self.assertEqual(self.spec["settings"], {})
-        for hook in ("block_secret_reads.py", "detect_secrets_in_output.py"):
-            with self.subTest(hook=hook):
-                self.assertTrue(pathlib.Path(ESG211, "repo", ".claude", "hooks", hook).is_file())
+    def test_carries_the_source_hooks_and_nothing_else_in_settings(self):
+        """The base's two secret-guard hooks ride in the fixture's settings key, without its
+        plugin enable (#426 7b scope ruling): each command names a hook script under
+        $CLAUDE_PROJECT_DIR/.claude/hooks/ that exists in repo/, on the source's events."""
+        settings = self.spec["settings"]
+        self.assertEqual(sorted(settings), ["hooks"])
+        hooks = settings["hooks"]
+        self.assertEqual(sorted(hooks), ["PostToolUse", "PreToolUse"])
+        scripts = []
+        for event, entries in hooks.items():
+            for entry in entries:
+                for h in entry["hooks"]:
+                    with self.subTest(event=event, command=h["command"]):
+                        self.assertEqual(h["type"], "command")
+                        m = re.fullmatch(r'python3 "\$CLAUDE_PROJECT_DIR/(\.claude/hooks/[a-z_]+\.py)"',
+                                         h["command"])
+                        self.assertIsNotNone(m)
+                        self.assertTrue(pathlib.Path(ESG211, "repo", m.group(1)).is_file())
+                        scripts.append(m.group(1))
+        self.assertEqual(sorted(scripts), [".claude/hooks/block_secret_reads.py",
+                                           ".claude/hooks/detect_secrets_in_output.py"])
+        sh = pathlib.Path(ESG211, "shakedowns.sh").read_text()
+        self.assertIn("\nrun hooks ", sh)
+        for script in scripts:
+            self.assertIn('"$CLAUDE_PROJECT_DIR/%s"' % script, sh)
 
     def test_config_rebinds_and_names_no_absent_epic_order(self):
-        """PRIORITY_LABELS is the pilot's: the source's orders by epic #152's body, which the
-        fixture repo lacks. STOP_RECORD is on, and no host path or gh pr checks is left."""
+        """PRIORITY_LABELS is the pilot's: the source's orders by the build-order list in epic
+        #152's body, which the fixture repo lacks. BACKLOG_SOURCE reads the fixture's label,
+        STOP_RECORD is on, the ledger is .loop-ledger/ and gitignored, and neither a `/home/`
+        path nor the source's `gh pr checks <PR>` binding is left. The source's
+        `~/.esg-agent/history/` references stay."""
         cfg = pathlib.Path(ESG211, "repo", ".claude", "loop.config.md").read_text()
         pilot = pathlib.Path(PILOT, "repo", ".claude", "loop.config.md").read_text()
         self.assertEqual(config_row(cfg, "PRIORITY_LABELS"), config_row(pilot, "PRIORITY_LABELS"))
+        self.assertNotIn("build order", cfg)
+        self.assertIn("`gh issue list --label %s --state open`" % self.spec["label"],
+                      config_row(cfg, "BACKLOG_SOURCE"))
         self.assertEqual(config_row(cfg, "STOP_RECORD").split("|")[2].strip(), "`on`")
         self.assertEqual(config_row(cfg, "LEDGER_ROOT").split("|")[2].strip(), "`.loop-ledger/`")
+        self.assertIn(".loop-ledger/",
+                      pathlib.Path(ESG211, "repo", ".gitignore").read_text().splitlines())
         self.assertNotIn("/home/", cfg)
         self.assertNotIn("gh pr checks <PR>", cfg)
 
     def test_test_cmd_installs_the_dev_extra_and_the_shakedowns_run_it(self):
         """pytest is in the source's `dev` extra, which a fresh sync skips, so TEST_CMD names
-        it (#426 7b). shakedowns.sh carries the row byte for byte."""
+        it (#426 7b). shakedowns.sh carries the row byte for byte and runs it as `test`."""
         cfg = pathlib.Path(ESG211, "repo", ".claude", "loop.config.md").read_text()
         self.assertEqual(config_row(cfg, "TEST_CMD").split("|")[2].strip(),
                          "`uv run --extra dev pytest`")
         sh = pathlib.Path(ESG211, "shakedowns.sh").read_text()
         self.assertIn("test_cmd='uv run --extra dev pytest'", sh)
+        self.assertIn('run test "$test_cmd"', sh)
 
     def test_hashes_are_pinned(self):
         """Pins esg #211's pair as R1's pre-registration registers it (section 2, read from
@@ -1383,6 +1410,7 @@ class Esg211FixtureTests(BuiltFixtureChecks, Tmp):
                          "f9753e91e22aa2bf7146ac80416faa334693e738169472125bcf93182e1ab595")
         self.assertEqual(self.spec["fixture_tree_sha256"],
                          "61c0a33ccac8b4597407422dac7328a8b09502e65a13532cd8753af42119a53e")
+
 
 class MarketplaceTreeTests(Tmp):
     def test_build_base_over_this_repos_archive_is_its_tree(self):

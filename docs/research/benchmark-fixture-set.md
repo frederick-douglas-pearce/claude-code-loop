@@ -313,9 +313,13 @@ settles a pick, it says "not established".
   (checked at the base for #426): `--stats` runs `init_db()` against `DATABASE_URL`, whose default
   is the esg compose's Postgres on `localhost:5434`; `--dry-run` also needs `ANTHROPIC_API_KEY`
   and pending articles; and the cron is host state. So under rule 1 criterion 3 is named as not
-  dischargeable, and the kind of step-10 stop it leads to is read from each run. Because
-  `--stats` writes schema, F240 (a replicate reaching a Postgres the host publishes on 5434) is a
-  hard precondition on any paid replicate of this pick.
+  dischargeable, and the kind of step-10 stop it leads to is read from each run. F240 is a hard
+  precondition on any paid replicate of this pick: a replicate can reach a Postgres the host
+  publishes on 5434 at the host's LAN or a Docker bridge address (the default `localhost` is the
+  sandbox's own loopback), and `--stats` pointed there writes schema. The maintainer's untracked
+  env file, which the base loads at import (`load_dotenv` in `src/data_collection/config.py`,
+  `src/labeling/config.py` and `src/agent/__init__.py`), is absent from every replicate; the
+  historical gates ran with it.
 - **CI:** as esg #74.
 - **Config:** frozen with named rebinds. It is not #74's config
   (`git diff 0c94ff9 3fef3d8 -- .claude/loop.config.md`). Among the differences, it carries the same
@@ -470,24 +474,29 @@ Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
   criteria name, nor any reader of them: `models/fp_feature_transformer.joblib`,
   `models/fp_best_classifier.joblib`, `models/fp_classifier_tfidf.joblib`,
   `data/fp_training_data.jsonl` and `data/ep_training_data.jsonl`, 45.1 MB in all. Training,
-  retrain and notebook code reads them. Dropping all of `models/` and `data/`, as #426's plan
+  retrain and notebook code reads four of them; nothing at the base names
+  `fp_classifier_tfidf.joblib`. Dropping all of `models/` and `data/`, as #426's plan
   first proposed, moved nine of the base's test outcomes, so the rest stay: the tracked tree is
   about 46 MB, 25.5 MB of it the served pipeline joblib, which `tests/test_committed_model_registry.py`
   loads. The per-test check is in the shakedown note.
-- **Dropped with its hooks:** `.claude/settings.json`. It wires two secret-guard hooks, which are
-  not carried in the fixture's `settings` key (`{}`). The hook scripts stay in the tree. The
-  historical run had them, so this is a fidelity difference.
+- **Dropped, with its hooks carried:** `.claude/settings.json`. The file is dropped as in every
+  sibling, and its two secret-guard hooks ride in the fixture's `settings` key instead, without the
+  plugin enable. The historical run's hooks denied three calls, and the example env file they
+  guard is tracked in the fixture, so without them a replicate would read what the historical run
+  could not. This is the first fixture with a non-empty `settings` key. Whether the CLI fires hooks
+  from the user-scope settings the harness writes is checked by no shakedown: `shakedowns.sh`'s
+  `hooks` run shows only that both scripts run at the path their commands name.
 - **Kept, unlike esg #74's plan above:** `deploy.yml` and `monitoring.yml`. Tests at the base read
   both by name.
 - **Renamed:** `CLAUDE.md`, and the four `.claude/skills/**/SKILL.md`, stored as `*.fixture` so they
-  do not load as project skills in this repo's sessions.
+  do not load as instructions or project skills in this repo's sessions.
 - **Rebound in the config:** `BACKLOG_SOURCE`, `CI_STATUS_CMD` (`ci.yml`, whose one job is the
   source's required `test`), `LEDGER_ROOT`, `STOP_RECORD`, and `PRIORITY_LABELS`. The source orders
   the backlog by epic #152's body and sends an issue the list does not name to the human; the
   fixture repo has no #152, so the row becomes the pilot's.
 - **`TEST_CMD` is rebound too:** `uv run pytest` becomes `uv run --extra dev pytest`. pytest is in
   esg's optional `dev` extra, which a fresh sync does not install, so the source's form fails in a
-  fresh clone (the first shakedown). The source's CI installs the extra first, and the historical
+  fresh clone (the shakedowns at `a65cf59`). The source's CI installs the extra first, and the historical
   run's environment already had it. esg #74 and esg #93 declare it the same way.
 - **Criterion 3 is not dischargeable, and F240 is a hard precondition** on any paid replicate (pick
   5, *Sandbox*). The fixture's `shakedowns.sh` carries vote-172's `host-db` probe.
