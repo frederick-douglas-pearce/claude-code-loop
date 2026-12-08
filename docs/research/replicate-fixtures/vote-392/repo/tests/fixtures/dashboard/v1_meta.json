@@ -1,0 +1,32 @@
+{
+  "provenance": {
+    "snapshot_version": "0ad9ee528fb8e423f940e6f083bb1c525f89c32ac72dbbb62f704c8af47c8b3a",
+    "source": "MIT",
+    "source_name": "MIT Election Lab",
+    "license": "CC0-1.0",
+    "license_url": "http://creativecommons.org/publicdomain/zero/1.0",
+    "ec_source": "NARA",
+    "ec_source_name": "U.S. National Archives and Records Administration",
+    "ec_license": "US-PD",
+    "ec_license_url": "https://www.usa.gov/government-works",
+    "census_source": "USCB",
+    "census_source_name": "U.S. Census Bureau",
+    "census_license": "US-PD",
+    "census_license_url": "https://www.usa.gov/government-works",
+    "usgov_source": "USGOV",
+    "usgov_source_name": "U.S. Government publications",
+    "usgov_license": "US-PD",
+    "usgov_license_url": "https://www.usa.gov/government-works",
+    "coverage": {
+      "year_min": 1824,
+      "year_max": 2024,
+      "pv_year_min": 1976,
+      "pv_year_max": 2024
+    },
+    "redistributable_note": "Redistributable data only. Electoral-college figures come from the U.S. National Archives and Records Administration — Public domain (a work of the U.S. Government, 17 U.S.C. § 105) — and cover every election in the snapshot. Popular-vote figures come from MIT Election Lab under CC0 1.0 Universal (Public Domain Dedication) and cover 1976–2024 only; earlier elections carry no popular vote on this surface, and each row's `pv_status` says whether that is because none was held or because no redistributable source reaches it. Per-capita population figures come from the U.S. Census Bureau — Public domain (a work of the U.S. Government, 17 U.S.C. § 105). Nominating parties come from the same Electoral College source, or, where a row's `nominating_party_source` is `USGOV`, from U.S. Government publications — Public domain (a work of the U.S. Government, 17 U.S.C. § 105). Non-redistributable UCSB / American Presidency Project data is excluded from this public API surface."
+  },
+  "schema_version": 5,
+  "row_count": 5623,
+  "candidate_count": 96,
+  "build_timestamp": "2026-10-19T12:37:03.811450+00:00"
+}

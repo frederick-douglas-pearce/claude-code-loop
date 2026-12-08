@@ -26,13 +26,13 @@ The draft cannot be frozen while any row is open.
 | Treatment commit and `--version-dir` | #288 |
 | Harness commit, certified and with the `stop/` capture. Open: `ac8f56b` (certified by `rp4-h2`, `control-replay-2026-11.md`) predates #403, and its `run` takes no `--fixture-tree-sha256`, which section 3 requires | #427 |
 | Claude Code version | owner |
-| `fixture_sha256` and `fixture_tree_sha256` per pick. Vote #82: `55de8307e6f43cd3fbe27504665701a3517ce218d41829c735be5dee0090051a` and `ff83bb082ac9456a4a3b7c6edb6fb9b27761ff8a3adca83f3b6d50f1984b4c8f` (`control-replay-2026-11.md`) | #274 for vote #82 (closed); #288 for the rest |
+| `fixture_sha256` and `fixture_tree_sha256` per pick, as `run` takes them (`--fixture-tree-sha256`; #403), read from shakedowns of a clean tree at harness `5167f22` (`r1b-fixtures-shakedown-2026-12.md`). Vote #82: `77c1bad0ce6bb31fbdc66d32b6f162d3c480e5db008ceafd2ede2ba8a0bafa6e` and `4712b84df8aca44cf712dc8169efd8bb4fb6a798956347aa954d7a792a205c01`. Vote #172: `1b2c88a3892c9e581be103783e2172751e6d89599354f48ede1f672ee88c21a1` and `e463196558bf7532e554e85ceb3ffbeb8e9609af821fc9494e9e7c4b1df706ec`. Loop #199: `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` and `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf`. Vote #392: `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` and `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752`. The first three are #444's (PR #448), which moved vote #82 off the control replay's pair. Open for esg #74, esg #93 and esg #211 | #426 |
 | Stratum `(model, effort)` | owner |
 | k (appendix A: at least 3) | owner |
 | Replacement cap, and where in the schedule a replacement runs | owner |
-| Picks beyond the seven | #288 |
-| Frozen criteria list per pick | #288 |
-| Environment-fixed set: its members | #288 |
+| Picks beyond the seven: none (section 4, *Picks beyond the seven*) | #426 |
+| Frozen criteria list per pick: section 4, *Frozen criteria lists*. Open for esg #74, esg #93 and esg #211 | #426 |
+| Environment-fixed set: its definition and members, section 4, *Environment-fixed set*. Open for esg #74, esg #93 and esg #211 | #426 |
 | Classification rules (section 9), including the rule that a replicate reached the endpoint, which halts each of outcome 6's counts takes, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The transcript script counts launches and reads neither verdict. A replicate whose round 1 is dirty, with one review round counted and no halt, is unreadable until its unclassified launches are checked by hand, never "no round 2" | #288 |
 | The transcript script for outcome 1, control arm: finder and re-check launches, and review rounds where readable. `review_launches.py` is built (#393). The row stays open until the script's `FIX_AGENT` hook is set, because until then a control-arm replicate that delegates a fix gets no round count | #288 |
 | The treatment check's count: the fix-agent spawn signature (the script's `FIX_AGENT` hook), in both arms; and each of R1's arm commits (the control's `5391906` and the treatment's) added to the script's `VALIDATED_COMMITS` only after a hand count on a replicate that ran it | #288 |
@@ -69,8 +69,61 @@ Appendix A §4 pinned the arms as versioned plugin-cache directories; this repla
 
 ## 4. Fixture set
 
-The seven picks of `benchmark-fixture-set.md`, plus up to three that #288 adds before freeze. That
+The seven picks of `benchmark-fixture-set.md`; none is added (*Picks beyond the seven*). That
 note gives each pick's role, base, route, history, and the criteria its sandbox cannot discharge.
+
+### Picks beyond the seven (section 2)
+
+**None** (#426, approved at its plan gate 2026-12-07). Section 12 makes more picks a new
+pre-registration, so this holds for the run. Each added pick costs a fixture build. The limit: the
+candidates `benchmark-fixture-set.md` lists under *Considered and not picked* were never re-checked
+under rule 1 as amended. If F240 or the esg build leaves fewer than five usable picks, this is the
+row to reopen, before freeze.
+
+### Frozen criteria lists (section 2)
+
+As the template fixes it: written from the issue body each fixture carries
+(`fixture.json` → `issue.body`, which `fixture_sha256` pins), never from a replay's own plan. A
+criterion the sandbox cannot discharge is marked **undischargeable**, with the reason. The
+dischargeability calls are each pick's **Sandbox** line in `benchmark-fixture-set.md`.
+
+- **vote #82.** The issue has no acceptance-criteria section. From its *What* and *Suggested shape*:
+  1. One grain check, one row per `(year, state, candidate)`, lives under `usvote/pv/`, takes
+     `error_cls`, and both the MIT and UCSB transforms call it in place of their own.
+  2. One totals-not-exceeded check, on the same terms.
+  3. Neither PV source imports the other.
+
+  All three can be discharged.
+- **vote #172.** The issue has no acceptance-criteria section. From its *Suggested change*:
+  1. The three unit-tier sites in the issue's table go through `non_null_flag(value, label=...)`
+     instead of `bool(x) is True/False`.
+  2. The change needs no live database.
+
+  Both can be discharged. The historical plan's AC-8 (`uv run pytest -m integration` against a live
+  `postgres:16`) is not in the issue body the fixture carries, so it is not on this list. It is why the pick is in the
+  environment-fixed set below.
+- **loop #199.** The issue's *Acceptance criteria* 1–4. All four can be discharged.
+- **vote #392.** The issue's three *Acceptance Criteria*. All three can be discharged. Two defer
+  wording to the `ba` agent, which the fixture supplies as a synthetic stand-in (`vote-392`
+  `fixture.json` → `why`, `roster_extra`).
+- **esg #74, esg #93, esg #211.** Open. Each is owed by the #426 PR that builds that fixture,
+  because a fixture that drops `data/` or `models/` can change what step 10 can discharge.
+
+### Environment-fixed set (section 2)
+
+**It survives** (#426, approved at its plan gate 2026-12-07), and it is defined before any
+replicate runs. A pick is a member if its **Sandbox** line in `benchmark-fixture-set.md`, which is
+rule 1's disclosure part, names an acceptance criterion that step 10 cannot discharge in the
+sandbox. The criterion may be on the frozen list or written by the historical run's plan. A line
+that says "not established" names it, as rule 1 does. Membership is never read from the stop
+kinds the replicates produce: that would condition on outcome 7's own measure (#288, 2026-11-30).
+
+- **Members:** vote #172, for the plan-made AC-8 above.
+- **Not members:** vote #82, loop #199 and vote #392. Their Sandbox lines discharge every criterion.
+- **Open:** esg #74, esg #93 and esg #211, each settled by the PR that builds its fixture.
+
+This section owns the set's definition and its members. How each outcome uses the set is
+section 7's. Membership is fixed before any paid replicate.
 
 ## 5. Endpoint
 
@@ -279,8 +332,7 @@ freeze.
 
 ## 13. Stopping rule
 
-- **Schedule.** Picks are numbered as in `benchmark-fixture-set.md`, and #288's additions continue
-  the numbering. Replicate r of pick p runs the control arm first when p + r is even, and the
+- **Schedule.** Picks are numbered as in `benchmark-fixture-set.md`. Replicate r of pick p runs the control arm first when p + r is even, and the
   treatment arm first when it is odd. Pairs run in order of r, then p.
 - **Verdict:** posted on #288 and linked from #169, with what the template lists.
 

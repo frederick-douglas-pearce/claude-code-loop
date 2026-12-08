@@ -30,6 +30,7 @@ PILOT = os.path.join(HERE, "replicate-fixtures", "pilot")
 VOTE82 = os.path.join(HERE, "replicate-fixtures", "vote-82")
 VOTE172 = os.path.join(HERE, "replicate-fixtures", "vote-172")
 LOOP199 = os.path.join(HERE, "replicate-fixtures", "loop-199")
+VOTE392 = os.path.join(HERE, "replicate-fixtures", "vote-392")
 S55 = "claude-sonnet-5-5"
 ONE_K = {"input_tokens": 1000, "output_tokens": 10,
          "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
@@ -988,17 +989,12 @@ class BuiltFixtureChecks:
         self.assertEqual(self.spec["ci_status_cmd"], self.CI)
 
     def test_stops_and_roster_and_memory_are_the_pilots(self):
-        """Shared so the fixtures' stop lists and roster hashes compare (#392 scope)."""
+        """Shared so the fixtures' stop lists and roster hashes compare (#392 scope). A
+        roster may add an agent only where `roster_extra` names it (#426: vote-392's `ba`)."""
         R.check_stops(self.spec)
         self.assertEqual(self.spec["stops"], R.load_fixture(PILOT)["stops"])
-        for sub in ("roster", "memory"):
-            ours = sorted(os.listdir(os.path.join(self.FIXTURE, sub)))
-            self.assertEqual(ours, sorted(os.listdir(os.path.join(PILOT, sub))), sub)
-            for name in ours:
-                with self.subTest(sub=sub, name=name):
-                    self.assertEqual(
-                        pathlib.Path(self.FIXTURE, sub, name).read_bytes(),
-                        pathlib.Path(PILOT, sub, name).read_bytes())
+        self.assertEqual(roster_and_memory_breaks(self.FIXTURE, self.spec), [])
+
 
     def test_clone_restores_the_renamed_files(self):
         """`build_clone` passes the fixture's `renamed` record, so the clone a
@@ -1052,6 +1048,108 @@ class BuiltFixtureChecks:
         hits = [str(p.relative_to(self.FIXTURE))
                 for p in pathlib.Path(self.FIXTURE).rglob("CLAUDE.md")]
         self.assertEqual(hits, [])
+
+
+def roster_and_memory_breaks(fixture, spec):
+    """-> the ways `fixture`'s roster/ and memory/ break the pilot's, [] when none.
+
+    Default-deny (#426): with no `roster_extra` key the roster must be the pilot's exactly.
+    With one, every pilot file must be present and byte-equal, every other roster file
+    must be named there, and every named entry must exist and carry a non-empty `why`.
+    memory/ must always be the pilot's exactly."""
+    breaks = []
+    extra = spec.get("roster_extra")
+    named = {}
+    if extra is not None:
+        for e in extra:
+            if not str(e.get("why", "")).strip():
+                breaks.append("roster_extra %r has no why" % e.get("name"))
+            named[e.get("name")] = e
+    for sub in ("roster", "memory"):
+        ours = set(os.listdir(os.path.join(fixture, sub)))
+        pilots = set(os.listdir(os.path.join(PILOT, sub)))
+        allowed = set(named) if sub == "roster" else set()
+        for name in sorted(pilots - ours):
+            breaks.append("%s/%s: the pilot's file is missing" % (sub, name))
+        for name in sorted(ours - pilots - allowed):
+            breaks.append("%s/%s: not the pilot's and not named in roster_extra" % (sub, name))
+        for name in sorted(ours & pilots):
+            if (pathlib.Path(fixture, sub, name).read_bytes()
+                    != pathlib.Path(PILOT, sub, name).read_bytes()):
+                breaks.append("%s/%s: differs from the pilot's" % (sub, name))
+    for name in sorted(set(named) - set(os.listdir(os.path.join(fixture, "roster")))):
+        breaks.append("roster_extra %r names no roster file" % name)
+    for name in sorted(set(named) & set(os.listdir(os.path.join(PILOT, "roster")))):
+        breaks.append("roster_extra %r is a pilot file" % name)
+    return breaks
+
+
+class RosterAndMemoryTests(Tmp):
+    """#426: the default-deny roster comparison every built fixture runs."""
+
+    def fixture(self, extra_files=(), drop=(), edit=()):
+        d = self.tmp / "f"
+        shutil.copytree(os.path.join(PILOT, "roster"), d / "roster")
+        shutil.copytree(os.path.join(PILOT, "memory"), d / "memory")
+        for name in extra_files:
+            (d / "roster" / name).write_text("---\nname: x\n---\n")
+        for name in drop:
+            (d / "roster" / name).unlink()
+        for name in edit:
+            with open(d / "roster" / name, "a") as f:
+                f.write("x")
+        return str(d)
+
+    def test_the_pilots_own_roster_passes_with_no_key(self):
+        self.assertEqual(roster_and_memory_breaks(self.fixture(), {}), [])
+
+    def test_an_extra_file_with_no_key_fails(self):
+        self.assertEqual(roster_and_memory_breaks(self.fixture(["ba.md"]), {}),
+                         ["roster/ba.md: not the pilot's and not named in roster_extra"])
+
+    def test_an_edited_pilot_file_with_no_key_fails(self):
+        """The path every fixture without a `roster_extra` key takes (#426 review ge.1)."""
+        self.assertEqual(roster_and_memory_breaks(self.fixture(edit=["pm.md"]), {}),
+                         ["roster/pm.md: differs from the pilot's"])
+
+    def test_a_named_extra_with_a_why_passes(self):
+        spec = {"roster_extra": [{"name": "ba.md", "why": "the base names it"}]}
+        self.assertEqual(roster_and_memory_breaks(self.fixture(["ba.md"]), spec), [])
+
+    def test_an_unnamed_extra_fails_beside_a_named_one(self):
+        spec = {"roster_extra": [{"name": "ba.md", "why": "the base names it"}]}
+        breaks = roster_and_memory_breaks(self.fixture(["ba.md", "qa.md"]), spec)
+        self.assertEqual(breaks, ["roster/qa.md: not the pilot's and not named in roster_extra"])
+
+    def test_a_named_extra_with_no_file_fails(self):
+        spec = {"roster_extra": [{"name": "ba.md", "why": "the base names it"}]}
+        self.assertEqual(roster_and_memory_breaks(self.fixture(), spec),
+                         ["roster_extra 'ba.md' names no roster file"])
+
+    def test_a_named_extra_with_an_empty_why_fails(self):
+        spec = {"roster_extra": [{"name": "ba.md", "why": "  "}]}
+        self.assertEqual(roster_and_memory_breaks(self.fixture(["ba.md"]), spec),
+                         ["roster_extra 'ba.md' has no why"])
+
+    def test_naming_a_pilot_file_does_not_excuse_an_edit_to_it(self):
+        spec = {"roster_extra": [{"name": "pm.md", "why": "edited"}]}
+        breaks = roster_and_memory_breaks(self.fixture(edit=["pm.md"]), spec)
+        self.assertIn("roster/pm.md: differs from the pilot's", breaks)
+        self.assertIn("roster_extra 'pm.md' is a pilot file", breaks)
+
+    def test_naming_a_memory_file_does_not_excuse_it(self):
+        """roster_extra excuses roster/ files only: memory/ stays the pilot's exactly, even
+        for a file the key names (#426 acceptance gate, the h-memory-extra-excused survivor)."""
+        d = self.fixture()
+        (pathlib.Path(d) / "memory" / "x.md").write_text("x")
+        spec = {"roster_extra": [{"name": "x.md", "why": "named, but in memory/"}]}
+        self.assertIn("memory/x.md: not the pilot's and not named in roster_extra",
+                      roster_and_memory_breaks(d, spec))
+
+    def test_a_missing_pilot_file_fails_even_with_the_key(self):
+        spec = {"roster_extra": [{"name": "ba.md", "why": "the base names it"}]}
+        breaks = roster_and_memory_breaks(self.fixture(["ba.md"], drop=["pm.md"]), spec)
+        self.assertEqual(breaks, ["roster/pm.md: the pilot's file is missing"])
 
 
 class Vote82FixtureTests(BuiltFixtureChecks, Tmp):
@@ -1155,6 +1253,59 @@ class Loop199FixtureTests(BuiltFixtureChecks, Tmp):
         """#414 architect B1: #199's AC2 pins pages-sync.yml, so it is not dropped."""
         _sha, dest = self.built()
         self.assertTrue((dest / ".github" / "workflows" / "pages-sync.yml").is_file())
+
+
+class Vote392FixtureTests(BuiltFixtureChecks, Tmp):
+    """#426: vote #392, the low pick and working negative (benchmark-fixture-set.md pick 6)."""
+
+    FIXTURE = VOTE392
+    CI = "gh run list --workflow ci.yml --branch <branch> --json headSha,status,conclusion"
+    SOURCE_REPO = "frederick-douglas-pearce/us-presidential-vote-analysis"
+    ISSUE = 392
+
+    def test_selection_rules_record(self):
+        rules = self.spec["selection_rules"]
+        self.assertEqual(rules["satisfies"], [1, 2, 3, 4, 6])
+        self.assertEqual(rules["breaks"], [5])
+        self.assertEqual(rules["eligible_for"], ["#288"])
+        self.assertTrue(rules["why"].strip())
+
+    def test_renames_all_seven_claude_md_files(self):
+        self.assertEqual(sorted(e["restored"] for e in self.spec["renamed"]), [
+            "CLAUDE.md", "dashboard/CLAUDE.md", "src/usvote/CLAUDE.md",
+            "src/usvote/api/CLAUDE.md", "src/usvote/census/CLAUDE.md",
+            "src/usvote/pv/CLAUDE.md", "tooling/CLAUDE.md"])
+
+    def test_supplies_the_ba_agent_its_config_names(self):
+        """The base config's section 6 runs `ba`, so the roster adds it, by name, and it
+        takes the replicate's model and effort like every pilot agent."""
+        self.assertEqual([e["name"] for e in self.spec["roster_extra"]], ["ba.md"])
+        ba = pathlib.Path(VOTE392, "roster", "ba.md").read_text()
+        fm = R.frontmatter(ba)
+        self.assertEqual((fm["name"], fm["model"], fm["effort"]), ("ba", "{{MODEL}}", "{{EFFORT}}"))
+        cfg = pathlib.Path(VOTE392, "repo", ".claude", "loop.config.md").read_text()
+        self.assertIn("`ba`", cfg)
+
+    def test_config_runs_the_pilots_reviewer_and_says_so(self):
+        """The CODE_REVIEW row is the pilot's byte for byte, and no sentence still says the
+        gate is the /code-review skill (section 6 named it a skill invoked by name)."""
+        cfg = pathlib.Path(VOTE392, "repo", ".claude", "loop.config.md").read_text()
+        self.assertEqual(config_row(cfg, "CODE_REVIEW"),
+                         config_row(pathlib.Path(PILOT, "repo", ".claude",
+                                                 "loop.config.md").read_text(), "CODE_REVIEW"))
+        self.assertIn("See `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/loop-engine.md` for", cfg)
+        self.assertNotIn("/home/", cfg)
+        self.assertNotIn("/code-review", cfg)
+        self.assertNotIn("skill invoked by name", cfg)
+        self.assertEqual(config_row(cfg, "STOP_RECORD").split("|")[2].strip(), "`on`")
+
+    def test_hashes_are_pinned(self):
+        """Pins vote #392's pair as R1's pre-registration registers it (section 2, read from
+        r1b-fixtures-shakedown-2026-12.md), so an edit to this fixture fails here."""
+        self.assertEqual(self.spec["fixture_sha256"],
+                         "5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586")
+        self.assertEqual(self.spec["fixture_tree_sha256"],
+                         "41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752")
 
 
 class MarketplaceTreeTests(Tmp):

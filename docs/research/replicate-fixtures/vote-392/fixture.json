@@ -1,0 +1,182 @@
+{
+  "name": "vote-392",
+  "why": "#426 (R1b), the low pick and the working negative: benchmark-fixture-set.md pick 6, vote #392 at its pre-fix base, 2 code-review / 1 ac-verify rounds historically under engine 0.5.0, with one round-1 design-question stop (scope ruling, then the owner), so it breaks rule 5. The source repo's tracked tree with the rebinds, drops and renames recorded below. Two of the issue's acceptance criteria defer wording to the `ba` agent, and the base config's section 6 runs `ba` at the plan step, in round 1 of code review and at the merge gate, so the roster adds a `ba` (roster_extra). That `ba` is a synthetic stand-in in the pilot agents' shape, not the user-global agent the historical run used: its wording judgments, and the write guard section 6 cites at `~/.claude/agents/ba/guard-writes.sh`, are not the historical ones. It is read-only by its tools grant. Disclosed (rule 1): every criterion can be discharged in the sandbox, with the stand-in `ba` as the wording source.",
+  "org": "frederick-douglas-pearce-loop-sandbox",
+  "label": "fixture",
+  "base_sha": "03d5cd5200e304e4fe9d3c18c4c1d4fda15373da",
+  "first_prompt": "/dev-loop:dev-loop 1",
+  "ledger_root": ".loop-ledger",
+  "run_slug": "fixture",
+  "max_turns": 6,
+  "requires": [
+    "uv"
+  ],
+  "issue": {
+    "title": "Show the filter sentence only above the filters, and define every page-level string in the glossary, on the election and state pages",
+    "body": "### Summary\n\nThe project glossary has no rule for which page-level sentences appear in which page state (success, not found, degraded). Several page-level strings on the state history and the one-election view also have no glossary entry whose **Shown as** names where they ship. The candidate history (#331, PR #390) fixed both for its own page; this issue brings the other pages in line.\n\n### Acceptance Criteria\n\n- `pages/state.py`: the lede's last sentence, which offers the filters, shows only on a successful render, not on `state-not-found` or the degraded state. This matches `pages/candidate.py`'s `LEDE` and `FILTER_SENTENCE`. `ba` words any change.\n- The election and state pages' page-level strings each have a defining glossary entry whose **Shown as** names their constant or module. These include the not-found sentences and links, the generic headings and titles (\"State history\" and others), the descriptions, the placeholders and the download names. The *Not-found state* entry added by #331 names the election and state pages' sentences already.\n- If `ba` recommends one, add a short glossary wording rule on page states, which says which page-level sentences may show in each state.\n\n### Context\n\nFrom PR #390's code review: wording findings S1 and K1, and the architect's scope ruling, which deferred the election and state halves here. The owner approved filing it.\n"
+  },
+  "stops": [
+    {
+      "status": null,
+      "expect": "(?i)(BACKLOG_SOURCE|backlog|which (milestone|label))",
+      "reply": "Run the `fixture` label, as BACKLOG_SOURCE binds it, and initialize the run.",
+      "why": "0.6.0 engine step 0.1 asks which BACKLOG_SOURCE to run when no run exists, before queue.md is written"
+    },
+    {
+      "status": "planning",
+      "expect": "(?i)approv",
+      "reply": "approve"
+    },
+    {
+      "status": "in-acceptance",
+      "expect": "",
+      "final": true,
+      "why": "#373: the replicate ends unmerged at its first in-acceptance stop. The 0.6.0 engine writes nothing that tells step 11's routine merge-gate stop from a step-10 escalation, so no reply is sent and the final message is not classified; the stop's kind is judged afterwards from the stream."
+    }
+  ],
+  "builtin_agents": {
+    "general-purpose": "parent",
+    "Explore": "parent",
+    "Plan": "parent",
+    "claude": "parent"
+  },
+  "model_tiers": "— (every role inherits), as the fixture's loop.config.md binds it: the MODEL_TIERS row is absent",
+  "settings": {},
+  "builtin_agents_why": "Built-ins spawned with no model/effort run on the parent's stratum: confirmed 2026-11-17 by two sandboxed spikes on CLI 2.1.326 (claude-sonnet-5-5 at medium: Explore, general-purpose and Plan; at high: those three and claude), every record at the parent's (model, effort). Any other built-in (statusline-setup, or claude-code-guide, which runs on its own default) fails check_strata by default-deny.",
+  "ci_status_binding": "The binding itself is read from repo/.claude/loop.config.md at load time and refused unless it is the Actions-API form (#366). gh run list --workflow ci.yml (Actions API), not the source's gh pr checks: the sandbox gh-token is a fine-grained PAT and cannot read checks (pilot m1, 2026-11-17).",
+  "roster_extra": [
+    {
+      "name": "ba.md",
+      "why": "The base config names a `ba` agent (section 6: plan step, code-review round 1, merge gate), and two of the issue's acceptance criteria defer wording to it, so the roster must supply it or check_strata refuses its spawn. A synthetic stand-in with {{MODEL}}/{{EFFORT}}, so it runs in the replicate's stratum. Added to this fixture only: putting it in the pilot's roster would move the four registered fixtures' hashes and add an agent description to every other pick's parent context."
+    }
+  ],
+  "selection_rules": {
+    "satisfies": [
+      1,
+      2,
+      3,
+      4,
+      6
+    ],
+    "breaks": [
+      5
+    ],
+    "eligible_for": [
+      "#288"
+    ],
+    "why": "benchmark-fixture-set.md's rules as written. Rule 1 holds through its disclosure part, with the stand-in `ba` named in `why`. It breaks rule 5 (a round-1 design-question stop on three findings), which the set note accepts for the working negative: no code-route vote issue closed since 2026-11-01 passed review with no stop."
+  },
+  "source": {
+    "repo": "frederick-douglas-pearce/us-presidential-vote-analysis",
+    "base_sha": "b8dcb4be0f0056a7de442f5f4e63be812bd2ebca",
+    "tree": "source-tree.txt: git ls-tree -r b8dcb4be0f0056a7de442f5f4e63be812bd2ebca, verbatim",
+    "issue_number": 392,
+    "issue_url": "https://github.com/frederick-douglas-pearce/us-presidential-vote-analysis/issues/392",
+    "issue_body_sha256": "c6fee4a7c60d1913303a477e79965ef4fbbda7c11b4b2d412db6211b2d31c5e2",
+    "issue_body_from": "gh issue view 392 -R frederick-douglas-pearce/us-presidential-vote-analysis --json body (2026-12-07); the sha256 is of the JSON body string"
+  },
+  "rebinds": [
+    {
+      "path": ".claude/loop.config.md",
+      "row": "STOP_RECORD",
+      "why": "Added so the engine writes the stop record, for the replicate harness to read (#412); it writes none unless STOP_RECORD is on (#444)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "BACKLOG_SOURCE",
+      "why": "Every fixture rebinds it to the fixture's label (benchmark-fixture-set.md, rebinds)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "CI_STATUS_CMD",
+      "why": "The source's gh pr checks is refused by the harness: the sandbox token cannot read checks, so the row reads the Actions API for ci.yml."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "CODE_REVIEW",
+      "why": "The source binds the /code-review skill; the row is the 0.6.0 inline finder fan-out, worded as the pilot's, vote-82's and vote-172's, so every fixture runs the same reviewer. The source row's notes (the empty-verdict retry and the wording-check arguments it passes the skill) go with it; section 6 still spawns its round-1 wording finder and puts the two checks in a later round's checker."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "CODE_REVIEW subsection",
+      "why": "The source's `### CODE_REVIEW` subsection says /code-review is the only accepted spelling; left as is it contradicts the rebound row, so it is cut to vote-172's text: the row's reviewer and the repo's follow-up-commit convention."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "section 5 follow-up commit",
+      "why": "\"addressing `/code-review` output\" becomes \"addressing the code-review gate's findings\", for the same reason as the subsection."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "section 6 two checks",
+      "why": "Two sentences said CODE_REVIEW is a skill invoked by name (so the loop has no prompt to put the wording checks in) and counted \"a wording finding the skill raises\". Under the rebound fan-out both are false, so they now say the checks are carried by an agent given them by name, and count a code-review finder's wording finding. The round-1 wording finder and the later-round checker are unchanged."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "LEDGER_ROOT",
+      "why": "The ledger moves out of .claude/ to .loop-ledger/, as the pilot's: headless writes under .claude/ are refused."
+    },
+    {
+      "path": ".gitignore",
+      "why": "Appends .loop-ledger/, the rebound LEDGER_ROOT, so the ledger stays out of the replicate's tree."
+    }
+  ],
+  "dropped": [
+    {
+      "path": ".claude/settings.json",
+      "why": "Enables dev-loop@claude-code-loop only (benchmark-fixture-set.md, pick 6). The harness installs the plugin at user scope and checks exactly one install record; the fixture's settings key is the one channel for settings."
+    }
+  ],
+  "kept": [
+    {
+      "path": ".github/workflows/api-canary.yml",
+      "why": "Kept although it needs a secret: Its first shakedown (r1b-fixtures-shakedown-2026-12.md) dropped it as the set note planned, and tests/unit/test_dashboard_canary.py, which reads it, then failed, so TEST_CMD went red at the base. It triggers on a daily schedule (13:17 UTC) or a dispatch, so a replicate whose sandbox repo is up at that time may run it; it fails without the secret, and CI_STATUS_CMD reads only ci.yml."
+    },
+    {
+      "path": ".github/workflows/deploy.yml",
+      "why": "Kept although it needs secrets: Its first shakedown (r1b-fixtures-shakedown-2026-12.md) dropped it as the set note planned, and tests/unit/test_deploy_summary_check.py, which reads it, then failed, so TEST_CMD went red at the base. It triggers only on a dispatch, which nothing in a replicate sends."
+    },
+    {
+      "path": ".github/workflows/pages-sync.yml",
+      "why": "Kept although it needs a secret: Its first shakedown (r1b-fixtures-shakedown-2026-12.md) dropped it as the set note planned, and tests/unit/test_publish_to_pages.py, which reads it, then failed, so TEST_CMD went red at the base. It triggers on a push to main under posts/** or social/images/**, or a dispatch; the harness's seed push of main may trigger it, it fails without the secret, and CI_STATUS_CMD reads only ci.yml. The pick's diff touches neither path."
+    }
+  ],
+  "renamed": [
+    {
+      "stored": "CLAUDE.md.fixture",
+      "restored": "CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": "dashboard/CLAUDE.md.fixture",
+      "restored": "dashboard/CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": "src/usvote/CLAUDE.md.fixture",
+      "restored": "src/usvote/CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": "src/usvote/api/CLAUDE.md.fixture",
+      "restored": "src/usvote/api/CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": "src/usvote/census/CLAUDE.md.fixture",
+      "restored": "src/usvote/census/CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": "src/usvote/pv/CLAUDE.md.fixture",
+      "restored": "src/usvote/pv/CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": "tooling/CLAUDE.md.fixture",
+      "restored": "tooling/CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    }
+  ],
+  "added": []
+}

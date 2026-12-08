@@ -1,0 +1,530 @@
+/* Color tokens (#359). Every color a rule below the three palette blocks sets is one of
+   these custom properties, named through var(). Three kinds of color are not tokens:
+   in light, the dcc controls paint with Dash's own defaults (its --Dash-* variables,
+   which only the dark blocks map onto tokens); the dark blocks set Dash's two
+   --Dash-Shading-* values as literals; and the forced-colors block names system
+   colors (#447). The list is closed: TestThemeTokens
+   (tests/unit/test_dashboard_theme.py) pins it and this comment's list of it; E14-S3
+   (#432) appended the chart tokens, and a later chart appends any it needs.
+
+   Page tokens, by role:
+     --page            the page background
+     --text            body text
+     --text-secondary  ledes, counts, notes and reasons, and an unselected theme icon
+     --text-faint      the snapshot line
+     --accent          links, the border and fill of a choice pill, the selected theme
+                       button's fill, and focus rings (the theme toggle's, the site
+                       navigation's and the earlier-and-later bar's)
+     --on-accent       text, the checked radio and the selected theme icon on the accent
+                       fill
+     --rule            table and footer rules
+     --callout         the degraded state's fill
+     --callout-edge    the degraded state's edge
+   Control tokens (#409), which the dcc controls paint with through Dash's --Dash-*
+   variables. In light, Dash's own light defaults paint the controls, so each light
+   value here is a copy of the one Dash variable named beside it, pinned to the
+   installed Dash by
+   test_each_light_control_token_copies_the_dash_default_it_names (TestThemeTokens);
+   in dark, the two dark blocks map Dash's variables onto these tokens. --border also
+   edges the earlier-and-later bar (#464), so in light that edge is a copy of Dash's own
+   stroke: a Dash upgrade that moves the value fails the copy's pin above first; copying
+   the new value in then re-measures the edge in
+   test_the_earlier_and_later_bar_meets_its_contrast, and if it falls below 3:1 on
+   --page the fix is a page token of its own:
+     --text-muted      weak and disabled control text
+     --surface         a control's background
+     --border          a control's strong stroke, and the earlier-and-later bar's edge
+     --disabled        a disabled control's fill
+     --hover           a hovered option's fill
+     --active          a pressed option's fill
+   Chart tokens (#432), which every chart reads through a var() reference in its figure,
+   resolved in the browser by the chart callback in charts.py; no chart color exists in
+   Python. Chart text and the plot's background are the page tokens above (--text,
+   --text-secondary, --page). Each series and line token meets 3:1 on --page and the
+   categorical three stay apart under simulated color-vision deficiencies
+   (TestChartColors, tests/unit/test_dashboard_theme.py). The order is fixed and a chart
+   takes them in order. A chart with more series than tokens appends one here, in all
+   three palette blocks, to charts.TEMPLATE's colorway, and to TOKENS and CHART_SERIES
+   in tests/unit/test_dashboard_theme.py, since plotly would otherwise repeat a color
+   (nothing enforces this: no filed chart needs more than two):
+     --chart-1         the first series (blue)
+     --chart-2         the second series (orange)
+     --chart-3         the third series (green)
+     --chart-axis      axis lines and ticks
+     --chart-grid      gridlines, decoration under the marks (exempt from 3:1)
+     --chart-reference  a reference line, such as a majority line
+
+   Three palette blocks, each declaring every token. Light is the bare :root below.
+   Dark is two identical blocks, so that an explicit choice wins in both directions:
+   the device's dark setting, unless the reader chose Light, and the reader's Dark
+   choice, whatever the device says. The head script in app.py sets data-theme on
+   <html> before first paint. Both dark selectors have specificity (0,2,0), above the
+   bare :root Dash declares its light defaults on, from a style it injects after this
+   sheet; color-scheme, which browsers read from the root element, gives the page
+   scrollbar and the native checkboxes and radios their form. TestDarkThemeVariables
+   (tests/unit/test_dashboard_theme.py) fails if Dash renames a variable the dark
+   blocks set. */
+:root {
+  color-scheme: light;
+  /* Not colors: the readable measure (#360), and the font stack the page and every
+     chart's text share (#432). */
+  --measure: 42rem;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --page: #fff;
+  --text: #1a1a1a;
+  --text-secondary: #444;
+  --text-faint: #666;
+  --accent: #0b5cad;
+  --on-accent: #fff;
+  --rule: #ddd;
+  --callout: #fdf6e3;
+  --callout-edge: #b58900;
+  --text-muted: rgba(0, 12, 51, 0.65); /* --Dash-Text-Weak */
+  --surface: #fff; /* --Dash-Fill-Inverse-Strong */
+  --border: rgba(0, 18, 77, 0.45); /* --Dash-Stroke-Strong */
+  --disabled: rgba(0, 24, 102, 0.1); /* --Dash-Fill-Disabled */
+  --hover: rgba(0, 18, 77, 0.04); /* --Dash-Fill-Primary-Hover */
+  --active: rgba(0, 18, 77, 0.08); /* --Dash-Fill-Primary-Active */
+  --chart-1: #2a78d6;
+  --chart-2: #c94d16;
+  --chart-3: #168a60;
+  --chart-axis: #767676;
+  --chart-grid: #e6e6e6;
+  --chart-reference: #595959;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #121212;
+    --text: #e8e8e8;
+    --text-secondary: #bbb;
+    --text-faint: #999;
+    --accent: #7ab8ff;
+    --on-accent: #121212;
+    --rule: #333;
+    --callout: #2b2610;
+    --callout-edge: #b58900;
+    --text-muted: #a3a3a3;
+    --surface: #1e1e1e;
+    --border: #767676;
+    --disabled: #666;
+    --hover: rgba(255, 255, 255, 0.06);
+    --active: rgba(255, 255, 255, 0.12);
+    --chart-1: #3987e5;
+    --chart-2: #d95926;
+    --chart-3: #199e70;
+    --chart-axis: #8a8a8a;
+    --chart-grid: #2e2e2e;
+    --chart-reference: #a6a6a6;
+    --Dash-Text-Strong: var(--text);
+    --Dash-Text-Primary: var(--text);
+    --Dash-Text-Weak: var(--text-muted);
+    --Dash-Text-Disabled: var(--text-muted);
+    --Dash-Fill-Inverse-Strong: var(--surface);
+    --Dash-Fill-Interactive-Strong: var(--accent);
+    --Dash-Fill-Interactive-Weak: var(--hover);
+    --Dash-Fill-Primary-Hover: var(--hover);
+    --Dash-Fill-Primary-Active: var(--active);
+    --Dash-Fill-Disabled: var(--disabled);
+    --Dash-Stroke-Strong: var(--border);
+    --Dash-Stroke-Weak: var(--rule);
+    --Dash-Shading-Strong: rgba(0, 0, 0, 0.6);
+    --Dash-Shading-Weak: rgba(0, 0, 0, 0.4);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #121212;
+  --text: #e8e8e8;
+  --text-secondary: #bbb;
+  --text-faint: #999;
+  --accent: #7ab8ff;
+  --on-accent: #121212;
+  --rule: #333;
+  --callout: #2b2610;
+  --callout-edge: #b58900;
+  --text-muted: #a3a3a3;
+  --surface: #1e1e1e;
+  --border: #767676;
+  --disabled: #666;
+  --hover: rgba(255, 255, 255, 0.06);
+  --active: rgba(255, 255, 255, 0.12);
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+  --chart-axis: #8a8a8a;
+  --chart-grid: #2e2e2e;
+  --chart-reference: #a6a6a6;
+  --Dash-Text-Strong: var(--text);
+  --Dash-Text-Primary: var(--text);
+  --Dash-Text-Weak: var(--text-muted);
+  --Dash-Text-Disabled: var(--text-muted);
+  --Dash-Fill-Inverse-Strong: var(--surface);
+  --Dash-Fill-Interactive-Strong: var(--accent);
+  --Dash-Fill-Interactive-Weak: var(--hover);
+  --Dash-Fill-Primary-Hover: var(--hover);
+  --Dash-Fill-Primary-Active: var(--active);
+  --Dash-Fill-Disabled: var(--disabled);
+  --Dash-Stroke-Strong: var(--border);
+  --Dash-Stroke-Weak: var(--rule);
+  --Dash-Shading-Strong: rgba(0, 0, 0, 0.6);
+  --Dash-Shading-Weak: rgba(0, 0, 0, 0.4);
+}
+
+/* Two layouts (#360). The page is up to 72rem wide at any width, but running text, the
+   panel, the filters and the short lists keep a readable measure (--measure) and only
+   tables use the rest. A phone is narrower than the measure, so it sees one column and
+   scrolls sideways only inside a table. From 64rem up the side padding grows and the
+   States list goes to three columns; the widest tables fit without scrolling from about
+   1280px. */
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--page);
+}
+/* The page's column and the site header share one width rule, so the header's ends line
+   up with the page's content at every width (#448). */
+.explore, .site-header {
+  max-width: 72rem;
+  margin: 0 auto;
+}
+.explore { padding: 1.25rem 1rem 3rem; }
+/* The site header (#359, #448), above every page: the site navigation, then the theme
+   toggle. One row at a phone's width (the e2e suite checks 390 px); it wraps rather than
+   scrolling sideways when the text is larger or the screen narrower (WCAG 1.4.10). */
+.site-header {
+  padding: 0.75rem 1rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+/* The site navigation (#448): the site name at the left, the three links pushed right
+   beside the toggle. Its links are the nav's own children, with no list, so the page's
+   list indent and margins never reach them. */
+.site-nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+}
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.site-nav .site-name { margin-right: auto; color: var(--text); font-weight: 600; }
+.site-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The current page's link, or its section's: an underline, never color alone, drawn from
+   the aria-current the navigation callback writes, so what is seen is what assistive
+   technology hears. A decoration, which forced colors keep. */
+.site-nav a[aria-current="page"],
+.site-nav a[aria-current="true"] {
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 0.3em;
+}
+/* The earlier-and-later bar (#464): every election page's links to the nearest served
+   years, the first thing in the page content, above the heading. A box across the
+   measure, drawn by its border, which forced colors keep (a fill alone they remove); no
+   fill, so its links sit on --page. The site header has no edge, so the box never reads
+   as a second site navigation. The earlier link holds the left and the later the right
+   (margin-left: auto, resolved per flex line), whether both show, one shows alone, or
+   the pair wraps to two rows, which it does at a phone's width rather than shrinking the
+   text. Each link is at least 24 px tall (WCAG 2.5.8) and keeps its underline; at the
+   default text size its text is one line, and when the reader's text is larger it
+   wraps rather than scrolling the page sideways (WCAG 1.4.4, 1.4.10). A class, not
+   #election-nav, so #465's subpages take it as is. */
+.neighbor-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 1rem;
+  box-sizing: border-box;
+  margin: 0 0 1rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
+}
+.neighbor-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+}
+.neighbor-nav .neighbor-later { margin-left: auto; }
+.neighbor-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Each link's chevron, pointing its way: two sides of a small square in the link's own
+   color, turned. No text (content is empty), so it is never part of the link's name; a
+   border, so forced colors repaint it with the link. The margin keeps the turned square
+   inside the link's box. */
+.neighbor-earlier::before,
+.neighbor-later::after {
+  content: "";
+  box-sizing: border-box;
+  width: 0.375rem;
+  height: 0.375rem;
+  margin: 0 0.125rem;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+}
+.neighbor-earlier::before { transform: rotate(45deg); }
+.neighbor-later::after { transform: rotate(-135deg); }
+/* The links between an election's three pages (#465), after the lede: the overview,
+   results by state and people per electoral vote, in one row that wraps rather than
+   scrolling. No box, so it never reads as a second earlier-and-later bar. The page being
+   read is text, not a link, marked by weight and an underline drawn from its
+   aria-current, never color alone: what is seen is what assistive technology hears, and
+   forced colors keep both. Each entry is at least 24 px tall (WCAG 2.5.8). */
+.election-sections {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 1rem;
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+}
+.election-sections a,
+.election-sections [aria-current="page"] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+}
+.election-sections a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.election-sections [aria-current="page"] {
+  font-weight: 600;
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 0.3em;
+}
+/* The rest of the site name: visually hidden on a narrow screen, so the link's name stays
+   the full name, and shown from 45rem up, where the whole name fits on the row even in a
+   wide fallback font (DejaVu Sans, the CI runner's). white-space: pre keeps the space
+   that opens it, which an absolutely positioned (blockified) box would otherwise
+   collapse, so the name never reads "Explore— US…". */
+.site-name-rest {
+  white-space: pre;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+}
+@media (min-width: 45rem) {
+  .site-name-rest {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+  }
+}
+/* Text read by assistive technology and not shown: the theme buttons' names. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+/* The theme toggle (#447): three icon buttons, Dark, Auto, Light. No toggle rule names
+   the site header, so a navigation bar (#448) can hold it. The gap is wider than the
+   focus ring reaches (offset plus width), so a ring never lands on a neighbor's accent
+   fill (test_each_gap_clears_the_focus_ring). The browser's button look is reset, so
+   what paints is the tokens below: an unselected icon in --text-secondary on the page. */
+.theme-control { display: inline-flex; gap: 0.375rem; }
+.theme-control button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.theme-control button:hover { color: var(--accent); }
+.theme-control button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The selected position, drawn from <html data-theme>, which the head script sets
+   before first paint, so the first frame is right; aria-pressed follows from the
+   theme callback. Outside forced colors the cue is the accent fill, a filled disc
+   against none (owner decision, #447's review); the border is transparent there and
+   paints nothing. In forced colors the fill is dropped and the browser paints that
+   border in a system color, which is the cue there. (1,2,0), above the hover rule, so
+   the selected icon stays --on-accent. */
+:root[data-theme="dark"] #theme-dark,
+:root:not([data-theme]) #theme-auto,
+:root[data-theme="light"] #theme-light {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 2px solid transparent;
+}
+/* Each icon is a mask over the button's text color, so it paints in currentColor and
+   names no color of its own. forced-color-adjust: none takes the icon out of
+   forced-color adjustment, so in forced colors its colors come only from the
+   forced-colors block below, the same in every engine (its currentColor would otherwise
+   still be the author's token). Without it, the block's system colors would be exempt
+   from forcing anyway, so in Chromium the block alone would suffice; only Chromium is
+   checked. The -webkit- longhands are for Chrome and Edge before 120, inside the
+   browser baseline (:has()). Each data URI is percent-encoded, with no semicolon, and
+   names no color (test_no_icon_names_a_color).
+
+   The icons are Tabler Icons (@tabler/icons 3.24.0: filled/moon, outline/sun-moon,
+   filled/sun), adapted as percent-encoded SVG data URIs, under this license:
+
+   MIT License
+
+   Copyright (c) 2020-2024 Paweł Kuna
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+*/
+.theme-icon {
+  display: block;
+  width: 1.125rem;
+  height: 1.125rem;
+  background-color: currentColor;
+  forced-color-adjust: none;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+.theme-icon-dark {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor' %3E%3Cpath d='M12 1.992a10 10 0 1 0 9.236 13.838c.341 -.82 -.476 -1.644 -1.298 -1.31a6.5 6.5 0 0 1 -6.864 -10.787l.077 -.08c.551 -.63 .113 -1.653 -.758 -1.653h-.266l-.068 -.006l-.06 -.002z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor' %3E%3Cpath d='M12 1.992a10 10 0 1 0 9.236 13.838c.341 -.82 -.476 -1.644 -1.298 -1.31a6.5 6.5 0 0 1 -6.864 -10.787l.077 -.08c.551 -.63 .113 -1.653 -.758 -1.653h-.266l-.068 -.006l-.06 -.002z'/%3E%3C/svg%3E");
+}
+.theme-icon-auto {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' %3E%3Cpath d='M9.173 14.83a4 4 0 1 1 5.657 -5.657'/%3E%3Cpath d='M11.294 12.707l.174 .247a7.5 7.5 0 0 0 8.845 2.492a9 9 0 0 1 -14.671 2.914'/%3E%3Cpath d='M3 12h1'/%3E%3Cpath d='M12 3v1'/%3E%3Cpath d='M5.6 5.6l.7 .7'/%3E%3Cpath d='M3 21l18 -18'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' %3E%3Cpath d='M9.173 14.83a4 4 0 1 1 5.657 -5.657'/%3E%3Cpath d='M11.294 12.707l.174 .247a7.5 7.5 0 0 0 8.845 2.492a9 9 0 0 1 -14.671 2.914'/%3E%3Cpath d='M3 12h1'/%3E%3Cpath d='M12 3v1'/%3E%3Cpath d='M5.6 5.6l.7 .7'/%3E%3Cpath d='M3 21l18 -18'/%3E%3C/svg%3E");
+}
+.theme-icon-light {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor' %3E%3Cpath d='M12 19a1 1 0 0 1 .993 .883l.007 .117v1a1 1 0 0 1 -1.993 .117l-.007 -.117v-1a1 1 0 0 1 1 -1z'/%3E%3Cpath d='M18.313 16.91l.094 .083l.7 .7a1 1 0 0 1 -1.32 1.497l-.094 -.083l-.7 -.7a1 1 0 0 1 1.218 -1.567l.102 .07z'/%3E%3Cpath d='M7.007 16.993a1 1 0 0 1 .083 1.32l-.083 .094l-.7 .7a1 1 0 0 1 -1.497 -1.32l.083 -.094l.7 -.7a1 1 0 0 1 1.414 0z'/%3E%3Cpath d='M4 11a1 1 0 0 1 .117 1.993l-.117 .007h-1a1 1 0 0 1 -.117 -1.993l.117 -.007h1z'/%3E%3Cpath d='M21 11a1 1 0 0 1 .117 1.993l-.117 .007h-1a1 1 0 0 1 -.117 -1.993l.117 -.007h1z'/%3E%3Cpath d='M6.213 4.81l.094 .083l.7 .7a1 1 0 0 1 -1.32 1.497l-.094 -.083l-.7 -.7a1 1 0 0 1 1.217 -1.567l.102 .07z'/%3E%3Cpath d='M19.107 4.893a1 1 0 0 1 .083 1.32l-.083 .094l-.7 .7a1 1 0 0 1 -1.497 -1.32l.083 -.094l.7 -.7a1 1 0 0 1 1.414 0z'/%3E%3Cpath d='M12 2a1 1 0 0 1 .993 .883l.007 .117v1a1 1 0 0 1 -1.993 .117l-.007 -.117v-1a1 1 0 0 1 1 -1z'/%3E%3Cpath d='M12 7a5 5 0 1 1 -4.995 5.217l-.005 -.217l.005 -.217a5 5 0 0 1 4.995 -4.783z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='currentColor' %3E%3Cpath d='M12 19a1 1 0 0 1 .993 .883l.007 .117v1a1 1 0 0 1 -1.993 .117l-.007 -.117v-1a1 1 0 0 1 1 -1z'/%3E%3Cpath d='M18.313 16.91l.094 .083l.7 .7a1 1 0 0 1 -1.32 1.497l-.094 -.083l-.7 -.7a1 1 0 0 1 1.218 -1.567l.102 .07z'/%3E%3Cpath d='M7.007 16.993a1 1 0 0 1 .083 1.32l-.083 .094l-.7 .7a1 1 0 0 1 -1.497 -1.32l.083 -.094l.7 -.7a1 1 0 0 1 1.414 0z'/%3E%3Cpath d='M4 11a1 1 0 0 1 .117 1.993l-.117 .007h-1a1 1 0 0 1 -.117 -1.993l.117 -.007h1z'/%3E%3Cpath d='M21 11a1 1 0 0 1 .117 1.993l-.117 .007h-1a1 1 0 0 1 -.117 -1.993l.117 -.007h1z'/%3E%3Cpath d='M6.213 4.81l.094 .083l.7 .7a1 1 0 0 1 -1.32 1.497l-.094 -.083l-.7 -.7a1 1 0 0 1 1.217 -1.567l.102 .07z'/%3E%3Cpath d='M19.107 4.893a1 1 0 0 1 .083 1.32l-.083 .094l-.7 .7a1 1 0 0 1 -1.497 -1.32l.083 -.094l.7 -.7a1 1 0 0 1 1.414 0z'/%3E%3Cpath d='M12 2a1 1 0 0 1 .993 .883l.007 .117v1a1 1 0 0 1 -1.993 .117l-.007 -.117v-1a1 1 0 0 1 1 -1z'/%3E%3Cpath d='M12 7a5 5 0 1 1 -4.995 5.217l-.005 -.217l.005 -.217a5 5 0 0 1 4.995 -4.783z'/%3E%3C/svg%3E");
+}
+/* Forced colors (#447's review): every icon paints in the system button text on the
+   system button face, whatever the hover or selected rules set, and the selected
+   position keeps its forced border as the cue. System colors are the only colors a
+   rule here may name; the color lint admits them in this block and nowhere else
+   (FORCED_COLORS in tests/unit/test_dashboard_theme.py). */
+@media (forced-colors: active) {
+  .theme-control button { background-color: ButtonFace; }
+  .theme-icon { background-color: ButtonText; }
+}
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0.5rem 0 0.75rem; }
+h2 { font-size: 1.15rem; margin: 1.75rem 0 0.5rem; }
+ul { padding-left: 1.25rem; margin: 0; }
+li { margin: 0.25rem 0; }
+a { color: var(--accent); }
+.label { font-weight: 600; }
+.lede { color: var(--text-secondary); }
+.snapshot { margin-top: 2rem; font-size: 0.75rem; color: var(--text-faint); }
+.snapshot code { overflow-wrap: anywhere; }
+.unavailable { margin-top: 1.5rem; padding: 0.75rem 1rem; border-left: 4px solid var(--callout-edge); background: var(--callout); }
+.next { margin-top: 1.25rem; }
+.filters { margin: 1rem 0 0.5rem; }
+.filters .label { display: block; margin-bottom: 0.25rem; }
+.filters input[type="checkbox"] { margin-right: 0.35rem; }
+.count, .empty { color: var(--text-secondary); margin: 0.75rem 0 0.5rem; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--rule); }
+th { font-weight: 600; cursor: help; }
+.filters .filter { margin-bottom: 0.5rem; }
+/* Single-choice pills (#331): a fieldset with no frame, each choice a button. */
+fieldset.filter { border: 0; padding: 0; margin-left: 0; margin-right: 0; min-width: 0; }
+fieldset.filter legend { padding: 0; }
+.year-buttons label { display: inline-block; margin: 0 0.35rem 0.35rem 0; padding: 0.25rem 0.6rem; border: 1px solid var(--accent); border-radius: 1rem; cursor: pointer; }
+/* The checked radio sits on the accent fill, so it takes the text color on that fill. */
+.year-buttons input[type="radio"] { margin-right: 0.3rem; accent-color: var(--on-accent); }
+.year-buttons label:has(input:checked) { background: var(--accent); color: var(--on-accent); }
+/* Dash colors a hovered or focused option with --Dash-Fill-Interactive-Strong, from a
+   (0,3,1) rule it injects after this sheet, which would put the checked pill's text in
+   the accent on the accent fill. This (0,3,2) rule keeps it on --on-accent; the Dash
+   selector it outranks is pinned in TestThemeTokens. */
+.year-buttons label:has(input:checked):hover,
+.year-buttons label:has(input:checked):focus-within { color: var(--on-accent); }
+.table-scroll { overflow-x: auto; }
+.table-scroll table { min-width: 36rem; }
+/* T1 has three short columns: it fits a phone, so it never scrolls. */
+.table-scroll #elections-table { min-width: 0; }
+.download { margin: 0.5rem 0; font-size: 0.875rem; }
+.note { color: var(--text-secondary); font-size: 0.875rem; }
+.reason { font-size: 0.875rem; color: var(--text-secondary); }
+.glossary { margin-top: 1rem; font-size: 0.875rem; }
+.glossary dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; margin: 0.5rem 0 0; }
+.glossary dd { margin: 0; }
+/* The label column stops at half the width and wraps, so a long label never widens the page on a phone. */
+.panel dl { display: grid; grid-template-columns: fit-content(50%) 1fr; gap: 0.35rem 1rem; margin: 0.5rem 0; }
+.panel .glossary dl { grid-template-columns: fit-content(60%) 1fr; }
+.panel dt, .panel dd { overflow-wrap: anywhere; }
+.panel dt { font-weight: 600; cursor: help; }
+.panel dd { margin: 0; }
+.panel .glossary dt { font-weight: normal; cursor: auto; }
+/* The headline metrics on /elections (#437): each average's label beside its value, the
+   label column stopping at half the width as the panel's does, so a phone wraps it. */
+.metrics { display: grid; grid-template-columns: fit-content(50%) 1fr; gap: 0.35rem 1rem; margin: 0.5rem 0; }
+.metrics dt { font-weight: 600; }
+.metrics dt, .metrics dd { overflow-wrap: anywhere; }
+.metrics dd { margin: 0; }
+.provenance-footer { margin-top: 2.5rem; padding-top: 0.5rem; border-top: 1px solid var(--rule); }
+/* The readable measure. T1 and the States list are here too: at full width their few
+   short columns would spread thin. */
+.explore p, .glossary, .panel, .metrics, .filters, .unavailable, .states, .provenance-footer ul,
+.table-scroll #elections-table, .neighbor-nav, .election-sections {
+  max-width: var(--measure);
+}
+@media (min-width: 64rem) {
+  .explore, .site-header { padding-left: 2rem; padding-right: 2rem; }
+  /* The gap leaves room for each column's bullets, which sit outside its text. */
+  .states { columns: 3; column-gap: 2rem; }
+  /* Padding, not margin: a margin at the top of a column is dropped, so the columns would not line up. */
+  .states li { margin: 0; padding: 0.125rem 0; break-inside: avoid; }
+}
+
+/* A chart (#432): the figure element keeps no browser margin, so the drawing takes the
+   column's width on a phone, as the table under it does. */
+.chart {
+  margin: 0;
+}
