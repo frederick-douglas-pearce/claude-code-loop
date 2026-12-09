@@ -3922,6 +3922,28 @@ class ShakedownTreeTests(ShakedownBase):
         self.assertEqual((outside / "dir" / "kept").read_text(), "k")
         self.assertEqual((outside / "file").read_text(), "f")
 
+    def test_a_symlink_in_place_of_a_tree_dir_is_never_chmodded_or_followed(self):
+        """The sandbox cannot make one (rdir is not bound inside), but if one of
+        the four is a symlink, its target is left alone and the deletion raises."""
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (outside / "kept").write_text("k")
+        outside.chmod(0o555)
+
+        class Ops(ShakedownOps):
+            def sandboxed(self, rdir, claude_real, cwd, cmd, env, stdout=None, timeout=None):
+                if cmd[0] == "/bin/sh":
+                    home = pathlib.Path(rdir) / "home"
+                    shutil.rmtree(home)
+                    os.symlink(outside, home)
+                return super().sandboxed(rdir, claude_real, cwd, cmd, env, stdout, timeout)
+        with self.assertRaises(OSError):
+            R.cmd_shakedown(self.args(), Ops())
+        self.assertIn("exit_code", self.record())
+        self.assertEqual(stat.S_IMODE(os.lstat(outside).st_mode), 0o555)
+        self.assertEqual((outside / "kept").read_text(), "k")
+        self.assertTrue(os.path.islink(self.rdir() / "home"))
+
     def test_keep_tree_keeps_all_four(self):
         R.cmd_shakedown(self.args(keep_tree=True), ShakedownOps())
         self.assert_kept()
