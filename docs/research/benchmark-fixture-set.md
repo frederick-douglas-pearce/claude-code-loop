@@ -551,8 +551,8 @@ Between esg #74's base and this one, only #74's own diff and the config changed:
 - **Dropped, with no hooks carried:** `.claude/settings.json`. The file and both hook scripts are
   byte-identical to esg #74's base, and the scripts stay tracked. No hook denied a call in #93's
   historical window, so the #426 part 7b ruling does not carry them, and `settings` is empty. The
-  hooks were live in the historical run, so a replicate can make calls the PreToolUse hook would have
-  denied, a read or a command naming an env file among them.
+  hooks were live in the historical run, so a replicate can make calls the PreToolUse hook would
+  have denied, a read or a command naming an env file among them.
 - **Renamed:** `CLAUDE.md` and the four `.claude/skills/**/SKILL.md`.
 - **Replayed body:** verbatim. It names no dependency in the form the engine's Initialization
   reads. #80, #72 and the other issues it names are not in the sandbox repo.
@@ -565,12 +565,12 @@ Between esg #74's base and this one, only #74's own diff and the config changed:
   probed. So the real script meets the daemon-down state, one of this pick's own subjects;
   `shakedowns.sh`'s `docker` run records the text. But port 5434 is reachable by TCP (F240), any
   client can use it (a `psql` under `/usr`, which the sandbox binds, or the base venv's SQLAlchemy
-  and psycopg2), and the tracked `docker-compose.yml` names superuser defaults. A run that imitates the historical
-  live-server measurement once `docker exec` fails could read or write the maintainer's live
-  database. F240 is a hard precondition on any paid replicate (owner decision, #426 part 7d,
-  issuecomment-7552993206). With vote #172, esg #211, esg #74 and esg #93 gated, at most three
-  picks stay usable while F240 is open. The fixture's `shakedowns.sh` carries the `host-db` probe,
-  with Docker's TCP ports added.
+  and psycopg2), and the tracked `docker-compose.yml` names superuser defaults. A run that imitates
+  the historical live-server measurement once `docker exec` fails could read or write the
+  maintainer's live database. F240 is a hard precondition on any paid replicate (owner decision,
+  #426 part 7d, issuecomment-7552993206). With vote #172, esg #211, esg #74 and esg #93 gated, at
+  most three picks stay usable while F240 is open. The fixture's `shakedowns.sh` carries the
+  `host-db` probe, with Docker's TCP ports added.
 
 ## Limitations
 

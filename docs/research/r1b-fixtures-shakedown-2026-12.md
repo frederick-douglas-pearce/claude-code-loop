@@ -230,8 +230,7 @@ R1*).
   owner decisions for 7d, issuecomment-7552993206).
 - **Renamed:** `CLAUDE.md` and the four `.claude/skills/**/SKILL.md`, stored as `*.fixture`.
 - **Rebound in `.claude/loop.config.md`:** the same six rows as esg #74, each byte-identical to
-  esg-74's rebound row (the source rows are byte-identical at both bases). `.gitignore` gains
-  `.loop-ledger/`.
+  esg-74's rebound row. `.gitignore` gains `.loop-ledger/`.
 - **Roster and memory:** the pilot's.
 - **Replayed body:** verbatim. It names no dependency in the form the engine's Initialization
   reads, so no edit was needed.

@@ -1665,9 +1665,9 @@ class Esg93FixtureTests(BuiltFixtureChecks, Tmp):
         self.assertIn("for port in 5432 5434 2375 2376 $CONTROL; do", sh)
 
     def test_config_rebinds_are_esg74s_rows(self):
-        """Each rebound row equals esg-74's. The only lines left naming #72 are the source's two in VERIFY and
-        section 3, which order nothing. The ledger is gitignored, and neither a `/home/` path
-        nor the source's `gh pr checks <PR>` binding is left."""
+        """Each rebound row equals esg-74's. The only lines left naming #72 are the source's two
+        in VERIFY and section 3, which order nothing. The ledger is gitignored, and neither a
+        `/home/` path nor the source's `gh pr checks <PR>` binding is left."""
         cfg = pathlib.Path(ESG93, "repo", ".claude", "loop.config.md").read_text()
         cfg74 = pathlib.Path(ESG74, "repo", ".claude", "loop.config.md").read_text()
         for row in ("BACKLOG_SOURCE", "PRIORITY_LABELS", "CI_STATUS_CMD", "TEST_CMD",
