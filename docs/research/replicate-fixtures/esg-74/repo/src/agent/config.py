@@ -1,0 +1,148 @@
+"""Agent configuration settings."""
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass
+class AgentSettings:
+    """Configuration for the agent orchestrator."""
+
+    # State management
+    state_dir: Path = field(
+        default_factory=lambda: Path(
+            os.getenv("AGENT_STATE_DIR", str(Path.home() / ".esg-agent"))
+        )
+    )
+
+    # Workflow settings
+    dry_run: bool = field(
+        default_factory=lambda: os.getenv("AGENT_DRY_RUN", "false").lower() == "true"
+    )
+    max_retries: int = field(
+        default_factory=lambda: int(os.getenv("AGENT_MAX_RETRIES", "3"))
+    )
+    retry_delay_seconds: int = field(
+        default_factory=lambda: int(os.getenv("AGENT_RETRY_DELAY", "5"))
+    )
+
+    # Script execution
+    default_timeout_seconds: int = field(
+        default_factory=lambda: int(os.getenv("AGENT_DEFAULT_TIMEOUT", "600"))
+    )
+
+    # LLM analysis settings
+    llm_analysis_enabled: bool = field(
+        default_factory=lambda: os.getenv("AGENT_LLM_ANALYSIS", "true").lower()
+        == "true"
+    )
+    llm_error_threshold: float = field(
+        default_factory=lambda: float(os.getenv("AGENT_LLM_ERROR_THRESHOLD", "0.0"))
+    )  # 0.0 = always run LLM, >0 = only if error_rate exceeds threshold
+    anthropic_api_key: str | None = field(
+        default_factory=lambda: os.getenv("ANTHROPIC_API_KEY") or None
+    )
+    llm_analysis_model: str = field(
+        default_factory=lambda: os.getenv(
+            "AGENT_LLM_MODEL", "claude-haiku-4-5-20251001"
+        )
+    )
+
+    # Email notifications
+    email_enabled: bool = field(
+        default_factory=lambda: os.getenv("AGENT_EMAIL_ENABLED", "false").lower()
+        == "true"
+    )
+    email_recipient: str | None = field(
+        default_factory=lambda: os.getenv("AGENT_EMAIL_RECIPIENT") or None
+    )
+    email_sender: str | None = field(
+        default_factory=lambda: os.getenv("AGENT_EMAIL_SENDER") or None
+    )
+
+    # Resend API (recommended for email)
+    resend_api_key: str | None = field(
+        default_factory=lambda: os.getenv("RESEND_API_KEY") or None
+    )
+
+    # SMTP settings (legacy fallback)
+    smtp_host: str = field(
+        default_factory=lambda: os.getenv("AGENT_SMTP_HOST", "localhost")
+    )
+    smtp_port: int = field(
+        default_factory=lambda: int(os.getenv("AGENT_SMTP_PORT", "587"))
+    )
+    smtp_password: str | None = field(
+        default_factory=lambda: os.getenv("AGENT_SMTP_PASSWORD") or None
+    )
+
+    # Drift monitoring
+    #
+    # The EP classifier is on hold (see CLAUDE.md) and `classifier_predictions`
+    # has never held an `ep` row, so its drift check found nothing to compare
+    # and reported "Healthy" on every run. Gating it on config rather than on a
+    # row count is deliberate: EP-on-hold is a governance decision, and zero
+    # predictions is only its symptom. A row-count gate would re-enable
+    # monitoring the moment one stray `ep` row landed, then compare it against
+    # a nonexistent reference (issues #71, #96).
+    ep_drift_enabled: bool = field(
+        default_factory=lambda: os.getenv("AGENT_EP_DRIFT_ENABLED", "false").lower()
+        == "true"
+    )
+    ep_drift_skip_reason: str = field(
+        default_factory=lambda: os.getenv(
+            "AGENT_EP_DRIFT_SKIP_REASON",
+            "EP classifier is on hold (CLAUDE.md); no EP predictions have ever "
+            "been recorded. Set AGENT_EP_DRIFT_ENABLED=true when it resumes.",
+        )
+    )
+
+    # Project paths
+    project_root: Path = field(
+        default_factory=lambda: Path(
+            os.getenv(
+                "AGENT_PROJECT_ROOT",
+                str(Path(__file__).parent.parent.parent),
+            )
+        )
+    )
+    logs_dir: Path = field(
+        default_factory=lambda: Path(os.getenv("AGENT_LOGS_DIR", "logs/agent"))
+    )
+
+    # Website export paths (for feed export workflow)
+    website_repo_path: Path | None = field(
+        default_factory=lambda: Path(p)
+        if (p := os.getenv("AGENT_WEBSITE_REPO_PATH"))
+        else None
+    )
+    website_expected_branch: str = field(
+        default_factory=lambda: os.getenv("AGENT_WEBSITE_EXPECTED_BRANCH", "main")
+    )
+
+    def __post_init__(self) -> None:
+        """Ensure directories exist."""
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        (self.project_root / self.logs_dir).mkdir(parents=True, exist_ok=True)
+
+    @property
+    def state_file(self) -> Path:
+        """Path to the main state file."""
+        return self.state_dir / "state.yaml"
+
+    @property
+    def history_dir(self) -> Path:
+        """Path to workflow history directory."""
+        history = self.state_dir / "history"
+        history.mkdir(parents=True, exist_ok=True)
+        return history
+
+    def get_workflow_log_path(self, workflow_name: str) -> Path:
+        """Get path to workflow-specific log file."""
+        log_dir = self.project_root / self.logs_dir
+        log_dir.mkdir(parents=True, exist_ok=True)
+        return log_dir / f"{workflow_name}.log"
+
+
+agent_settings = AgentSettings()

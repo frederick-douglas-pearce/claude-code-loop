@@ -1,0 +1,88 @@
+# Environment
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+logs/*.log
+logs/predictions/
+models/logs/
+
+# Saved models (intermediate artifacts)
+# Note: Pipeline files are committed; config files contain hyperparameters
+models/*.pkl
+
+# Database backups (contain local data, not for version control)
+backups/
+
+# Data
+*.db
+*.sqlite
+data/*.jsonl
+# Exception: training data files needed for notebook reproducibility
+!data/fp_training_data.jsonl
+!data/ep_training_data.jsonl
+!data/dedup_validation_pairs.jsonl
+
+# Distribution
+dist/
+build/
+*.egg-info/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints/
+Untitled*.ipynb
+notebooks/images/
+notebooks/models/
+
+# uv
+# Note: uv.lock is NOT ignored - it should be committed for reproducible CI builds
+
+# VS Code
+*.code-workspace
+mlruns/
+mlruns.db
+logs/agent/
+reports/daily_labeling/
+
+# Claude skills runtime state
+.claude/skills/*/last_run.txt
+
+# Workflow learning session recordings (ephemeral, contain personal screen/audio data)
+data/workflow_recordings/
+
+# Marketing artifacts (AgentFluent epic, see decisions.md D005)
+# Case study is committed; blog drafts are published via the github_pages repo,
+# and baseline JSONs contain local file paths and tool args (security).
+social/*
+!social/case-study-agentfluent.md
+
+# Model-migration eval run artifacts (harness is tracked; reports are not)
+data/evaluation/migration/
+
+# dev-loop ledger: local working state, never committed.
+# `.claude/loop.config.md` (the binding seam) IS committed -- do not widen this to `.claude/loop*`.
+.claude/loop/
+
+# Loop ledger (fixture rebind: LEDGER_ROOT)
+.loop-ledger/

@@ -1,0 +1,56 @@
+[
+  {
+    "name": "tfidf_lsa_ner_proximity_brands",
+    "classifier": "LogisticRegression",
+    "n_features": 191,
+    "cv_f2": 0.9450408611246611,
+    "cv_f2_std": 0.008363580711539148,
+    "cv_recall": 0.9513274336283185,
+    "cv_precision": 0.920764379966465
+  },
+  {
+    "name": "tfidf_lsa_ner_proximity_brands",
+    "classifier": "RandomForest",
+    "n_features": 191,
+    "cv_f2": 0.9729092192851879,
+    "cv_f2_std": 0.0015689827333074107,
+    "cv_recall": 0.9852507374631267,
+    "cv_precision": 0.9264924123420819
+  },
+  {
+    "name": "tfidf_lsa_ner_proximity_brands",
+    "classifier": "HistGradientBoosting",
+    "n_features": 191,
+    "cv_f2": 0.9659273434170718,
+    "cv_f2_std": 0.001657594031903217,
+    "cv_recall": 0.974188790560472,
+    "cv_precision": 0.9342641540429003
+  },
+  {
+    "name": "doc2vec_ner_brands",
+    "classifier": "LogisticRegression",
+    "n_features": 172,
+    "cv_f2": 0.9220582851347151,
+    "cv_f2_std": 0.013052160762205209,
+    "cv_recall": 0.9233038348082596,
+    "cv_precision": 0.9171591416946713
+  },
+  {
+    "name": "doc2vec_ner_brands",
+    "classifier": "RandomForest",
+    "n_features": 172,
+    "cv_f2": 0.9621164856981349,
+    "cv_f2_std": 0.0038203811767420584,
+    "cv_recall": 0.9889380530973452,
+    "cv_precision": 0.868017695157368
+  },
+  {
+    "name": "doc2vec_ner_brands",
+    "classifier": "HistGradientBoosting",
+    "n_features": 172,
+    "cv_f2": 0.9488966110213807,
+    "cv_f2_std": 0.00489782176046237,
+    "cv_recall": 0.9587020648967551,
+    "cv_precision": 0.9117083946308764
+  }
+]
