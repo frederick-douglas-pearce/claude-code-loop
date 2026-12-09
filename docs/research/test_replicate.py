@@ -3858,8 +3858,10 @@ class ShakedownHaltTests(ShakedownBase):
 
 class PlantingOps(ShakedownOps):
     """A command that leaves what uv and a fixture can leave in the tree: a
-    read-only directory with a file in it, a mode-000 one, and symlinks from
-    work/ to a file and a read-only directory outside the replicate dir."""
+    read-only directory with a file in it, a mode-000 one holding another
+    mode-000 one (so a bottom-up chmod pass cannot reach the inner one), a
+    read-only `home/` itself (so the root needs its own chmod), and symlinks
+    from work/ to a file and a read-only directory outside the replicate dir."""
 
     def __init__(self, outside, **kw):
         super().__init__(**kw)
@@ -3868,11 +3870,17 @@ class PlantingOps(ShakedownOps):
     def sandboxed(self, rdir, claude_real, cwd, cmd, env, stdout=None, timeout=None):
         if cmd[0] == "/bin/sh":
             cache = pathlib.Path(rdir) / "home" / ".cache" / "uv"
-            for name, mode in (("ro", 0o555), ("none", 0o000)):
+            for name in ("ro", "none"):
                 d = cache / name
                 (d / "sub").mkdir(parents=True)
                 (d / "sub" / "f").write_text("x")
-                d.chmod(mode)
+            inner = cache / "none" / "inner"
+            inner.mkdir()
+            (inner / "g").write_text("y")
+            inner.chmod(0o000)
+            for name, mode in (("ro", 0o555), ("none", 0o000)):
+                (cache / name).chmod(mode)
+            (pathlib.Path(rdir) / "home").chmod(0o555)
             os.symlink(self.outside / "file", pathlib.Path(cwd) / "to-file")
             os.symlink(self.outside / "dir", pathlib.Path(cwd) / "to-dir")
         return super().sandboxed(rdir, claude_real, cwd, cmd, env, stdout, timeout)
@@ -3898,6 +3906,8 @@ class ShakedownTreeTests(ShakedownBase):
         self.assertEqual(R.SHAKEDOWN_TREE, ("base", "bin", "work", "home"))
 
     def test_a_finished_shakedown_keeps_only_its_record_and_log(self):
+        if os.geteuid() == 0:
+            self.skipTest("root ignores the planted modes, so the chmod pass would go unchecked")
         outside = self.tmp / "outside"
         (outside / "dir").mkdir(parents=True)
         (outside / "dir" / "kept").write_text("k")
@@ -3982,6 +3992,7 @@ class ShakedownTreeTests(ShakedownBase):
 
         def rmtree(path, *a, **k):
             if pathlib.Path(path).parent == rdir:          # only the tree's own removal
+                assert not a and not k, "the tree's rmtree must not swallow errors"
                 raise OSError("busy")
             return real(path, *a, **k)
         with mock.patch.object(R.shutil, "rmtree", rmtree):

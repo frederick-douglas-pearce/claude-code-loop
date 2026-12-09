@@ -2682,7 +2682,8 @@ def cmd_shakedown(a, ops=None):
     takes no `--fixture-tree-sha256`: its record is where that value is read
     (#403). Once the record is written and nothing was refused, errored or
     interrupted, it deletes the sandbox tree (`SHAKEDOWN_TREE`) unless
-    `--keep-tree` (#458); every other way out keeps the tree for diagnosis."""
+    `--keep-tree` (#458). A refusal, error or interrupt before that keeps the
+    tree for diagnosis; one during the deletion can leave part of it."""
     leaked = [v for v in SHAKEDOWN_REFUSE_ENV if os.environ.get(v)]
     if leaked:
         raise Refused("%s set in the harness environment; a shakedown carries no token"
@@ -2735,9 +2736,9 @@ def remove_shakedown_tree(rdir):
     read-only directories, so every real directory under each is made
     owner-writable first: its root, then top-down, so each one is listable
     before it is entered. A symlink is never chmodded (chmod would follow it out
-    of the tree) and `rmtree` unlinks symlinks rather than following them. A
-    failure raises: the record is already written, and a tree left behind
-    should stop a batch rather than fill the disk."""
+    of the tree). It assumes every sandboxed process has exited; after a probe
+    timeout the killed sandbox's processes die without waiting, a window this
+    accepts (#460 review). A failure raises, after the record is written."""
     rwx = stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR
     for name in SHAKEDOWN_TREE:
         top = pathlib.Path(rdir) / name
