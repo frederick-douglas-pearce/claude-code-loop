@@ -80,8 +80,8 @@ candidates `benchmark-fixture-set.md` lists under *Considered and not picked* we
 under rule 1 as amended. If F240 or the esg build leaves fewer than five usable picks, this is the
 row to reopen, before freeze. **As of #426 part 7c that condition holds while F240 is open:** F240
 is a hard precondition on vote #172, esg #211, esg #74 and, since part 7d, esg #93, so at most
-three picks are usable until it is fixed. Whether F240 is fixed first or this row is re-decided is the owner's call at freeze
-(#427).
+three picks are usable until it is fixed. Whether F240 is fixed first or this row is re-decided
+is the owner's call at freeze (#427).
 
 ### Frozen criteria lists (section 2)
 

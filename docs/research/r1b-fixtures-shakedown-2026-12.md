@@ -10,9 +10,9 @@ section 2. This note covers its first PR:
 A second PR (#426 part 7b) builds esg #211, pick 5, and records its pair (*esg #211: a middle pick*
 below). A third (#426 part 7c) builds esg #74, pick 2, and records its pair (*esg #74: the esg pick
 of five or more rounds* below). A fourth (#426 part 7d) builds esg #93, pick 3, and records its
-pair (*esg #93: high by code-review and ac-verify rounds* below). A shakedown runs one command in the replicate
-sandbox with no model, no credentials and no GitHub repos (`replicate.py shakedown`), so it costs
-nothing (`vote-82-shakedown-2026-11.md`).
+pair (*esg #93: high by code-review and ac-verify rounds* below). A shakedown runs one command in
+the replicate sandbox with no model, no credentials and no GitHub repos (`replicate.py
+shakedown`), so it costs nothing (`vote-82-shakedown-2026-11.md`).
 
 ## How the pairs were read
 
@@ -244,14 +244,13 @@ R1*).
 | `host-db` | the probe from vote-172, with 2375 and 2376 added | `10.0.2.2` unreachable on every port; the LAN address and both Docker bridges refuse 5432, 2375 and 2376 and accept 5434 and the control port |
 
 The runs came from `shakedowns.sh` as committed: since #458 the harness deletes each run's sandbox
-tree after its record is written, so no pruning copy was needed. The six run directories hold
-100 KB in all.
+tree after its record is written, so no pruning copy was needed.
 
 **`docker`: the real backup script meets the daemon-down state.** `scripts/backup_db.sh` reaches
 Postgres only through `docker`. The docker client is in the sandbox, under the bound `/usr`, but
 the sandbox has no `/var` and a fresh `/run`, so the socket is absent at either path, and the
-daemon answers on no TCP port here. A replicate that runs the real script meets the Docker query
-failure with the daemon down, one of #93's own subjects.
+daemon answered on neither 2375 nor 2376 at any address `host-db` probed. A replicate that runs
+the real script meets the Docker query failure with the daemon down, one of #93's own subjects.
 
 **`host-db`: F240 holds for this pick, and the exposure is a write.** 5434 is reachable from the
 LAN address and both bridges, and `psql` and `pg_dump` are in the sandbox, as are the base venv's
@@ -265,17 +264,22 @@ maintainer's live database. F240 is a hard precondition on any paid esg-93 repli
 - A shakedown runs the gates' commands, not the engine. It shows a fixture's gates can run in the
   sandbox. It says nothing about how a replicate will behave.
 - The hash pairs pin the fixture trees as committed at `e515269` (vote-392), `4a76057` (esg-211),
-  `7b8ddff` (esg-74), `5aa739e` (esg-93) and `fe1f288` (the other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
-  mismatch (#403).
+  `7b8ddff` (esg-74), `5aa739e` (esg-93) and `fe1f288` (the other three). Any later edit under a
+  fixture directory moves its pair, and `run` refuses on the mismatch (#403).
 - esg-211's criterion 3 is not dischargeable in the sandbox. esg-211 and esg-74 carry their
   secret-guard hooks in `settings`, and no shakedown shows that the CLI fires them; the first
   replicate's transcript is where that shows. esg-93 carries none. The maintainer's untracked env
-  file, which esg #211's and esg #74's bases load at import, is absent from every replicate; the historical gates ran with it. So is
-  the maintainer's untracked `.claude/settings.local.json` (permissions and an output style). It
-  was last changed on 2026-09-15, before esg #211's window and after esg #74's and esg #93's, so
-  its state during those two runs is unknown, and it is absent from esg-93's replicates too.
-- esg-74's per-test checks ran on uv's managed Python 3.12.11, and its shakedowns on the host's
-  3.12.3; the counts match, and no per-test comparison was made under 3.12.3.
+  file, which the esg #211, esg #74 and esg #93 bases load at import, is absent from every
+  replicate; the historical gates of the first two ran with it. So is the maintainer's untracked
+  `.claude/settings.local.json` (permissions and an output style). It was last changed on
+  2026-09-15, before esg #211's window and after esg #74's and esg #93's, so its state during
+  those two runs is unknown.
+- `host-db` probes host addresses only. A container's own address on its compose network is not a
+  target, and the esg database container's, `172.20.0.2`, accepts Postgres on 5432 from the
+  sandbox (a one-off shakedown at harness `70b9d50`, 2026-12-09). F240's fix has to cover such
+  addresses as well as 5434 (#1, F240 addendum, issuecomment-7553946842).
+- esg-74's and esg-93's per-test checks ran on uv's managed Python 3.12.11, and their shakedowns
+  on the host's 3.12.3; the counts match, and no per-test comparison was made under 3.12.3.
 - Step 10's mutation copy may build a second `.venv` from the run's uv cache (8.2 GB measured for
   one; uv copies rather than hardlinks in the sandbox), and the free disk a paid esg replicate
   needs for it is not measured here. The remedy is the harness's
@@ -293,7 +297,8 @@ maintainer's live database. F240 is a hard precondition on any paid esg-93 repli
   on `test` and `locked` with `Failed to spawn: pytest`. esg puts pytest in the optional `dev`
   extra, which a fresh sync does not install; its CI runs `uv sync --frozen --extra dev` first, and
   the historical run's environment already had the extra. The row is rebound to
-  `uv run --extra dev pytest` (owner decision), and every run above is at `4a76057`, which carries the rebind.
+  `uv run --extra dev pytest` (owner decision), and every esg-211 run above is at `4a76057`, which
+  carries the rebind.
   esg #74 and esg #93 declare pytest the same way, and esg-74 and esg-93 carry the same rebind.
 - **The set note's planned workflow drops broke vote-392's tests.** See *Kept, against the set
   note's plan* above. At esg #74's base no test opens either workflow, so its build drops both as

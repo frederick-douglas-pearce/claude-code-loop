@@ -1607,8 +1607,7 @@ class Esg93FixtureTests(BuiltFixtureChecks, Tmp):
 
     def test_replays_the_body_unedited_with_no_dependency_reference(self):
         """Unlike esg-74, the body needs no edit: it names no dependency in the form the
-        engine's Initialization reads, so the row is not born blocked. The shared check pins
-        the body's hash to the source's."""
+        engine's Initialization reads, so the row is not born blocked."""
         self.assertNotIn("issue_body_edits", self.spec)
         self.assertIsNone(re.search(r"(?i)blocked by|depends on", self.spec["issue"]["body"]))
 
@@ -1632,11 +1631,15 @@ class Esg93FixtureTests(BuiltFixtureChecks, Tmp):
 
     def test_carries_no_settings_and_runs_no_hooks(self):
         """No hook denied a call in #93's historical window, so the #426 part 7b ruling does
-        not carry the hooks: settings is empty, shakedowns.sh has no hooks run (one would test
-        hooks nothing wires), and both hook scripts stay in repo/ as tracked source."""
+        not carry the hooks: settings is empty, no settings file is added to repo/, the
+        shakedowns are exactly six runs with no hooks run among them (one would test hooks
+        nothing wires), and both hook scripts stay in repo/ as tracked source."""
         self.assertEqual(self.spec["settings"], {})
+        self.assertEqual(self.spec["added"], [])
+        self.assertEqual(sorted(pathlib.Path(ESG93, "repo", ".claude").glob("settings*.json")), [])
         sh = pathlib.Path(ESG93, "shakedowns.sh").read_text()
-        self.assertNotIn("\nrun hooks ", sh)
+        self.assertEqual(re.findall(r"^run (\S+) ", sh, re.M),
+                         ["test", "locked", "python-a", "python-b", "docker", "host-db"])
         for script in (".claude/hooks/block_secret_reads.py",
                        ".claude/hooks/detect_secrets_in_output.py"):
             with self.subTest(script=script):
@@ -1645,19 +1648,24 @@ class Esg93FixtureTests(BuiltFixtureChecks, Tmp):
     def test_docker_run_passes_only_on_the_daemon_down_text(self):
         """The docker run records what the real backup script meets in a replicate. It must
         pass only when `docker ps` fails with the daemon-down text: a missing binary (exit
-        127) is a different state of #93's own subject. The capture, the non-zero check and
-        the match are each pinned, and the run records where the database clients resolve."""
+        127) is a different state of #93's own subject. The whole command is pinned as one
+        literal, assigned once and run as `docker`: a partial pin let the fall-through
+        `exit 1` or the client-resolution line change unseen (#426 part 7d, round 1)."""
         sh = pathlib.Path(ESG93, "shakedowns.sh").read_text()
-        self.assertIn('\nrun docker "$docker_cmd"', sh)
-        self.assertIn("err=$(docker ps 2>&1 >/dev/null); rc=$?", sh)
-        self.assertIn('[ "$rc" != 0 ] || exit 1', sh)
-        self.assertIn('case "$err" in *"Cannot connect to the Docker daemon"*) exit 0;; esac', sh)
-        self.assertIn("for c in docker psql pg_dump; do", sh)
+        docker_cmd = (
+            'for c in docker psql pg_dump; do printf "%s: %s\\n" "$c" '
+            '"$(command -v "$c" || echo absent)"; done\n'
+            'err=$(docker ps 2>&1 >/dev/null); rc=$?\n'
+            'echo "docker ps exit: $rc"; echo "docker ps stderr: $err"\n'
+            '[ "$rc" != 0 ] || exit 1\n'
+            'case "$err" in *"Cannot connect to the Docker daemon"*) exit 0;; esac\n'
+            'exit 1')
+        self.assertEqual(re.findall(r"^docker_cmd='([^']*)'$", sh, re.M), [docker_cmd])
+        self.assertIn("docker_cmd='%s'\nrun docker \"$docker_cmd\"\n" % docker_cmd, sh)
         self.assertIn("for port in 5432 5434 2375 2376 $CONTROL; do", sh)
 
     def test_config_rebinds_are_esg74s_rows(self):
-        """The six source rows esg-74 rebound are byte-identical at this base, so each rebound
-        row equals esg-74's. The only lines left naming #72 are the source's two in VERIFY and
+        """Each rebound row equals esg-74's. The only lines left naming #72 are the source's two in VERIFY and
         section 3, which order nothing. The ledger is gitignored, and neither a `/home/` path
         nor the source's `gh pr checks <PR>` binding is left."""
         cfg = pathlib.Path(ESG93, "repo", ".claude", "loop.config.md").read_text()

@@ -492,9 +492,9 @@ Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
   guard is tracked in the fixture, so without them a replicate would read what the historical run
   could not. The deny in the pick's window is the condition that carries them (#426 part 7b scope
   ruling); the tracked env file is a supporting reason only, so esg #93, with no deny in its
-  window, carries none. This is the first fixture with a non-empty `settings` key. Whether the CLI fires hooks
-  from the user-scope settings the harness writes is checked by no shakedown: `shakedowns.sh`'s
-  `hooks` run shows only that both scripts run at the path their commands name.
+  window, carries none. This is the first fixture with a non-empty `settings` key. Whether the
+  CLI fires hooks from the user-scope settings the harness writes is checked by no shakedown:
+  `shakedowns.sh`'s `hooks` run shows only that both scripts run at the path their commands name.
 - **Kept, unlike esg #74's plan above:** `deploy.yml` and `monitoring.yml`. Tests at the base read
   both by name.
 - **Renamed:** `CLAUDE.md`, and the four `.claude/skills/**/SKILL.md`, stored as `*.fixture` so they
@@ -543,8 +543,8 @@ Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
   is the reopen trigger in `r1-preregistration.md` section 4, *Picks beyond the seven*. The
   fixture's `shakedowns.sh` carries the `host-db` probe.
 
-**esg #93** is built from `504810a`, the base PR #110 merged onto (it was opened on `a8ca32c`). Between esg #74's base and this
-one, only #74's own diff and the config changed:
+**esg #93** is built from `504810a`, the base PR #110 merged onto (it was opened on `a8ca32c`).
+Between esg #74's base and this one, only #74's own diff and the config changed:
 - **Dropped:** esg #74's set. The eight large `models/` and `data/` files are the same blobs, no
   test at this base reads them, and #93's diff names none; `deploy.yml` and `monitoring.yml` as at
   esg #74's base. The tracked tree is 18.8 MB. The per-test check is in the shakedown note.
@@ -560,15 +560,17 @@ one, only #74's own diff and the config changed:
   rebound row. The config is frozen at this base, with its section 6 and its two-use
   `DESIGN_AGENT` row (pick 3, *Config*).
 - **Docker and F240.** `scripts/backup_db.sh` reaches Postgres only through `docker`. The sandbox
-  has no `/var` and a fresh `/run`, so no Docker socket, and the harness refuses `DOCKER_HOST`, so the real script
-  meets the daemon-down state, one of this pick's own subjects; `shakedowns.sh`'s `docker` run
-  records the text. But port 5434 is reachable by TCP (F240), any client can use it (a `psql`
-  under `/usr`, which the sandbox binds, or the base venv's SQLAlchemy and psycopg2), and the
-  tracked `docker-compose.yml` names superuser defaults. A run that imitates the historical
+  has no `/var` and a fresh `/run`, so no Docker socket. The harness passes no `DOCKER_HOST`; a
+  run could set one itself, but no daemon answered on 2375 or 2376 at any address `host-db`
+  probed. So the real script meets the daemon-down state, one of this pick's own subjects;
+  `shakedowns.sh`'s `docker` run records the text. But port 5434 is reachable by TCP (F240), any
+  client can use it (a `psql` under `/usr`, which the sandbox binds, or the base venv's SQLAlchemy
+  and psycopg2), and the tracked `docker-compose.yml` names superuser defaults. A run that imitates the historical
   live-server measurement once `docker exec` fails could read or write the maintainer's live
-  database. F240 is a hard precondition on any paid replicate (owner decision, #426 part 7d, issuecomment-7552993206). With
-  vote #172, esg #211, esg #74 and esg #93 gated, at most three picks stay usable while F240 is open.
-  The fixture's `shakedowns.sh` carries the `host-db` probe, with Docker's TCP ports added.
+  database. F240 is a hard precondition on any paid replicate (owner decision, #426 part 7d,
+  issuecomment-7552993206). With vote #172, esg #211, esg #74 and esg #93 gated, at most three
+  picks stay usable while F240 is open. The fixture's `shakedowns.sh` carries the `host-db` probe,
+  with Docker's TCP ports added.
 
 ## Limitations
 
