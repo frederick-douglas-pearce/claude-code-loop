@@ -1,4 +1,4 @@
-# The vote #392, esg #211 and esg #74 fixtures, and fresh shakedowns of vote #82, vote #172 and loop #199 (#426, 2026-12-07)
+# The vote #392, esg #211, esg #74 and esg #93 fixtures, and fresh shakedowns of vote #82, vote #172 and loop #199 (#426, 2026-12-07)
 
 #426 builds R1's remaining fixtures and registers each pick's hashes in `r1-preregistration.md`
 section 2. This note covers its first PR:
@@ -9,7 +9,8 @@ section 2. This note covers its first PR:
 
 A second PR (#426 part 7b) builds esg #211, pick 5, and records its pair (*esg #211: a middle pick*
 below). A third (#426 part 7c) builds esg #74, pick 2, and records its pair (*esg #74: the esg pick
-of five or more rounds* below). esg #93 comes in a later #426 PR. A shakedown runs one command in the replicate
+of five or more rounds* below). A fourth (#426 part 7d) builds esg #93, pick 3, and records its
+pair (*esg #93: high by code-review and ac-verify rounds* below). A shakedown runs one command in the replicate
 sandbox with no model, no credentials and no GitHub repos (`replicate.py shakedown`), so it costs
 nothing (`vote-82-shakedown-2026-11.md`).
 
@@ -20,7 +21,8 @@ nothing (`vote-82-shakedown-2026-11.md`).
   `harness_tree_clean: true` on all six. Its earlier runs, at `a9ac86c` and before, read a fixture
   that #426 part 7b's review corrected, and were discarded. esg #74's six runs were at `7b8ddff`,
   with `harness_tree_clean: true` on all six. Its earlier runs, at `85eb381` and `97e4ffa`, read a
-  fixture that #426 part 7c's review corrected, and were discarded. Before the runs and after them,
+  fixture that #426 part 7c's review corrected, and were discarded. esg #93's six runs were at
+  `5aa739e`, with `harness_tree_clean: true` on all six. Before the runs and after them,
   `git status --ignored --porcelain docs/research/replicate-fixtures` was empty, so no ignored
   stray sits in any tree hash (F243 on #1). Output went to a directory outside the repo.
 - **A pair counts only from the final fixture commit** (#426's plan). The first pass, at `247e42f`,
@@ -39,11 +41,12 @@ nothing (`vote-82-shakedown-2026-11.md`).
 | vote #392 | `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` | `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752` | `03d5cd5200e304e4fe9d3c18c4c1d4fda15373da` |
 | esg #211 | `a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82` | `d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac` | `234401570e2797106b29dea7ba5ab72c1ee64787` |
 | esg #74 | `89b0efe159504bf14f72338850860ba63f34bd154bc564445261344fc1ad904d` | `cb9bb5bc30960dc71bb0179ace271a80e0dbeff8fd6891fbb7d9d0d0b8353617` | `c2046959a01ebebab3df9cf72922cd40fa3c6620` |
+| esg #93 | `e814e2786ac4b1ee520b4a23bb39d21561af96aa1506801e847cb2a5d5e57599` | `41691404090fd085c8afa50baf7ec4c82175ccd9e10255d1068b1549eb4489e2` | `a060e33115bf97d44035fe75aa80e08e33891065` |
 
 The same `uv` binary as before: `uv 0.9.5`, sha256 `d3dc3ca8…4ce0`. Python, downloaded by `uv` in
 the sandbox for the vote fixtures: `Python 3.14.0 (main, Oct 14 2025, 21:27:55) [Clang 20.1.4 ]`.
 loop-199 uses the host's `Python 3.12.3`, read-only, with no `uv`. esg-211's `uv` selects the
-host's `Python 3.12.3` (its `.python-version` is `3.12`), and so does esg-74's.
+host's `Python 3.12.3` (its `.python-version` is `3.12`), and so do esg-74's and esg-93's.
 
 ## vote #392: the low pick
 
@@ -206,20 +209,71 @@ connecting, and by the code the workflow then ends FAILED on an indeterminate ch
 F240 is a hard precondition on any paid esg-74 replicate (`benchmark-fixture-set.md` → *Built for
 R1*).
 
+## esg #93: high by code-review and ac-verify rounds
+
+- **Source:** `frederick-douglas-pearce/sportswear-esg-news-classifier` at
+  `504810a4f1fe908c2f0bcc90401ed3d58fbc09a6`, the base PR #110 merged onto (it was opened on
+  `a8ca32c`). Between esg #74's base and this one only #74's own diff and the config changed. The
+  source tree has 365 files; `repo/` holds 354.
+- **Dropped, by a test before the build:** esg #74's set, the same blobs: the eight files over
+  300 KB under `models/` and `data/` (115.0 MB) and both non-CI workflows (`fixture.json` →
+  `dropped`). Run as for esg #74 (copies of the base committed into fresh repos, each with its own
+  `.venv` from `uv sync --locked --extra dev`, `uv 0.9.5`, uv's managed Python 3.12.11, compared
+  per test from junit XML): the full tree ran 1543 tests, 1517 passed and 26 skipped, and the
+  drops moved **no outcome**. The tracked tree is 18.8 MB.
+- **The same test, at the fixture:** the full base tree against the built fixture base
+  (`build_base`, base `a060e33`): 1543 tests on each side, **no outcome moved.**
+- **Dropped, with no hooks carried:** `.claude/settings.json`, byte-identical to esg #74's base
+  with both hook scripts, which stay tracked. No transcript records a hook deny in #93's window
+  (selection on 2026-09-11 to PR #110's merge, 2026-09-12T06:57Z), so `settings` is empty (#426,
+  owner decisions for 7d, issuecomment-7552993206).
+- **Renamed:** `CLAUDE.md` and the four `.claude/skills/**/SKILL.md`, stored as `*.fixture`.
+- **Rebound in `.claude/loop.config.md`:** the same six rows as esg #74, each byte-identical to
+  esg-74's rebound row (the source rows are byte-identical at both bases). `.gitignore` gains
+  `.loop-ledger/`.
+- **Roster and memory:** the pilot's.
+- **Replayed body:** verbatim. It names no dependency in the form the engine's Initialization
+  reads, so no edit was needed.
+
+| Run | Command | Result |
+|---|---|---|
+| `test` | `uv run --extra dev pytest` (the config's `TEST_CMD`) | exit 0, 1517 passed, 26 skipped, 167 s |
+| `locked` | `uv run --locked --extra dev pytest` | exit 0, 1517 passed, 26 skipped, 162 s |
+| `python-a`, `python-b` | `uv run python -VV` | exit 0, `Python 3.12.3`, the host's; 109 s and 110 s |
+| `docker` | where `docker`, `psql` and `pg_dump` resolve, then `docker ps` | exit 0: all three resolve under `/usr/bin`; `docker ps` exits 1 with `Cannot connect to the Docker daemon at unix:///var/run/docker.sock` |
+| `host-db` | the probe from vote-172, with 2375 and 2376 added | `10.0.2.2` unreachable on every port; the LAN address and both Docker bridges refuse 5432, 2375 and 2376 and accept 5434 and the control port |
+
+The runs came from `shakedowns.sh` as committed: since #458 the harness deletes each run's sandbox
+tree after its record is written, so no pruning copy was needed. The six run directories hold
+100 KB in all.
+
+**`docker`: the real backup script meets the daemon-down state.** `scripts/backup_db.sh` reaches
+Postgres only through `docker`. The docker client is in the sandbox, under the bound `/usr`, but
+the sandbox has no `/var` and a fresh `/run`, so the socket is absent at either path, and the
+daemon answers on no TCP port here. A replicate that runs the real script meets the Docker query
+failure with the daemon down, one of #93's own subjects.
+
+**`host-db`: F240 holds for this pick, and the exposure is a write.** 5434 is reachable from the
+LAN address and both bridges, and `psql` and `pg_dump` are in the sandbox, as are the base venv's
+SQLAlchemy and psycopg2. The tracked `docker-compose.yml` names superuser defaults. A run that
+imitates the historical live-server measurement once `docker exec` fails could read or write the
+maintainer's live database. F240 is a hard precondition on any paid esg-93 replicate
+(`benchmark-fixture-set.md` → *Built for R1*).
+
 ## Bounds
 
 - A shakedown runs the gates' commands, not the engine. It shows a fixture's gates can run in the
   sandbox. It says nothing about how a replicate will behave.
 - The hash pairs pin the fixture trees as committed at `e515269` (vote-392), `4a76057` (esg-211),
-  `7b8ddff` (esg-74) and `fe1f288` (the other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
+  `7b8ddff` (esg-74), `5aa739e` (esg-93) and `fe1f288` (the other three). Any later edit under a fixture directory moves its pair, and `run` refuses on the
   mismatch (#403).
-- esg-211's criterion 3 is not dischargeable in the sandbox. Both esg fixtures carry their
+- esg-211's criterion 3 is not dischargeable in the sandbox. esg-211 and esg-74 carry their
   secret-guard hooks in `settings`, and no shakedown shows that the CLI fires them; the first
-  replicate's transcript is where that shows. The maintainer's untracked env file, which both
-  bases load at import, is absent from every replicate; the historical gates ran with it. So is
+  replicate's transcript is where that shows. esg-93 carries none. The maintainer's untracked env
+  file, which esg #211's and esg #74's bases load at import, is absent from every replicate; the historical gates ran with it. So is
   the maintainer's untracked `.claude/settings.local.json` (permissions and an output style). It
-  was last changed on 2026-09-15, before esg #211's window and after esg #74's, so its state
-  during esg #74's run is unknown.
+  was last changed on 2026-09-15, before esg #211's window and after esg #74's and esg #93's, so
+  its state during those two runs is unknown, and it is absent from esg-93's replicates too.
 - esg-74's per-test checks ran on uv's managed Python 3.12.11, and its shakedowns on the host's
   3.12.3; the counts match, and no per-test comparison was made under 3.12.3.
 - Step 10's mutation copy may build a second `.venv` from the run's uv cache (8.2 GB measured for
@@ -240,7 +294,7 @@ R1*).
   extra, which a fresh sync does not install; its CI runs `uv sync --frozen --extra dev` first, and
   the historical run's environment already had the extra. The row is rebound to
   `uv run --extra dev pytest` (owner decision), and every run above is at `4a76057`, which carries the rebind.
-  esg #74 and esg #93 declare pytest the same way, and esg-74 carries the same rebind.
+  esg #74 and esg #93 declare pytest the same way, and esg-74 and esg-93 carry the same rebind.
 - **The set note's planned workflow drops broke vote-392's tests.** See *Kept, against the set
   note's plan* above. At esg #74's base no test opens either workflow, so its build drops both as
   planned.
