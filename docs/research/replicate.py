@@ -2680,7 +2680,9 @@ def cmd_shakedown(a, ops=None):
     none. It records the harness commit but certifies nothing, so a dirty tree
     is not refused. A base mismatch is refused exactly as `run` refuses it. It
     takes no `--fixture-tree-sha256`: its record is where that value is read
-    (#403)."""
+    (#403). Once the record is written and nothing was refused, errored or
+    interrupted, it deletes the sandbox tree (`SHAKEDOWN_TREE`) unless
+    `--keep-tree` (#458); every other way out keeps the tree for diagnosis."""
     leaked = [v for v in SHAKEDOWN_REFUSE_ENV if os.environ.get(v)]
     if leaked:
         raise Refused("%s set in the harness environment; a shakedown carries no token"
@@ -2715,6 +2717,41 @@ def cmd_shakedown(a, ops=None):
     finally:
         halts.close(final_write)
     halts.raise_if_unraised()
+    # Only the path that returns normally gets here, after the record is on disk.
+    # A command that exited non-zero or timed out is a result in the record, so
+    # it prunes too; re-run with --keep-tree to look inside.
+    if not a.keep_tree:
+        remove_shakedown_tree(rdir)
+
+
+# What a shakedown builds beside its record and never reads again (#458): the
+# fixture base, the shim and uv, the clone with its .venv, and the isolated HOME
+# with its uv cache. `shakedown.json` and `gh-calls.jsonl` are not in it.
+SHAKEDOWN_TREE = ("base", "bin", "work", "home")
+
+
+def remove_shakedown_tree(rdir):
+    """Delete each of `SHAKEDOWN_TREE` under `rdir` that exists. uv leaves
+    read-only directories, so every real directory under each is made
+    owner-writable first: its root, then top-down, so each one is listable
+    before it is entered. A symlink is never chmodded (chmod would follow it out
+    of the tree) and `rmtree` unlinks symlinks rather than following them. A
+    failure raises: the record is already written, and a tree left behind
+    should stop a batch rather than fill the disk."""
+    rwx = stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR
+    for name in SHAKEDOWN_TREE:
+        top = pathlib.Path(rdir) / name
+        if not os.path.lexists(top):
+            continue
+        if not os.path.islink(top):
+            os.chmod(top, os.lstat(top).st_mode | rwx)
+            for dirpath, dirs, _files in os.walk(top):
+                for d in dirs:
+                    p = os.path.join(dirpath, d)
+                    st = os.lstat(p)
+                    if stat.S_ISDIR(st.st_mode):
+                        os.chmod(p, st.st_mode | rwx)
+        shutil.rmtree(top)
 
 
 def _shakedown(a, spec, rdir, record, ops):
@@ -2826,6 +2863,10 @@ def main(argv=None):
     s.add_argument("--command", required=True,
                    help="one string, run as `/bin/sh -c` in the clone")
     s.add_argument("--timeout", type=int, default=1800)
+    s.add_argument("--keep-tree", action="store_true",
+                   help="keep base/, bin/, work/ and home/ after the record is written "
+                        "(deleted by default; #458). Not `run --keep-sandbox`, which keeps "
+                        "the GitHub sandbox repos")
     m = sub.add_parser("measure")
     m.add_argument("rdir")
     au = sub.add_parser("audit")

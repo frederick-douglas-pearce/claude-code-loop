@@ -3138,7 +3138,7 @@ class ShakedownBase(Tmp):
 
     def args(self, **kw):
         a = dict(fixture=PILOT, replicate_id="s1", out=str(self.tmp / "out"), uv_bin=None,
-                 command="uv run pytest", timeout=99)
+                 command="uv run pytest", timeout=99, keep_tree=False)
         a.update(kw)
         return R.argparse.Namespace(**a)
 
@@ -3242,7 +3242,7 @@ class ShakedownTests(ShakedownBase):
         self.assertEqual([pr["exit_code"] for pr in self.record()["probes"]], [7, 7])
 
     def test_the_shim_is_the_one_run_writes(self):
-        R.cmd_shakedown(self.args(), ShakedownOps())
+        R.cmd_shakedown(self.args(keep_tree=True), ShakedownOps())
         ref = R.write_shim(self.tmp / "ref")
         self.assertEqual((self.tmp / "out" / "s1" / "bin" / "gh").read_bytes(), ref.read_bytes())
         self.assertTrue((self.tmp / "out" / "s1" / "home").is_dir())
@@ -3469,7 +3469,7 @@ class RequiresTests(RunBase):
             os.environ.pop(var, None)
         a = R.argparse.Namespace(fixture=self.fixture(["uv"]), replicate_id="s1",
                                  out=str(self.tmp / "sk"), uv_bin=None, command="true",
-                                 timeout=9)
+                                 timeout=9, keep_tree=False)
         R.cmd_shakedown(a, ShakedownOps())
         rec = json.loads((self.tmp / "sk" / "s1" / "shakedown.json").read_text())
         self.assertEqual(rec["requires"], ["uv"])
@@ -3854,6 +3854,156 @@ class ShakedownHaltTests(ShakedownBase):
         self.assertEqual(rec["signal"], "SIGTERM")
         self.assertEqual(rec["interrupted"], "KeyboardInterrupt")
         self.assertEqual(len(calls), 2)                    # drained, so rewritten
+
+
+class PlantingOps(ShakedownOps):
+    """A command that leaves what uv and a fixture can leave in the tree: a
+    read-only directory with a file in it, a mode-000 one, and symlinks from
+    work/ to a file and a read-only directory outside the replicate dir."""
+
+    def __init__(self, outside, **kw):
+        super().__init__(**kw)
+        self.outside = outside
+
+    def sandboxed(self, rdir, claude_real, cwd, cmd, env, stdout=None, timeout=None):
+        if cmd[0] == "/bin/sh":
+            cache = pathlib.Path(rdir) / "home" / ".cache" / "uv"
+            for name, mode in (("ro", 0o555), ("none", 0o000)):
+                d = cache / name
+                (d / "sub").mkdir(parents=True)
+                (d / "sub" / "f").write_text("x")
+                d.chmod(mode)
+            os.symlink(self.outside / "file", pathlib.Path(cwd) / "to-file")
+            os.symlink(self.outside / "dir", pathlib.Path(cwd) / "to-dir")
+        return super().sandboxed(rdir, claude_real, cwd, cmd, env, stdout, timeout)
+
+
+class ShakedownTreeTests(ShakedownBase):
+    """#458: a shakedown that returns normally deletes base/, bin/, work/ and
+    home/ after its record is written; --keep-tree keeps them, and every other
+    way out keeps them for diagnosis."""
+
+    def rdir(self):
+        return self.tmp / "out" / "s1"
+
+    def assert_pruned(self):
+        self.assertEqual(sorted(os.listdir(self.rdir())), ["gh-calls.jsonl", "shakedown.json"])
+        self.assertIn("exit_code", self.record())
+
+    def assert_kept(self):
+        for name in R.SHAKEDOWN_TREE:
+            self.assertTrue((self.rdir() / name).is_dir(), name)
+
+    def test_the_tree_is_the_four_sandbox_dirs(self):
+        self.assertEqual(R.SHAKEDOWN_TREE, ("base", "bin", "work", "home"))
+
+    def test_a_finished_shakedown_keeps_only_its_record_and_log(self):
+        outside = self.tmp / "outside"
+        (outside / "dir").mkdir(parents=True)
+        (outside / "dir" / "kept").write_text("k")
+        (outside / "file").write_text("f")
+        (outside / "dir").chmod(0o555)
+        (outside / "file").chmod(0o444)
+        R.cmd_shakedown(self.args(uv_bin=str(fake_uv(self.tmp))), PlantingOps(outside))
+        self.assert_pruned()
+        # Nothing the symlinks named was followed: still there, mode unchanged.
+        self.assertEqual(stat.S_IMODE(os.lstat(outside / "dir").st_mode), 0o555)
+        self.assertEqual(stat.S_IMODE(os.lstat(outside / "file").st_mode), 0o444)
+        self.assertEqual((outside / "dir" / "kept").read_text(), "k")
+        self.assertEqual((outside / "file").read_text(), "f")
+
+    def test_keep_tree_keeps_all_four(self):
+        R.cmd_shakedown(self.args(keep_tree=True), ShakedownOps())
+        self.assert_kept()
+        self.assertTrue((self.rdir() / "work" / "s1" / ".git").is_dir())
+
+    def test_a_failing_command_and_a_timeout_still_prune(self):
+        R.cmd_shakedown(self.args(), ShakedownOps(rc=3))
+        self.assertEqual(self.record()["exit_code"], 3)
+        self.assert_pruned()
+        R.cmd_shakedown(self.args(replicate_id="s2"), ShakedownOps(timeout={"/bin/sh"}))
+        self.assertEqual(sorted(os.listdir(self.tmp / "out" / "s2")),
+                         ["gh-calls.jsonl", "shakedown.json"])
+
+    def test_an_error_keeps_the_tree(self):
+        class Ops(ShakedownOps):
+            def sandboxed(self, *a, **k):
+                raise RuntimeError("bwrap failed")
+        with self.assertRaises(RuntimeError):
+            R.cmd_shakedown(self.args(), Ops())
+        self.assertEqual(self.record()["error"], "bwrap failed")
+        self.assert_kept()
+
+    def test_a_signal_mid_command_keeps_the_tree(self):
+        class Ops(ShakedownOps):
+            def sandboxed(self, rdir, claude_real, cwd, cmd, env, stdout=None, timeout=None):
+                os.kill(os.getpid(), signal.SIGTERM)
+                return super().sandboxed(rdir, claude_real, cwd, cmd, env, stdout, timeout)
+        with self.assertRaises(KeyboardInterrupt):
+            R.cmd_shakedown(self.args(), Ops())
+        self.assertEqual(self.record()["interrupted"], "KeyboardInterrupt")
+        self.assert_kept()
+
+    def test_a_signal_seen_only_at_the_final_write_keeps_the_tree(self):
+        real, calls = R.write_json_atomic, []
+
+        def wrapped(path, obj):
+            calls.append(1)
+            if len(calls) == 1:
+                os.kill(os.getpid(), signal.SIGTERM)
+            return real(path, obj)
+        with mock.patch.object(R, "write_json_atomic", wrapped):
+            with self.assertRaises(KeyboardInterrupt):
+                R.cmd_shakedown(self.args(), ShakedownOps())
+        self.assertIn("exit_code", self.record())          # the command did run
+        self.assert_kept()
+
+    def test_a_refusal_keeps_what_it_built(self):
+        with self.assertRaises(R.Refused):
+            R.cmd_shakedown(self.args(fixture=str(mismatched_fixture(self.tmp))), ShakedownOps())
+        self.assertIn("refused", self.record())
+        self.assertTrue((self.rdir() / "base" / ".git").is_dir())
+
+    def test_the_tree_goes_only_after_the_final_record(self):
+        seen = []
+        real = R.remove_shakedown_tree
+
+        def wrapped(rdir):
+            rec = json.loads((pathlib.Path(rdir) / "shakedown.json").read_text())
+            seen.append(("wall_clock_end" in rec, (pathlib.Path(rdir) / "work").is_dir()))
+            return real(rdir)
+        with mock.patch.object(R, "remove_shakedown_tree", wrapped):
+            R.cmd_shakedown(self.args(), ShakedownOps())
+        self.assertEqual(seen, [(True, True)])
+        self.assert_pruned()
+
+    def test_a_failed_removal_raises_and_keeps_the_record(self):
+        real, rdir = shutil.rmtree, self.rdir().resolve()
+
+        def rmtree(path, *a, **k):
+            if pathlib.Path(path).parent == rdir:          # only the tree's own removal
+                raise OSError("busy")
+            return real(path, *a, **k)
+        with mock.patch.object(R.shutil, "rmtree", rmtree):
+            with self.assertRaisesRegex(OSError, "busy"):
+                R.cmd_shakedown(self.args(), ShakedownOps())
+        self.assertIn("exit_code", self.record())
+        self.assertTrue((self.rdir() / "work").is_dir())
+
+    def test_main_takes_keep_tree_and_not_keep_sandbox(self):
+        base = ["shakedown", "--fixture", PILOT, "--command", "true"]
+        with mock.patch.object(R, "Ops", ShakedownOps):
+            self.assertEqual(quiet_main(base + ["--replicate-id", "k", "--out",
+                                                str(self.tmp / "o"), "--keep-tree"]), 0)
+            self.assertEqual(quiet_main(base + ["--replicate-id", "p", "--out",
+                                                str(self.tmp / "o")]), 0)
+            with self.assertRaises(SystemExit):
+                quiet_main(base + ["--replicate-id", "x", "--out", str(self.tmp / "o"),
+                                   "--keep-sandbox"])
+        self.assertTrue((self.tmp / "o" / "k" / "work").is_dir())
+        self.assertEqual(sorted(os.listdir(self.tmp / "o" / "p")),
+                         ["gh-calls.jsonl", "shakedown.json"])
+        self.assertFalse((self.tmp / "o" / "x").exists())
 
 
 class Deferred391Tests(ShakedownBase):
