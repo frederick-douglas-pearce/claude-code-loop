@@ -30,9 +30,9 @@ The draft cannot be frozen while any row is open.
 | Stratum `(model, effort)` | owner |
 | k (appendix A: at least 3) | owner |
 | Replacement cap, and where in the schedule a replacement runs | owner |
-| Picks beyond the seven: none (section 4, *Picks beyond the seven*). While F240 is open, at most four picks are usable, which reopens this row before freeze (that section) | #426 |
-| Frozen criteria list per pick: section 4, *Frozen criteria lists*. Open for esg #93 | #426 |
-| Environment-fixed set: its definition and members, section 4, *Environment-fixed set*. Open for esg #93 | #426 |
+| Picks beyond the seven: none (section 4, *Picks beyond the seven*). While F240 is open, at most three picks are usable, which reopens this row before freeze (that section) | #427 / owner |
+| Frozen criteria list per pick: section 4, *Frozen criteria lists* | #426 |
+| Environment-fixed set: its definition and members, section 4, *Environment-fixed set* | #426 |
 | Classification rules (section 9), including the rule that a replicate reached the endpoint, which halts each of outcome 6's counts takes, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The transcript script counts launches and reads neither verdict. A replicate whose round 1 is dirty, with one review round counted and no halt, is unreadable until its unclassified launches are checked by hand, never "no round 2" | #288 |
 | The transcript script for outcome 1, control arm: finder and re-check launches, and review rounds where readable. `review_launches.py` is built (#393). The row stays open until the script's `FIX_AGENT` hook is set, because until then a control-arm replicate that delegates a fix gets no round count | #288 |
 | The treatment check's count: the fix-agent spawn signature (the script's `FIX_AGENT` hook), in both arms; and each of R1's arm commits (the control's `5391906` and the treatment's) added to the script's `VALIDATED_COMMITS` only after a hand count on a replicate that ran it | #288 |
@@ -79,8 +79,8 @@ pre-registration, so this holds for the run. Each added pick costs a fixture bui
 candidates `benchmark-fixture-set.md` lists under *Considered and not picked* were never re-checked
 under rule 1 as amended. If F240 or the esg build leaves fewer than five usable picks, this is the
 row to reopen, before freeze. **As of #426 part 7c that condition holds while F240 is open:** F240
-is a hard precondition on vote #172, esg #211 and esg #74, so at most four picks are usable until
-it is fixed. Whether F240 is fixed first or this row is re-decided is the owner's call at freeze
+is a hard precondition on vote #172, esg #211, esg #74 and, since part 7d, esg #93, so at most
+three picks are usable until it is fixed. Whether F240 is fixed first or this row is re-decided is the owner's call at freeze
 (#427).
 
 ### Frozen criteria lists (section 2)
@@ -137,8 +137,23 @@ dischargeability calls are each pick's **Sandbox** line in `benchmark-fixture-se
   replayed body differs from the source only in one Dependencies bullet (`issue_body_edits`). The
   historical verifier also loaded 1,461 real archives and the live `state.yaml`, which a replay
   cannot; that is fidelity, not dischargeability.
-- **esg #93.** Open. It is owed by the #426 PR that builds that fixture,
-  because a fixture that drops `data/` or `models/` can change what step 10 can discharge.
+- **esg #93.** The issue's seven *Acceptance criteria*:
+  1. A Docker query failure is reported distinctly from a stopped container, with enough of
+     docker's own output to tell daemon-down, permission-denied and binary-missing apart.
+  2. No hard-coded remediation hint that assumes a cause the script has not established.
+  3. Fixed-string, whole-line matching of the container name.
+  4. Tests for each state through the fake-`docker`-on-`PATH` harness, asserting the message.
+  5. A test for the container-genuinely-absent branch.
+  6. A test distinguishing fixed-string from regex matching.
+  7. A decision on whether `status` should degrade rather than exit 1 when Docker is unavailable
+     but on-disk backups are fine.
+
+  All seven can be discharged: 1–6 through the fake-`docker` harness the tests use, 7 as a
+  recorded decision. The historical plan adds none. The fixture's drops touch none of them
+  (`esg-93` `fixture.json` → `dropped`), and the body is replayed verbatim. Fidelity, not
+  dischargeability: the historical run measured `pg_size_pretty`'s output against the live
+  PostgreSQL 16.11 through `docker exec`, its plan read host state (cron, `docker` group
+  membership), and it read #80's body to settle criterion 7; #80 is not in the sandbox repo.
 
 ### Environment-fixed set (section 2)
 
@@ -150,9 +165,8 @@ that says "not established" names it, as rule 1 does. Membership is never read f
 kinds the replicates produce: that would condition on outcome 7's own measure (#288, 2026-11-30).
 
 - **Members:** vote #172, for the plan-made AC-8 above; esg #211, for its criterion 3 above.
-- **Not members:** vote #82, loop #199, vote #392 and esg #74. Their Sandbox lines discharge every
-  criterion, and esg #74's historical plan adds none.
-- **Open:** esg #93, settled by the PR that builds its fixture.
+- **Not members:** vote #82, loop #199, vote #392, esg #74 and esg #93. Their Sandbox lines
+  discharge every criterion, and the historical plans of esg #74 and esg #93 add none.
 
 This section owns the set's definition and its members. How each outcome uses the set is
 section 7's. Membership is fixed before any paid replicate.

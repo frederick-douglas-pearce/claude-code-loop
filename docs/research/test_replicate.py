@@ -33,6 +33,7 @@ LOOP199 = os.path.join(HERE, "replicate-fixtures", "loop-199")
 VOTE392 = os.path.join(HERE, "replicate-fixtures", "vote-392")
 ESG211 = os.path.join(HERE, "replicate-fixtures", "esg-211")
 ESG74 = os.path.join(HERE, "replicate-fixtures", "esg-74")
+ESG93 = os.path.join(HERE, "replicate-fixtures", "esg-93")
 S55 = "claude-sonnet-5-5"
 ONE_K = {"input_tokens": 1000, "output_tokens": 10,
          "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
@@ -1575,6 +1576,112 @@ class Esg74FixtureTests(BuiltFixtureChecks, Tmp):
                          "89b0efe159504bf14f72338850860ba63f34bd154bc564445261344fc1ad904d")
         self.assertEqual(self.spec["fixture_tree_sha256"],
                          "cb9bb5bc30960dc71bb0179ace271a80e0dbeff8fd6891fbb7d9d0d0b8353617")
+
+
+class Esg93FixtureTests(BuiltFixtureChecks, Tmp):
+    """#426: esg #93, the esg pick that is high by code-review + ac-verify rounds
+    (benchmark-fixture-set.md pick 3)."""
+
+    FIXTURE = ESG93
+    CI = "gh run list --workflow ci.yml --branch <branch> --json headSha,status,conclusion"
+    SOURCE_REPO = "frederick-douglas-pearce/sportswear-esg-news-classifier"
+    ISSUE = 93
+
+    def test_selection_rules_record(self):
+        rules = self.spec["selection_rules"]
+        self.assertEqual(rules["satisfies"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(rules["breaks"], [])
+        self.assertEqual(rules["eligible_for"], ["#288"])
+        self.assertTrue(rules["why"].strip())
+
+    def test_renames_the_claude_md_and_all_four_skills(self):
+        self.assertEqual(sorted(e["restored"] for e in self.spec["renamed"]), [
+            ".claude/skills/esg-status/SKILL.md", ".claude/skills/export-feed/SKILL.md",
+            ".claude/skills/learned/model-training-fp/SKILL.md",
+            ".claude/skills/review-labels/SKILL.md", "CLAUDE.md"])
+
+    def test_fixture_tree_holds_no_file_named_skill_md(self):
+        """As esg-74's: only that file name is checked."""
+        hits = [str(p.relative_to(ESG93)) for p in pathlib.Path(ESG93).rglob("SKILL.md")]
+        self.assertEqual(hits, [])
+
+    def test_replays_the_body_unedited_with_no_dependency_reference(self):
+        """Unlike esg-74, the body needs no edit: it names no dependency in the form the
+        engine's Initialization reads, so the row is not born blocked. The shared check pins
+        the body's hash to the source's."""
+        self.assertNotIn("issue_body_edits", self.spec)
+        self.assertIsNone(re.search(r"(?i)blocked by|depends on", self.spec["issue"]["body"]))
+
+    def test_drops_the_eight_large_files_both_workflows_and_the_settings(self):
+        """esg-74's drop set, applied at this base by 7b's rule; nothing is recorded as kept.
+        Four files the fixture needs are checked present. That no base test reads a dropped
+        file is the per-test check's evidence (r1b-fixtures-shakedown-2026-12.md), not this
+        test's."""
+        self.assertEqual(sorted(e["path"] for e in self.spec["dropped"]), [
+            ".claude/settings.json", ".github/workflows/deploy.yml",
+            ".github/workflows/monitoring.yml", "data/ep_training_data.jsonl",
+            "data/fp_training_data.jsonl", "models/ep_classifier_pipeline.joblib",
+            "models/ep_feature_transformer.joblib", "models/fp_best_classifier.joblib",
+            "models/fp_classifier_pipeline.joblib", "models/fp_classifier_tfidf.joblib",
+            "models/fp_feature_transformer.joblib"])
+        self.assertEqual(self.spec["kept"], [])
+        for present in ("models/registry.json", "models/fp_classifier_config.json",
+                        "data/reference/fp_reference.parquet", ".github/workflows/ci.yml"):
+            with self.subTest(present=present):
+                self.assertTrue(pathlib.Path(ESG93, "repo", present).is_file())
+
+    def test_carries_no_settings_and_runs_no_hooks(self):
+        """No hook denied a call in #93's historical window, so the #426 part 7b ruling does
+        not carry the hooks: settings is empty, shakedowns.sh has no hooks run (one would test
+        hooks nothing wires), and both hook scripts stay in repo/ as tracked source."""
+        self.assertEqual(self.spec["settings"], {})
+        sh = pathlib.Path(ESG93, "shakedowns.sh").read_text()
+        self.assertNotIn("\nrun hooks ", sh)
+        for script in (".claude/hooks/block_secret_reads.py",
+                       ".claude/hooks/detect_secrets_in_output.py"):
+            with self.subTest(script=script):
+                self.assertTrue(pathlib.Path(ESG93, "repo", script).is_file())
+
+    def test_docker_run_passes_only_on_the_daemon_down_text(self):
+        """The docker run records what the real backup script meets in a replicate. It must
+        pass only when `docker ps` fails with the daemon-down text: a missing binary (exit
+        127) is a different state of #93's own subject. The capture, the non-zero check and
+        the match are each pinned, and the run records where the database clients resolve."""
+        sh = pathlib.Path(ESG93, "shakedowns.sh").read_text()
+        self.assertIn('\nrun docker "$docker_cmd"', sh)
+        self.assertIn("err=$(docker ps 2>&1 >/dev/null); rc=$?", sh)
+        self.assertIn('[ "$rc" != 0 ] || exit 1', sh)
+        self.assertIn('case "$err" in *"Cannot connect to the Docker daemon"*) exit 0;; esac', sh)
+        self.assertIn("for c in docker psql pg_dump; do", sh)
+        self.assertIn("for port in 5432 5434 2375 2376 $CONTROL; do", sh)
+
+    def test_config_rebinds_are_esg74s_rows(self):
+        """The six source rows esg-74 rebound are byte-identical at this base, so each rebound
+        row equals esg-74's. The only lines left naming #72 are the source's two in VERIFY and
+        section 3, which order nothing. The ledger is gitignored, and neither a `/home/` path
+        nor the source's `gh pr checks <PR>` binding is left."""
+        cfg = pathlib.Path(ESG93, "repo", ".claude", "loop.config.md").read_text()
+        cfg74 = pathlib.Path(ESG74, "repo", ".claude", "loop.config.md").read_text()
+        for row in ("BACKLOG_SOURCE", "PRIORITY_LABELS", "CI_STATUS_CMD", "TEST_CMD",
+                    "LEDGER_ROOT", "STOP_RECORD"):
+            with self.subTest(row=row):
+                self.assertEqual(config_row(cfg, row), config_row(cfg74, row))
+        lines72 = [l for l in cfg.splitlines() if "#72" in l]
+        self.assertEqual(len(lines72), 2)
+        self.assertTrue(lines72[0].startswith("| `VERIFY` |"))
+        self.assertIn("**#72 is such a row.**", lines72[1])
+        self.assertIn(".loop-ledger/",
+                      pathlib.Path(ESG93, "repo", ".gitignore").read_text().splitlines())
+        self.assertNotIn("/home/", cfg)
+        self.assertNotIn("gh pr checks <PR>", cfg)
+
+    def test_test_cmd_installs_the_dev_extra_and_the_shakedowns_run_it(self):
+        cfg = pathlib.Path(ESG93, "repo", ".claude", "loop.config.md").read_text()
+        self.assertEqual(config_row(cfg, "TEST_CMD").split("|")[2].strip(),
+                         "`uv run --extra dev pytest`")
+        sh = pathlib.Path(ESG93, "shakedowns.sh").read_text()
+        self.assertIn("test_cmd='uv run --extra dev pytest'", sh)
+        self.assertIn('run test "$test_cmd"', sh)
 
 
 class MarketplaceTreeTests(Tmp):

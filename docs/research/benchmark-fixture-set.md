@@ -242,7 +242,10 @@ settles a pick, it says "not established".
 - **In-review halt:** high overall. (a) low; (b) high.
 - **Sandbox:** the hard part holds. Criteria 1–6 are checkable through the fake-`docker` harness
   the tests use, and criterion 7 is a decision. Fidelity: the historical review measured one gap
-  against a live PostgreSQL 16.11 server, which a replay's review cannot reach.
+  against a live PostgreSQL 16.11 server, which a replay's review cannot reach; its plan read host
+  state (no backup cron, the user's `docker` group membership); and it read #80's body to settle
+  criterion 7, which is not in the sandbox repo. F240 is a hard precondition on any paid replicate
+  of this pick (*Built for R1*).
 - **CI:** as esg #74.
 - **Config:** frozen with named rebinds, from the derived base `504810a`. It is not #74's config
   (`git diff 0c94ff9 504810a -- .claude/loop.config.md`). Among the differences: a §6, "Claim
@@ -429,6 +432,7 @@ left one candidate per tier. Builds and model-free shakedowns: `p4-fixtures-shak
 | Pick | Fixture | Tier | Rules (`fixture.json` → `selection_rules`) |
 |---|---|---|---|
 | 2, esg #74 | `replicate-fixtures/esg-74/` | ≥ 5 rounds (5 / 2) | 1–6; eligible for #288 |
+| 3, esg #93 | `replicate-fixtures/esg-93/` | high by c + v (4 / 2) | 1–6; eligible for #288 |
 | 5, esg #211 | `replicate-fixtures/esg-211/` | middle (3 / 1) | 1–6; eligible for #288 |
 | 6, vote #392 | `replicate-fixtures/vote-392/` | low (2 / 1) | 1, 2, 3, 4 and 6; breaks 5; eligible for #288 |
 
@@ -486,7 +490,9 @@ Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
   sibling, and its two secret-guard hooks ride in the fixture's `settings` key instead, without the
   plugin enable. The historical run's hooks denied three calls, and the example env file they
   guard is tracked in the fixture, so without them a replicate would read what the historical run
-  could not. This is the first fixture with a non-empty `settings` key. Whether the CLI fires hooks
+  could not. The deny in the pick's window is the condition that carries them (#426 part 7b scope
+  ruling); the tracked env file is a supporting reason only, so esg #93, with no deny in its
+  window, carries none. This is the first fixture with a non-empty `settings` key. Whether the CLI fires hooks
   from the user-scope settings the harness writes is checked by no shakedown: `shakedowns.sh`'s
   `hooks` run shows only that both scripts run at the path their commands name.
 - **Kept, unlike esg #74's plan above:** `deploy.yml` and `monitoring.yml`. Tests at the base read
@@ -533,9 +539,36 @@ Shakedowns: `r1b-fixtures-shakedown-2026-12.md`.
   workflow, the pick's own subject; the historical verifier ran it with the drift script mocked.
   F240 is a hard precondition on any paid replicate (owner decision, #426 part 7c): a run that
   points `DATABASE_URL` at the host's LAN or a bridge address on 5434 reads the maintainer's live
-  data. With vote #172, esg #211 and esg #74 gated, at most four picks stay usable while F240 is
-  open (esg #93's exposure is settled by its build), which is the reopen trigger in `r1-preregistration.md` section 4, *Picks beyond the seven*. The
+  data. With esg #93 gated too (below), at most three picks stay usable while F240 is open, which
+  is the reopen trigger in `r1-preregistration.md` section 4, *Picks beyond the seven*. The
   fixture's `shakedowns.sh` carries the `host-db` probe.
+
+**esg #93** is built from `504810a`, the base PR #110 merged onto (it was opened on `a8ca32c`). Between esg #74's base and this
+one, only #74's own diff and the config changed:
+- **Dropped:** esg #74's set. The eight large `models/` and `data/` files are the same blobs, no
+  test at this base reads them, and #93's diff names none; `deploy.yml` and `monitoring.yml` as at
+  esg #74's base. The tracked tree is 18.8 MB. The per-test check is in the shakedown note.
+- **Dropped, with no hooks carried:** `.claude/settings.json`. The file and both hook scripts are
+  byte-identical to esg #74's base, and the scripts stay tracked. No hook denied a call in #93's
+  historical window, so the #426 part 7b ruling does not carry them, and `settings` is empty. The
+  hooks were live in the historical run, so a replicate can make calls the PreToolUse hook would have
+  denied, a read or a command naming an env file among them.
+- **Renamed:** `CLAUDE.md` and the four `.claude/skills/**/SKILL.md`.
+- **Replayed body:** verbatim. It names no dependency in the form the engine's Initialization
+  reads. #80, #72 and the other issues it names are not in the sandbox repo.
+- **Rebound in the config:** the same six rows as esg #74, each byte-identical to esg #74's
+  rebound row. The config is frozen at this base, with its section 6 and its two-use
+  `DESIGN_AGENT` row (pick 3, *Config*).
+- **Docker and F240.** `scripts/backup_db.sh` reaches Postgres only through `docker`. The sandbox
+  has no `/var` and a fresh `/run`, so no Docker socket, and the harness refuses `DOCKER_HOST`, so the real script
+  meets the daemon-down state, one of this pick's own subjects; `shakedowns.sh`'s `docker` run
+  records the text. But port 5434 is reachable by TCP (F240), any client can use it (a `psql`
+  under `/usr`, which the sandbox binds, or the base venv's SQLAlchemy and psycopg2), and the
+  tracked `docker-compose.yml` names superuser defaults. A run that imitates the historical
+  live-server measurement once `docker exec` fails could read or write the maintainer's live
+  database. F240 is a hard precondition on any paid replicate (owner decision, #426 part 7d, issuecomment-7552993206). With
+  vote #172, esg #211, esg #74 and esg #93 gated, at most three picks stay usable while F240 is open.
+  The fixture's `shakedowns.sh` carries the `host-db` probe, with Docker's TCP ports added.
 
 ## Limitations
 
@@ -604,6 +637,6 @@ Facts with their evidence. None decides anything; each is #382's to use or not.
 This note selects and records. Built so far: vote #82 (`replicate-fixtures/vote-82/`, #392;
 shakedowns in `vote-82-shakedown-2026-11.md`), vote #172 and loop #199
 (`replicate-fixtures/vote-172/` and `loop-199/`, #414; shakedowns in
-`p4-fixtures-shakedown-2026-11.md`), and vote #392, esg #211 and esg #74
-(`replicate-fixtures/vote-392/`, `esg-211/` and `esg-74/`, #426; shakedowns in
-`r1b-fixtures-shakedown-2026-12.md`). esg #93 is #426's, in a later PR.
+`p4-fixtures-shakedown-2026-11.md`), and vote #392, esg #211, esg #74 and esg #93
+(`replicate-fixtures/vote-392/`, `esg-211/`, `esg-74/` and `esg-93/`, #426; shakedowns in
+`r1b-fixtures-shakedown-2026-12.md`).
