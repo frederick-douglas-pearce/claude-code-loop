@@ -2736,9 +2736,9 @@ def remove_shakedown_tree(rdir):
     read-only directories, so every real directory under each is made
     owner-writable first: its root, then top-down, so each one is listable
     before it is entered. A symlink is never chmodded (chmod would follow it out
-    of the tree). It assumes every sandboxed process has exited; after a probe
-    timeout the killed sandbox's processes die without waiting, a window this
-    accepts (#460 review). A failure raises, after the record is written."""
+    of the tree). It assumes every sandboxed process has exited, which is not
+    checked after a probe timeout; this accepts that window (#460 review). A
+    failure raises, after the record is written."""
     rwx = stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR
     for name in SHAKEDOWN_TREE:
         top = pathlib.Path(rdir) / name

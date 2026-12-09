@@ -3888,8 +3888,8 @@ class PlantingOps(ShakedownOps):
 
 class ShakedownTreeTests(ShakedownBase):
     """#458: a shakedown that returns normally deletes base/, bin/, work/ and
-    home/ after its record is written; --keep-tree keeps them, and every other
-    way out keeps them for diagnosis."""
+    home/ after its record is written; --keep-tree keeps them, and a refusal,
+    error or interrupt before the record keeps them for diagnosis."""
 
     def rdir(self):
         return self.tmp / "out" / "s1"
