@@ -5,10 +5,7 @@ NOT part of the shipped suite -- lives under `docs/research/`, not `tests/`, so
 `python3 -m unittest discover -s tests` does not pick it up; `TEST_CMD`'s second
 half runs it, and CI does not (#286).
 
-These pin COUPLING IDENTITY only: that the full SHAs in section 3's Control and
-Treatment bullets and section 2 row 26 are commits git has, and that the
-treatment tag still points at the registered commit. They do not check what the
-prose says about those commits.
+These pin COUPLING IDENTITY only, never what the prose says about those commits.
 
     python3 docs/research/test_r1_preregistration.py
 """
