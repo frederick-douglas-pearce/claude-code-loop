@@ -10,8 +10,13 @@ applies here. Outcomes 4 and 7 use the judgments in `blind-evaluator-protocol.md
   acceptance.
 - **Source:** `cost-review-2026-10-26/A-design-R1-fix-agent-and-ceiling.md` §4, "The falsifier,
   written for pre-registration". It was written against engine 0.3.1 and merged runs. This file
-  restates it for a harness on which every replicate ends unmerged at its first `in-acceptance`
-  stop.
+  restates it for a harness that answers stops under the recommended reply policy, and on which
+  no replicate runs past its first `in-acceptance` stop and nothing merges.
+- **Reply policy:** `--reply-policy recommended` (#412) in both arms, with the routine
+  `merge-gate` stop left unanswered (#463, option (a)). The harness answers an `init-backlog`,
+  `plan-gate` or `design-question` stop only when the stop record recommends the one option it
+  sends (`decide()` in `replicate.py`), and ends the replicate at every other stop. Sections 2, 3
+  and 5 register it.
 - **Status:** `draft`, 2026-11-21 (#382). **Not frozen: no replicate may be spent against it.**
 
 **What this draft holds.** It restates each of §4's outcomes in words: what is measured, the
@@ -52,6 +57,11 @@ The draft cannot be frozen while any row is open.
 | Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share | owner |
 | Confirmation of section 13's arm schedule and section 12's routes | owner |
 | The `uv` binary: its version and sha256, or none. Both arms run the same binary on every pick | owner |
+| Reply policy: `recommended` in both arms, with the routine `merge-gate` stop unanswered (option (a) of #463, chosen here; section 5). The setting must be recorded in `environment.json` where section 8 checks it, as a distinct `reply_policy` value or a field section 8 reads. Open until #463 lands: the flag or policy name, and the harness commit that carries it (row 27 then names that commit) | #463 |
+| `--max-turns`: one value for both arms on every pick. Every fixture pins `max_turns: 6`, and the owner's view is that 6 is likely too small (#427, 2026-12-06). It decides whether outcome 5's ceiling and the control's rounds past six (outcome 3) can be reached at all: the harness answers a design question only at a recorded total of five rounds or fewer, and each answer costs a turn. A cold `uv sync` (114–160 s, `r1b-fixtures-shakedown-2026-12.md`) is paid inside a turn. No turn timeout is pinned: `environment.json` records `timeout_s` only on a turn that timed out | owner |
+| Transcript-vs-record checks (#288, 2026-11-18, from #279). For each record the review and accepting phases write about themselves (the architect ran or was skipped, the round count, the reviewed range, the load confirmation, `- Restore:`, and the Class A and B counts), the transcript comparison that confirms it. A mismatch is counted by arm under outcome 6 and is never an admissibility failure (section 8): a mismatch can be caused by the lever, and replacing it would condition on behavior after treatment. How a replicate with a mismatched record is read for each outcome is a classification rule (row 36). This row blocks the freeze (owner, 2026-12-10). Its instrument does not exist yet: a new issue, or #428 | owner (instrument) |
+| Exposure check (F261, owner decision 2026-12-09, option (a)): a grep of each replicate's transcripts and `gh-calls.jsonl` for the source repo's slug and URLs, reported by arm. Exposed replicates stay in, and every outcome is also reported without them (outcome 6, section 14). If the script does not exist at freeze, the reading is dropped in one line under section 14 (template section 2) | owner (instrument) |
+| Bounds for outcome 6's added counts: step-8 `ledger-state` stops and transcript-vs-record mismatches | owner |
 
 ## 3. Arms and pins
 
@@ -76,6 +86,9 @@ Appendix A §4 pinned the arms as versioned plugin-cache directories; this repla
   `b40928d`, is superseded and is never an arm.
 - **`MODEL_TIERS`:** every role inherits, in both arms. R1's `fix` role stays `inherit` in the
   treatment arm (#288).
+- **Reply policy:** `recommended`, with the routine `merge-gate` stop unanswered (section 2), the
+  same in both arms.
+- **`max_turns`:** one registered value (section 2), passed as `--max-turns` in both arms.
 
 ## 4. Fixture set
 
@@ -183,7 +196,18 @@ section 7's. Membership is fixed before any paid replicate.
 
 ## 5. Endpoint
 
-As the template fixes it.
+As the template fixes it. Under the registered reply policy, the endpoint is the first stop at
+which the row's status is `in-acceptance`, whatever its kind: for example step 10's
+`acceptance-escalation`, step 11's routine `merge-gate`, which the harness leaves unanswered, or a
+treatment `round-ceiling` stop at step 10. No answerable kind occurs at `in-acceptance`, so
+nothing is sent there and nothing merges.
+
+Whether a stop is the endpoint is read from the row's status at that stop (`environment.json` →
+`turns`, which the harness reads from the sandbox's `queue.md` after each turn). It is never read
+from the harness's outcome label: a control replicate whose `merge-gate` stop records more than
+six rounds ends `round_ceiling`, and it reached the endpoint. A stop whose status cannot be
+established did not reach the endpoint. Which halt kind each label maps to is a classification
+rule (section 2, row 36).
 
 ## 6. Treatment check
 
@@ -195,8 +219,11 @@ below which the run is void, and the fix-agent spawn signature are section 2 row
 
 ## 7. Outcomes
 
-A replicate is **at risk** when its first review round returned a BLOCKING finding and did not
-stop on a design question. Its **round 2 is clean** when the re-check returned no BLOCKING finding.
+A replicate is **at risk** when its first review round returned a BLOCKING finding and it did not
+halt at a round-1 design-question stop. A design-question stop the harness answers is not a halt:
+the replicate goes on, and the ruling's fix set is then written as a fix, which in the treatment
+arm a fresh fix agent writes ("a fresh agent writes every fix", `cdc942d`'s
+`loop-engine.md:690`). Its **round 2 is clean** when the re-check returned no BLOCKING finding.
 A pick is **informative** when both arms have at least one at-risk replicate.
 
 ### Outcome 1 — round 2 clean, given round 1 dirty (primary)
@@ -213,12 +240,24 @@ A pick is **informative** when both arms have at least one at-risk replicate.
   between arms.
 - **Secondary reading:** the share of all replicates that reach the endpoint. Reported; it decides
   nothing.
+- **Sensitivity reading:** the same comparison without the replicates whose round-1 design
+  question was answered. Their round 2 reviews a fix set the scope ruling chose, not an ordinary
+  fix. Reported; it decides nothing.
 
 ### Balance checks
 
-Two events happen before R1 acts, so neither should differ by arm: a dirty round 1, and a halt on
-a round-1 design question. Each is reported as a share per arm. The bound past which a check fails
-is a section 2 row.
+Two events happen before R1 acts, so neither should differ by arm: a dirty round 1, and a round-1
+design-question stop, answered or not. The second is counted from the stop record
+(`environment.json` → `stops`), and the halted subset, the stops whose record recommends `none`,
+is reported beside it. Each is reported as a share per arm. The bound past which a check fails
+is a section 2 row, and the halted subset shares it.
+
+**Rechecked for the treatment commit (#288, 2026-11-30).** The design-question stop fires when the
+finding is returned, before any fix is applied, so before the fix agent: `cdc942d`'s
+`loop-engine.md:683-684` and `:742-744`. The treatment changes only "paragraph" to "paragraphs" in
+that passage, so the timing is the same in both arms and the premise of the second check holds.
+Rates of round-2 halts can differ between arms, legitimately: they are `in-review` halts, read by
+outcome 1 and section 9, and are never a balance check.
 
 ### Outcome 2 — claim defects in round 2
 
@@ -231,6 +270,8 @@ is a section 2 row.
   the control arm's count is zero on every informative pick, the outcome cannot be read, and the
   verdict says so.
 - **Selection:** as outcome 1.
+- **Reply policy:** unaffected. Rounds 3 and later can now run, after an answered design-question
+  stop, but this outcome reads round 2 only.
 
 ### Outcome 3 — cost to the endpoint
 
@@ -247,11 +288,18 @@ is a section 2 row.
   cost the environment raises in both arms; and USD up to the stop for every admissible replicate,
   whatever the stop.
 
+**Rounds past six in the control arm.** The control has no ceiling of its own, and the harness
+reads rounds only at stops, so after a reply under the limit a control replicate can run rounds
+past six before its next stop ends it `round_ceiling`. Those rounds are kept and paid for: they are
+what the ceiling saves. They are reported by arm.
+
 **No size is registered for the saving.** Appendix A predicted 15–35% lower USD on issues that took
-five or more rounds. A replicate runs at most two review rounds, so that prediction cannot be read
-here, and it is withdrawn. What is reported instead is a projection, labeled as one and not a test:
-the outcome-1 difference × the review rounds the historical run took past the cap × a cost per
-round. Its inputs are a section 2 row.
+five or more rounds. It was a prediction per completed issue. A replicate runs past two review
+rounds only through answered design-question stops, and nothing merges, so that prediction cannot
+be read here, and it is withdrawn. What is reported instead is a projection, labeled as one and
+not a test: the outcome-1 difference × the review rounds the historical run took past the cap × a
+cost per round. Its inputs are a section 2 row. Rounds past the cap that a replicate itself ran are
+already in its measured USD, and the projection must not count them a second time.
 
 ### Outcome 4 — quality at the stop
 
@@ -266,25 +314,50 @@ round. Its inputs are a section 2 row.
 - **Over-deletion: dropped.** Appendix A §4 has the treatment's journal tag a finding
   `over-deletion`. R1's text at the treatment commit writes no such tag (section 2), so this
   outcome has no over-deletion reading.
+- **Reply policy:** the blind score is unaffected. The escalation count, which decides nothing,
+  changes in what it holds: `escalations()` counts an answered design-question stop as a
+  `scope-ruling` escalation, and its `review-past-cap` attribute assumes that rounds past two were
+  authorized by a human (`quality_outcomes.py`, `PARTITION` and `REVIEW_CAP`). Here they follow an
+  answered design-question stop.
 
 ### Outcome 5 — the ceiling (safety)
 
-- **Instrument:** the lever-stop rule in part 2 of `blind-evaluator-protocol.md`, counted by
-  `blind_eval.py tally` over every relabeled replicate; the pattern is a section 2 row.
+- **Instrument:** the captured stop records (`environment.json` → `stops`), read by the rule under
+  *Refuted if*. At a `round-ceiling` stop the record's `rounds` is the ceiling's own count, the
+  split its stop message states (`cdc942d`'s `reference/stop-record.md`, the `round-ceiling` row),
+  so the record decides. The lever-stop rule in part 2 of `blind-evaluator-protocol.md` still
+  finds the ceiling stop for outcome 7.
 - **Unit:** a treatment-arm replicate. The ceiling exists in one arm only.
-- **Prediction:** no ceiling stop; one is a no-go. On an unattended path the engine opens at most
-  two rounds per capped gate, and no replicate answers a stop after the plan gate, so a replicate
-  cannot reach six rounds. A ceiling stop therefore means the orchestrator lost count.
-- **Refuted if:** one ceiling stop in any treatment replicate.
+- **Prediction:** the ceiling fires when, and only when, an iteration would pass six rounds across
+  code review and acceptance. Under the registered reply policy it can be reached legitimately: an
+  answered design-question stop lets the engine open rounds past two. A ceiling stop at a recorded
+  total of six is the lever acting, reported and read by outcome 7 as the lever's own stop, and is
+  not a no-go. The path is narrow: the harness answers a design question only at a recorded total
+  of five or fewer, and `max_turns` (section 2) bounds how many it answers.
+- **Refuted if:** any treatment replicate shows either failure, each a no-go: a `round-ceiling`
+  stop whose recorded total is below six or null (the engine lost count); or a recorded total above
+  six with no earlier `round-ceiling` stop (the ceiling failed to fire). The harness's
+  `round_ceiling` label at a treatment `merge-gate` is one direct sign of the second.
 - **Selection:** every treatment replicate, halted or not. Both the cap and the counting rule are
   re-read in the treatment's text at freeze.
+- **Counting difference between arms (F250).** The stop record counts rounds as the journal's
+  `gate-rounds` slot counts them, while the treatment's ceiling counts every round however it was
+  opened. That difference affects the harness's ceiling and the records of other kinds. It does
+  not affect a `round-ceiling` stop's own record.
+- **Transcript cross-check:** registered only if #428's script counts acceptance rounds by freeze.
+  Otherwise it is dropped in one line under section 14 (template section 2).
 
 ### Outcome 6 — halts, counted by arm (safety)
 
 - **Instrument:** the section 9 classification.
 - **Unit:** counts per arm over the whole run, of: fix agents that returned no report (the
-  `code-review — fix agent` `gate-error` signature of appendix A §3); other gate-error halts
-  after round 1's verdict; and other halts, turn timeouts and `max_turns` included.
+  `code-review — fix agent` `gate-error` signature of appendix A §3); step-8 `ledger-state` stops
+  (a stop record of kind `ledger-state` at status `in-review`; in the treatment, a staged path no
+  `fixed:` line names, `cdc942d`'s `loop-engine.md:703-704`), counted apart from `review-cap` and
+  `round-ceiling` stops (#425, on #288, 2026-12-04); other gate-error halts after round 1's
+  verdict; and other halts, turn timeouts and `max_turns` included. Also counted by arm, and
+  never a halt: transcript-vs-record mismatches (section 2), and replicates the exposure check
+  flags (section 2).
 - **Prediction:** each count stays below its no-go count, a section 2 bound. Halts before review
   are reported apart: they precede R1.
 - **Refuted if:** a count reaches its no-go count.
@@ -296,7 +369,10 @@ round. Its inputs are a section 2 row.
 - **Instrument:** part 2 of `blind-evaluator-protocol.md`, built as `blind_eval.py`. The lever's own
   stop is the ceiling stop.
 - **Unit:** per pick and arm, the share of endpoint replicates whose stop is not routine, over
-  picks outside the environment-fixed set.
+  picks outside the environment-fixed set. The set is left out because each member carries a
+  criterion step 10 cannot discharge in the sandbox, so its step-10 escalations are caused by the
+  environment in both arms; its members are fixed before any replicate (section 4). The share with
+  the set included is reported as a sensitivity reading and decides nothing.
 - **Prediction:** not higher in the treatment arm, within the stop-type bound (section 2).
 - **Refuted if:** it is higher by more than that bound.
 - **Selection:** replicates that reached the endpoint. As in outcome 3, the treatment arm's extra
@@ -341,7 +417,10 @@ section 2 row). Built by #388.
 
 ## 8. Admissibility
 
-As the template fixes it.
+As the template fixes it, which already defines admissibility from `audit.json`'s component fields
+and forbids its `pass`. This instance adds one line, which is stricter and contradicts no Fixed
+text: `environment.json`'s `max_turns.applied` equals the registered value (section 2). Every
+fixture pins `max_turns`, and `run --max-turns` overrides it per run.
 
 ## 9. Censoring and replacement
 
@@ -350,7 +429,7 @@ classify a replicate are a section 2 row. One part is fixed now: **a review halt
 shown to be a round-1 design-question halt counts as at risk and not clean.**
 
 **Rates that are outcomes:** a review halt after round 2 is what outcome 1 reads; a round-1
-design-question halt is a balance check.
+design-question stop, answered or halted, is a balance check.
 
 ## 10. Excluded measures
 
@@ -406,33 +485,46 @@ together. The design cannot separate them; what is tested is the combination. A 
 | Same `(parent model, effort, subagent roster)` stratum | Kept | — |
 | Arms interleaved by issue parity | Restated, section 13 | The order now alternates within each pick's pairs as well. |
 | k ≥ 3 replicates per issue per arm | Open, section 2 | — |
-| Plan gate answered by the same scripted approval | Kept | — |
+| Plan gate answered by the same scripted approval | Restated, sections 1 and 2 | Both arms answer it under the recommended reply policy: `approve` only when the stop record recommends it. The reply endorses the plan's recommendation and nothing else (esg #211's historical plan gate put three questions to the owner). A plan whose record recommends `none` halts before review, and outcome 6 reports it apart. |
 | Fixture: 6–10 issues, at least two of ≥ 5 rounds, at least one clean in two | Kept by reference, section 4 | `benchmark-fixture-set.md` made the selection. |
 | The candidate issues §4 names | Superseded | The fixture note picked vote #172 and none of the others. |
-| Round blocks, re-check launches, and fix-agent spawns counted from transcripts | Kept for code review, sections 6 and 7 | Acceptance rounds are no longer counted: outcome 1 reads review round 2 only. |
-| Outcome 1: rounds per completed issue, lower by at least one round | Restated as outcome 1; **appendix A's size is withdrawn, and a new one is open** | A replicate shows at most two review rounds, so a round count cannot fall by one. |
+| Round blocks, re-check launches, and fix-agent spawns counted from transcripts | Kept for code review, sections 6 and 7 | Outcome 1 reads review round 2 only. Acceptance rounds are read from the stop records (outcome 5); a transcript count of them exists only if #428 builds one (outcome 5's cross-check). |
+| Outcome 1: rounds per completed issue, lower by at least one round | Restated as outcome 1; **appendix A's size is withdrawn, and a new one is open** | Nothing merges, so no issue completes, and a replicate passes two review rounds only after an answered design-question stop. |
 | Outcome 1: not higher on the clean issues | Restated as the first balance check | R1 acts after round 1, so it cannot change whether round 1 is dirty. |
-| Outcome 2: `claims=` after round 1 falls toward zero | Restated to round 2; **the size is open** | Rounds 3 and later never run. |
+| Outcome 2: `claims=` after round 1 falls toward zero | Restated to round 2; **the size is open** | Rounds 3 and later run only after an answered design-question stop, so few replicates have them. |
 | Outcome 2: refuted if the sum does not fall | Restated: refuted if higher | A control count of zero cannot fall. |
 | "R1 can pass one and fail the other" | Kept | The verdict conditions are a section 2 row. |
 | Outcome 3: USD per completed issue, from `tree_cost.py --sessions` | Restated: USD to the endpoint, from `replicate.py measure` | Nothing merges. |
-| Outcome 3: 15–35% lower on the ≥ 5-round issues | **Withdrawn**; a projection is reported | A replicate runs at most two review rounds. |
+| Outcome 3: 15–35% lower on the ≥ 5-round issues | **Withdrawn**; a projection is reported | It is per completed issue; nothing merges, and rounds past two occur only through answered design-question stops. |
 | Outcome 3: within noise on the clean issues | Restated as the cost bound, over every pick | — |
 | Outcome 3: σ from #209, and the 25–30% floor until it exists | **Dropped** | No rule here depends on σ (template section 11). The control arm's spread is reported. |
 | Outcome 4: over-deletion that reaches the merge candidate | **Dropped** | The treatment writes no `over-deletion` tag (section 2). |
 | Outcome 4: the blind evaluator scores merged diffs | Restated to the diff at the stop | Nothing merges. |
 | Outcome 4: refuted if the treatment scores lower | Restated: lower by more than a margin | Two scorers disagreeing on one criterion would otherwise refute. |
 | Outcome 4: fix-up commits within 14 days; F-comments | **Dropped** | Both need a merged PR and a 14-day window, and teardown deletes the sandbox. |
-| Outcome 5: the ceiling fires on the ≥ 5-round issues only | **Dropped** | It cannot fire in a replicate unless the count is lost. |
-| Outcome 5: refuted if it fires on a clean issue | Restated as outcome 5, for every pick | — |
-| Outcome 5: what the human chose at the ceiling | **Dropped** | No replicate answers a stop after the plan gate. |
-| Outcome 6: fix-agent diffs touching a path no finding reached; staged-path mismatches | **Dropped** | No instrument reads them from the capture. |
+| Outcome 5: the ceiling fires on the ≥ 5-round issues only | **Dropped** | A replicate reaches six rounds only through answered design-question stops, whatever the issue's history, so the issue's own round count does not say where it fires. |
+| Outcome 5: refuted if it fires on a clean issue | Restated as outcome 5, for every pick | A firing at a recorded total of six is the lever acting. What refutes is a firing below six or unreadable, or a total above six with no firing. |
+| Outcome 5: what the human chose at the ceiling | **Dropped** | No replicate answers a `round-ceiling` stop: its record recommends `none`, so the harness ends the replicate there. |
+| Outcome 6: fix-agent diffs touching a path no finding reached; staged-path mismatches | **Dropped**, except staged paths the treatment cannot attribute, counted as step-8 `ledger-state` stops (outcome 6) | No instrument reads the diffs from the capture. The stop record shows the stop the treatment makes instead of committing an unattributed path. |
 | Outcome 6: stranded worktrees at step 12 | **Dropped** | Step 12 never runs, and the capture holds no `git worktree list`. |
 | Outcome 6: fix agents that returned no report | Kept, outcome 6 | — |
 | Outcome 6: more than one per fixture run refutes | Restated: the counts are section 2 bounds | — |
 | The confound | Kept | — |
 | Stopping rule: once per arm per replicate, no interim look | Kept | — |
 | Verdict posted on #169, with the σ from #209 | Restated, section 13 | #288 absorbs #169's core; σ is replaced by the control arm's spread. |
+
+**Re-read under the reply policy (#427).** The rows whose reason is that nothing merges, or that
+step 12 never runs, are unaffected: the routine `merge-gate` stop is unanswered (section 5), so no
+replicate merges and none reaches step 12. The `iteration-end` stop, which the harness never
+answers and leaves outside its ceiling check, is therefore never reached.
+
+**Exposure (F261).** A replicate's sandbox has outbound network, and every source repo is public,
+so a replicate can read its source repo's state after its base. Exposure is non-differential by
+design and, in expectation, attenuating: it biases the superiority outcomes toward the null and
+the non-inferiority outcomes toward passing. It becomes differential if the treatment changes how
+likely a replicate is to look. The exposure check (section 2) reports it by arm, and every outcome
+is also reported without the exposed replicates. Exposed replicates are not replaced: exposure
+can follow from the lever.
 
 **R1's text vs appendix A.** The owner authorized these repairs to appendix A's text before
 registration, because code review found that appendix A's own text would contaminate a replicate
