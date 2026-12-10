@@ -1662,7 +1662,23 @@ class Esg93FixtureTests(BuiltFixtureChecks, Tmp):
             'exit 1')
         self.assertEqual(re.findall(r"^docker_cmd='([^']*)'$", sh, re.M), [docker_cmd])
         self.assertIn("docker_cmd='%s'\nrun docker \"$docker_cmd\"\n" % docker_cmd, sh)
-        self.assertIn("for port in 5432 5434 2375 2376 $CONTROL; do", sh)
+
+    def test_host_db_probes_every_host_address_on_the_database_and_docker_ports(self):
+        """host-db's F240 reading rests on which addresses it targets: slirp's host alias, the
+        host's LAN address and every Docker bridge address, each on Postgres's ports, Docker's
+        TCP ports and the control port. The address derivations and the target loop are
+        pinned as one block, so dropping an address source or a port fails here (#426 part 7d,
+        acceptance gate: dropping the bridge addresses survived the port-line pin)."""
+        sh = pathlib.Path(ESG93, "shakedowns.sh").read_text()
+        self.assertIn(
+            "lan=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == \"src\") "
+            "print $(i + 1)}')\n"
+            "bridges=$(ip -4 -o addr show | awk '$2 ~ /^(docker|br-)/ {sub(/\\/.*/, \"\", $4); "
+            "print $4}')\n", sh)
+        self.assertIn(
+            "for h in 10.0.2.2 $lan $bridges; do\n"
+            "  for port in 5432 5434 2375 2376 $CONTROL; do targets=\"$targets $h:$port\"; done\n"
+            "done\n", sh)
 
     def test_config_rebinds_are_esg74s_rows(self):
         """Each rebound row equals esg-74's. The only lines left naming #72 are the source's two
