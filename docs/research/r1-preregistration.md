@@ -315,9 +315,7 @@ round. Its inputs are a section 2 row.
 - **Instrument:** the lever-stop rule in part 2 of `blind-evaluator-protocol.md`, counted by
   `blind_eval.py tally` over every relabeled replicate; the pattern is a section 2 row.
 - **Unit:** a treatment-arm replicate. The ceiling exists in one arm only.
-- **Prediction:** no ceiling stop; one is a no-go. On an unattended path the engine opens at most
-  two rounds per capped gate, so a replicate cannot reach six rounds. A ceiling stop therefore
-  means the orchestrator departed from the engine's text.
+- **Prediction:** no ceiling stop; one is a no-go.
 - **Refuted if:** one ceiling stop in any treatment replicate.
 - **Selection:** every treatment replicate, halted or not. Both the cap and the counting rule are
   re-read in the treatment's text at freeze.
@@ -479,7 +477,7 @@ together. The design cannot separate them; what is tested is the combination. A 
 | Outcome 4: the blind evaluator scores merged diffs | Restated to the diff at the stop | Nothing merges. |
 | Outcome 4: refuted if the treatment scores lower | Restated: lower by more than a margin | Two scorers disagreeing on one criterion would otherwise refute. |
 | Outcome 4: fix-up commits within 14 days; F-comments | **Dropped** | Both need a merged PR and a 14-day window, and teardown deletes the sandbox. |
-| Outcome 5: the ceiling fires on the ≥ 5-round issues only | **Dropped** | It cannot fire in a replicate unless the orchestrator departs from the engine's text. |
+| Outcome 5: the ceiling fires on the ≥ 5-round issues only | **Dropped** | A replicate runs at most two review rounds. |
 | Outcome 5: refuted if it fires on a clean issue | Restated as outcome 5, for every pick | — |
 | Outcome 5: what the human chose at the ceiling | **Dropped** | No replicate answers a `round-ceiling` stop: the harness ends the replicate at every one (`decide()` in `replicate.py`). |
 | Outcome 6: fix-agent diffs touching a path no finding reached; staged-path mismatches | **Dropped**, except staged paths the treatment cannot attribute, counted with outcome 6's `ledger-state` stops | No instrument reads the diffs from the capture. The treatment stops instead of committing an unattributed path. |
