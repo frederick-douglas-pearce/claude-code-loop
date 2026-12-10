@@ -23,8 +23,9 @@ The draft cannot be frozen while any row is open.
 
 | Field | Owed by |
 |---|---|
-| Treatment commit and `--version-dir` | #288 |
-| Harness commit, certified and with the `stop/` capture. Open: `ac8f56b` (certified by `rp4-h2`, `control-replay-2026-11.md`) predates #403, and its `run` takes no `--fixture-tree-sha256`, which section 3 requires | #427 |
+| Treatment commit and `--version-dir`: `cdc942d6d8f710b9d2728181a373ef34f36f18e7` (#446, annotated tag `r1-treatment-v2`), `--version-dir 0.6.99` (owner, 2026-12-05). #425's `r1-treatment` (`09878a1`, base `b40928d`) is superseded and is never an arm | #427 |
+| Harness commit, certified and with the `stop/` capture: a commit that contains #403, #412, every R1 fixture, and every harness change this pre-registration registers, certified by a recorded replicate at that commit with the `stop/` capture. Open. `ac8f56b` (certified by `rp4-h2`, `control-replay-2026-11.md`) predates #403, and its `run` takes no `--fixture-tree-sha256`, which section 3 requires | owner (#424) |
+| The `uv` binary: its version and sha256, or none. Both arms run the same binary on every pick | owner |
 | Claude Code version | owner |
 | `fixture_sha256` and `fixture_tree_sha256` per pick, as `run` takes them (`--fixture-tree-sha256`; #403), read from shakedowns of a clean tree (`r1b-fixtures-shakedown-2026-12.md`; harness `5167f22` unless named). Vote #82: `77c1bad0ce6bb31fbdc66d32b6f162d3c480e5db008ceafd2ede2ba8a0bafa6e` and `4712b84df8aca44cf712dc8169efd8bb4fb6a798956347aa954d7a792a205c01`. Vote #172: `1b2c88a3892c9e581be103783e2172751e6d89599354f48ede1f672ee88c21a1` and `e463196558bf7532e554e85ceb3ffbeb8e9609af821fc9494e9e7c4b1df706ec`. Loop #199: `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` and `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf`. Vote #392: `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` and `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752`. The first three are #444's (PR #448), which moved vote #82 off the control replay's pair. Esg #211, read at harness `4a76057`: `a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82` and `d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac`. Esg #74, read at harness `7b8ddff`: `89b0efe159504bf14f72338850860ba63f34bd154bc564445261344fc1ad904d` and `cb9bb5bc30960dc71bb0179ace271a80e0dbeff8fd6891fbb7d9d0d0b8353617`. Esg #93, read at harness `3ddb9bd`: `a6137a4519500017e878007b6f208f4a4f01b32e229a41916a17ec018358ac53` and `0381c9311fa52017ce555a6810f1c6c1bf29c61ca905aec26d4abf53b559594f` | #426 |
 | Stratum `(model, effort)` | owner |
@@ -33,15 +34,15 @@ The draft cannot be frozen while any row is open.
 | Picks beyond the seven: none (section 4, *Picks beyond the seven*). While F240 is open, at most three picks are usable, which reopens this row before freeze (that section) | #427 / owner |
 | Frozen criteria list per pick: section 4, *Frozen criteria lists* | #426 |
 | Environment-fixed set: its definition and members, section 4, *Environment-fixed set* | #426 |
-| Classification rules (section 9), including the rule that a replicate reached the endpoint, which halts each of outcome 6's counts takes, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The transcript script counts launches and reads neither verdict. A replicate whose round 1 is dirty, with one review round counted and no halt, is unreadable until its unclassified launches are checked by hand, never "no round 2" | #288 |
-| The transcript script for outcome 1, control arm: finder and re-check launches, and review rounds where readable. `review_launches.py` is built (#393). The row stays open until the script's `FIX_AGENT` hook is set, because until then a control-arm replicate that delegates a fix gets no round count | #288 |
-| The treatment check's count: the fix-agent spawn signature (the script's `FIX_AGENT` hook), in both arms; and each of R1's arm commits (the control's `5391906` and the treatment's) added to the script's `VALIDATED_COMMITS` only after a hand count on a replicate that ran it | #288 |
+| Classification rules (section 9), including the rule that a replicate reached the endpoint, which halts each of outcome 6's counts takes, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The transcript script counts launches and reads neither verdict. A replicate whose round 1 is dirty, with one review round counted and no halt, is unreadable until its unclassified launches are checked by hand, never "no round 2" | #427 |
+| The transcript script for outcome 1, control arm: finder and re-check launches, and review rounds where readable. `review_launches.py` is built (#393). The row stays open until the script's `FIX_AGENT` hook is set, because until then a control-arm replicate that delegates a fix gets no round count | #428 |
+| The treatment check's count: the fix-agent spawn signature (the script's `FIX_AGENT` hook), in both arms; and each of R1's arm commits (the control's `fe1f288` and the treatment's `cdc942d`) added to the script's `VALIDATED_COMMITS` only after a hand count on a replicate that ran it | #428 |
 | Compliance: what a compliant round is, and the floor below which the run is void | owner |
-| Peak-context instrument, control arm: `engine_cost.replicate_peak()` reads a replicate's parent transcripts. Hand-checked equal on six re-pilots (`README.md` → *Peak-context hand check*; CLI 2.1.326, `claude-sonnet-5-5`, plugin commit `44e0c69`). All six had one parent file, so the multi-file rule is tested on synthetic transcripts only. `44e0c69` differs from the control's `5391906` under `plugins/dev-loop/` only in `.claude-plugin/plugin.json` and `README.md` (section 3), so these transcripts were written by the control arm's engine. A Claude Code version other than 2.1.326 registered in the version row above reopens this row until `peak_ctx_check.py` passes on one replicate at that version | #394 (closed); if reopened, #288 |
-| Peak-context instrument, treatment arm: that `engine_cost.replicate_peak()` reads a treatment replicate's parent transcripts. R1's fix agent runs in its own worktree, and `project_dir` refuses a second project dir, so the treatment transcript has to be checked to land in the replicate's one project dir | #288 |
-| Where R1's text writes the `over-deletion` tag (outcome 4) | #288 |
-| Redaction list and lever-stop pattern (outcomes 5 and 7), in `docs/research/r1-leak.json`: `{"redaction": [<literal strings>], "lever_stop_pattern": "<Python regex>"}`, read by `blind_eval.py`'s leak check. The list carries each arm's identifying `environment.json` strings (for example `plugin_commit`, `version_dir` and `marketplace_commit`), which the check does not add by itself. The file does not exist yet, and `relabel` refuses a missing file or an empty list | #288 |
-| The scope file `blind_eval.py relabel` reads: per replicate, whether it is scored, written under the classification rules above | #288 |
+| Peak-context instrument, control arm, at the control commit `fe1f288`: `engine_cost.replicate_peak()` reads a replicate's parent transcripts. Reopened by the control's move (section 3). History: it was hand-checked equal on six re-pilots at plugin commit `44e0c69` (`README.md` → *Peak-context hand check*; CLI 2.1.326, `claude-sonnet-5-5`), which matched the former control `5391906`'s engine, not `fe1f288`'s | #394 (closed); reopened: #428 |
+| Peak-context instrument, treatment arm: that `engine_cost.replicate_peak()` reads a treatment replicate's parent transcripts. R1's fix agent runs in its own worktree, and `project_dir` refuses a second project dir, so the treatment transcript has to be checked to land in the replicate's one project dir | #428 |
+| Where R1's text writes the `over-deletion` tag (outcome 4): nowhere. The treatment at `cdc942d` writes no such tag (a case-insensitive `over.?delet` grep under `plugins/dev-loop/` finds nothing), and its fix agent's `fixed:` dispositions are `deleted`, `substituted`, `re-wrapped` and `code` (`phases/reviewing.md:330` at that commit). Outcome 4's over-deletion reading is dropped | #427 |
+| Redaction list and lever-stop pattern (outcomes 5 and 7), in `docs/research/r1-leak.json`: `{"redaction": [<literal strings>], "lever_stop_pattern": "<Python regex>"}`, read by `blind_eval.py`'s leak check. The list carries each arm's identifying `environment.json` strings (for example `plugin_commit`, `version_dir` and `marketplace_commit`), which the check does not add by itself. The file does not exist yet, and `relabel` refuses a missing file or an empty list | #427 |
+| The scope file `blind_eval.py relabel` reads: per replicate, whether it is scored, written under the classification rules above | #427 |
 | The blind evaluator and the stop-type judge: the build, and their model, effort, and prompts. Built as `blind_eval.py` and registered under *Blind evaluator and stop-type judge — registered* (section 7) | #388 (closed) |
 | Live dry run of the scorer and judge on #274's control replicate, at the registered model and effort (at most four model calls), recorded. | owner |
 | Size, outcomes 1 and 2 | owner |
@@ -57,13 +58,22 @@ The draft cannot be frozen while any row is open.
 Each arm is installed from the sandbox marketplace the harness builds at the arm's pinned commit.
 Appendix A §4 pinned the arms as versioned plugin-cache directories; this replaces that.
 
-- **Control:** the v0.6.0 content, `--plugin-commit 5391906a8723ba67956750e5e550f16a1779edcd`,
-  `--version-dir 0.6.0`. It is not 0.3.1, which is what appendix A §4 names (owner decision
-  recorded on #288, 2026-11-15).
-- **Treatment:** R1's PR head, with its own `--version-dir`. Its base must show no difference from
-  the control commit under `plugins/dev-loop/`, other than the v0.6.0 release's own changes to
-  `.claude-plugin/plugin.json` and `README.md`. Anything else means the arms differ by more than
-  R1, and the instance is not frozen.
+- **Control:** #444's merge commit, `--plugin-commit fe1f2886c6424bb720adfe6e561206f0c028f7e5`,
+  `--version-dir 0.6.98` (owner, 2026-12-09). Its content is not v0.6.0, although its
+  `.claude-plugin/plugin.json` reads `0.6.0`. The `--version-dir` is not `0.6.0` for that reason,
+  and it is a version that will never be released, so no real plugin cache can stand in for the
+  arm.
+- **How the control got here (history).** Appendix A §4 names 0.3.1. The owner moved it to the
+  v0.6.0 content, `5391906` with `--version-dir 0.6.0` (#288, 2026-11-15). Option 1 of #288's
+  2026-11-29 power ruling then pinned both arms at a commit containing #411's stop record and
+  answered stops the same way in both, which moved the control to #411's merge commit, `b40928d`
+  (owner, 2026-11-30). Option B of #444's ruling moved the stop record's definition out of the
+  engine core before freeze, which moved it again, to `fe1f288` (owner, 2026-12-04). No paid
+  replicate had run on `b40928d`.
+- **Treatment:** #446's head, `cdc942d6d8f710b9d2728181a373ef34f36f18e7` (annotated tag
+  `r1-treatment-v2`), `--version-dir 0.6.99`. Its parent is the control commit, so the arms differ
+  by that one commit, which is R1. It is never merged. #425's `r1-treatment` (`09878a1`), cut on
+  `b40928d`, is superseded and is never an arm.
 - **`MODEL_TIERS`:** every role inherits, in both arms. R1's `fix` role stays `inherit` in the
   treatment arm (#288).
 
@@ -253,10 +263,9 @@ round. Its inputs are a section 2 row.
   margin (section 2). The escalation count is reported and decides nothing.
 - **Selection:** replicates that reached the endpoint, blind scores only. Unblinded scores are
   reported and decide nothing.
-- **Over-deletion.** Appendix A §4 has the treatment's journal tag a finding `over-deletion`. None
-  of appendix A's sites writes that tag (section 2). If R1's text does, a tagged finding in a
-  replicate that reached the endpoint is a safety reading, with its count a section 2 bound. If it
-  does not, this reading is dropped.
+- **Over-deletion: dropped.** Appendix A §4 has the treatment's journal tag a finding
+  `over-deletion`. R1's text at the treatment commit writes no such tag (section 2), so this
+  outcome has no over-deletion reading.
 
 ### Outcome 5 — the ceiling (safety)
 
@@ -393,7 +402,7 @@ together. The design cannot separate them; what is tested is the combination. A 
 |---|---|---|
 | Paired replay of one closed issue at its base under two variants | Kept | — |
 | Variants pinned as versioned plugin-cache directories | Restated, section 3 | The harness installs from a sandbox marketplace at a pinned commit. |
-| Control = 0.3.1, treatment = 0.3.1 + R1 | Restated, section 3 | #288's control decision. |
+| Control = 0.3.1, treatment = 0.3.1 + R1 | Restated, section 3 | The owner's control decisions; the treatment is one commit on the control. |
 | Same `(parent model, effort, subagent roster)` stratum | Kept | — |
 | Arms interleaved by issue parity | Restated, section 13 | The order now alternates within each pick's pairs as well. |
 | k ≥ 3 replicates per issue per arm | Open, section 2 | — |
@@ -410,7 +419,7 @@ together. The design cannot separate them; what is tested is the combination. A 
 | Outcome 3: 15–35% lower on the ≥ 5-round issues | **Withdrawn**; a projection is reported | A replicate runs at most two review rounds. |
 | Outcome 3: within noise on the clean issues | Restated as the cost bound, over every pick | — |
 | Outcome 3: σ from #209, and the 25–30% floor until it exists | **Dropped** | No rule here depends on σ (template section 11). The control arm's spread is reported. |
-| Outcome 4: over-deletion that reaches the merge candidate | Restated at the stop; open | Nothing merges, and no site writes the tag yet. |
+| Outcome 4: over-deletion that reaches the merge candidate | **Dropped** | The treatment writes no `over-deletion` tag (section 2). |
 | Outcome 4: the blind evaluator scores merged diffs | Restated to the diff at the stop | Nothing merges. |
 | Outcome 4: refuted if the treatment scores lower | Restated: lower by more than a margin | Two scorers disagreeing on one criterion would otherwise refute. |
 | Outcome 4: fix-up commits within 14 days; F-comments | **Dropped** | Both need a merged PR and a 14-day window, and teardown deletes the sandbox. |
@@ -424,6 +433,26 @@ together. The design cannot separate them; what is tested is the combination. A 
 | The confound | Kept | — |
 | Stopping rule: once per arm per replicate, no interim look | Kept | — |
 | Verdict posted on #169, with the σ from #209 | Restated, section 13 | #288 absorbs #169's core; σ is replaced by the control arm's spread. |
+
+**R1's text vs appendix A.** The treatment is appendix A's text with these repairs, which the owner
+authorized before registration because code review found that appendix A's own text would
+contaminate a replicate (#425; recorded on #288, 2026-12-04). #446 carries them unchanged: its
+changed lines are #439's, with only the relocation #444 forces (PR #450). What is tested is R1 as
+repaired.
+
+- **F-1:** the fix agent's new files are collected. As narrowed by **FS-3**, collection is
+  `git diff --binary HEAD` plus every untracked file, the parent stages every path it collected,
+  and there is no reverse check.
+- **F-2:** the fix agent receives the acceptance criteria verbatim as text, since the plan file is
+  gitignored and never in its copy.
+- **F-3:** `SKILL.md`'s staging line reads only paths at step 8's fix commits.
+- **F-4:** `SKILL.md`'s writer bullet is scoped to BLOCKING fixes; the editorial sweep stays with
+  the parent.
+- **F-5:** a fix agent that returns no report takes the fix-agent gate-error, whatever its copy
+  holds.
+- **F-6:** a step-9 security fix stays the parent's, under step 6's staging rule, as in the control.
+- **FS-1 (departure 7):** the forward attribution check keys on the report's `fixed:` lines.
+- **Round 4:** a `fixed:` line names every path changed for its finding.
 
 **Not registered:** a prediction that parent turns between the round-1 verdict and the round-2
 spawn are lower in the treatment arm. It has no instrument. It may be added before freeze if one

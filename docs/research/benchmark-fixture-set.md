@@ -137,7 +137,8 @@ user-global, so every fixture must supply them. vote #392's base also names a `b
   happens before R1 acts, and both arms should halt there at the same rate.
 - **(b) a halt at the round-2 cap.** The harness records it as a halt, but on a high-round pick
   reaching the cap is the thing R1 is meant to reduce. Whether (b) counts as censoring or as an
-  outcome is #382's to pre-register; this note records the split and does not decide it.
+  outcome is a pre-registration's to decide (R1's: `r1-preregistration.md` section 9); this note
+  records the split and does not decide it.
 
 The only measured base rate is the pilot fixture, a trivial issue: 1 of 3 replicates @high halted
 at `in-review` and none @medium did (`replicate-repilot-2026-11.md:87`). Every call below is a
@@ -601,9 +602,9 @@ checked. Under the amended rule, a candidate excluded only for that reason (need
 a live service at acceptance, not before it) would be disclosed rather than excluded. None was
 re-examined, so #288 should re-check any it wants for the three open slots.
 
-## Observations for #382
+## Observations for R1's pre-registration
 
-Facts with their evidence. None decides anything; each is #382's to use or not.
+Facts with their evidence. None decides anything; each is `r1-preregistration.md`'s to use or not.
 
 1. **A replicate can show at most two review rounds.** Since the two-round cap, a third round
    exists only because a human authorized it, so every issue that took five code-review rounds
