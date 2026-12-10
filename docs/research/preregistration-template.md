@@ -25,12 +25,12 @@ the verdict names the freeze commit and every entry.
 
 **Fill:** a checklist of every field the draft leaves open, each with its owner. An instance
 cannot be frozen while any row is open. Every instance carries at least these rows: both arms'
-commits and `--version-dir` values, the reply policy, the harness commit, the Claude Code version, the `uv`
-binary's version and sha256 (or none), each pick's `fixture_sha256` and `fixture_tree_sha256`,
-the stratum, k, the arm schedule, the replacement cap, the frozen criteria list per pick, the
-redaction list, the classification rules, every instrument an outcome names, and every numeric
-bound. Read each pick's `fixture_tree_sha256` from a `shakedown` record of the frozen fixture:
-it is `replicate.py`'s own encoding, which `sha256sum` does not reproduce.
+commits and `--version-dir` values, the reply policy, the harness commit, the Claude Code version,
+the `uv` binary's version and sha256 (or none), each pick's `fixture_sha256` and
+`fixture_tree_sha256`, the stratum, k, the arm schedule, the replacement cap, the frozen criteria
+list per pick, the redaction list, the classification rules, every instrument an outcome names, and
+every numeric bound. Read each pick's `fixture_tree_sha256` from a `shakedown` record of the
+frozen fixture: it is `replicate.py`'s own encoding, which `sha256sum` does not reproduce.
 
 **Fixed.** An outcome the instance adds, whose instrument does not exist at freeze, is dropped in
 one line under section 14. It is not registered with an instrument to be written later. The five
@@ -178,8 +178,8 @@ not replaced.
   orchestrator writes without reading a clock
   ([F229](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/1#issuecomment-6934861954)).
 - No stop waits on a human: the harness answers it under the registered reply policy, or ends the
-  replicate there. The cost of re-warming the cache after a gate wait is therefore never observed. An instance that needs
-  it models it and says so.
+  replicate there. The cost of re-warming the cache after a gate wait is therefore never observed.
+  An instance that needs it models it and says so.
 
 **Fill:** anything else the lever makes unusable.
 
@@ -226,9 +226,12 @@ note that was dropped, with one line of reason each; and the population the resu
 **Fixed — true of every instance on this harness.**
 - Under `--reply-policy scripted`, a replicate shows at most two code-review rounds. A third round
   exists only when a human authorizes it, and no reply is sent at an `in-review` stop. Under
-  `recommended`, a `design-question` stop is answered, so a replicate can run more rounds, up to
-  the harness's round ceiling. The harness sees rounds only at stops, so rounds run between two
-  stops can pass it.
+  `--reply-policy recommended`, the harness answers a `design-question` stop only when its stop
+  record recommends `apply-ruling` and the record's code-review and acceptance rounds together are
+  within the harness's round limit (`decide()` in `replicate.py`); any other `design-question` stop
+  ends the replicate. A replicate can therefore run more than two code-review rounds. The harness
+  reads rounds only at stops, so rounds run between two stops can exceed that limit, and are paid
+  for.
 - Nothing merges, so nothing that needs a merged PR is observable.
 - The result holds for the registered stratum and the picked issues.
 - Nothing pins the tools the sandbox takes from the host. `/usr` and `/etc` are bound read-only, so
