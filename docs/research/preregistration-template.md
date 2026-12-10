@@ -25,12 +25,12 @@ the verdict names the freeze commit and every entry.
 
 **Fill:** a checklist of every field the draft leaves open, each with its owner. An instance
 cannot be frozen while any row is open. Every instance carries at least these rows: both arms'
-commits and `--version-dir` values, the harness commit, the Claude Code version, the `uv`
-binary's version and sha256 (or none), each pick's `fixture_sha256` and `fixture_tree_sha256`,
-the stratum, k, the arm schedule, the replacement cap, the frozen criteria list per pick, the
-redaction list, the classification rules, every instrument an outcome names, and every numeric
-bound. Read each pick's `fixture_tree_sha256` from a `shakedown` record of the frozen fixture:
-it is `replicate.py`'s own encoding, which `sha256sum` does not reproduce.
+commits and `--version-dir` values, the reply policy, the harness commit, the Claude Code version,
+the `uv` binary's version and sha256 (or none), each pick's `fixture_sha256` and
+`fixture_tree_sha256`, the stratum, k, the arm schedule, the replacement cap, the frozen criteria
+list per pick, the redaction list, the classification rules, every instrument an outcome names, and
+every numeric bound. Read each pick's `fixture_tree_sha256` from a `shakedown` record of the
+frozen fixture: it is `replicate.py`'s own encoding, which `sha256sum` does not reproduce.
 
 **Fixed.** An outcome the instance adds, whose instrument does not exist at freeze, is dropped in
 one line under section 14. It is not registered with an instrument to be written later. The five
@@ -46,7 +46,8 @@ outcomes section 7 fixes cannot be dropped: without their instruments the instan
   commit. No arm is a plugin-cache directory on the maintainer's machine, and none is loaded with
   `--plugin-dir`.
 - Both arms run the same `MODEL_TIERS` value, the same `(model, effort)` stratum, the same subagent
-  roster, the same Claude Code version (`--claude-version`), the same `uv` binary on every pick
+  roster, the same reply policy (`--reply-policy`), the same Claude Code version
+  (`--claude-version`), the same `uv` binary on every pick
   (`--uv-bin`, or none), and the same fixture per pick (its `fixture_tree_sha256`).
 - Every `run` is given its pick's registered `fixture_tree_sha256` as `--fixture-tree-sha256`, and
   refuses at load, before anything is created or spent, when the fixture's tree hash differs.
@@ -120,7 +121,7 @@ below is shown to hold. If a line cannot be checked, the replicate is inadmissib
 
 - `environment.json`'s `harness_commit` is a harness commit the instance registers, and
   `harness_tree_clean` is true.
-- `plugin_commit`, `version_dir`, `cli_version`, `parent`, `fixture_sha256`,
+- `plugin_commit`, `version_dir`, `reply_policy`, `cli_version`, `parent`, `fixture_sha256`,
   `fixture_tree_sha256`, `uv_version`, and `uv_sha256` equal the registered pins (section 3's
   `--fixture-tree-sha256` refuses a tree mismatch before the run; this line still checks it
   after). A registered none is met only by null fields.
@@ -176,9 +177,9 @@ not replaced.
 - The journal's `wall-clock` slot and its block timestamps are not outcomes. They are estimates the
   orchestrator writes without reading a clock
   ([F229](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/1#issuecomment-6934861954)).
-- The plan gate is answered by the fixture's scripted reply, so no replicate waits on a human. The
-  cost of re-warming the cache after a gate wait is therefore never observed. An instance that needs
-  it models it and says so.
+- No stop waits on a human: the harness answers it under the registered reply policy, or ends the
+  replicate there. The cost of re-warming the cache after a gate wait is therefore never observed.
+  An instance that needs it models it and says so.
 
 **Fill:** anything else the lever makes unusable.
 
@@ -223,8 +224,14 @@ runs, and where the verdict is posted.
 note that was dropped, with one line of reason each; and the population the result holds for.
 
 **Fixed — true of every instance on this harness.**
-- A replicate shows at most two code-review rounds. A third round exists only when a human
-  authorizes it, and no reply is sent at an `in-review` stop.
+- Under `--reply-policy scripted`, a replicate shows at most two code-review rounds. A third round
+  exists only when a human authorizes it, and no reply is sent at an `in-review` stop. Under
+  `--reply-policy recommended`, the harness answers a `design-question` stop only when its stop
+  record recommends `apply-ruling` and the record's code-review and acceptance rounds together are
+  within the harness's round limit (`decide()` in `replicate.py`); any other `design-question` stop
+  ends the replicate. A replicate can therefore run more than two code-review rounds. The harness
+  reads rounds only at stops, so rounds run between two stops can exceed that limit, and are paid
+  for.
 - Nothing merges, so nothing that needs a merged PR is observable.
 - The result holds for the registered stratum and the picked issues.
 - Nothing pins the tools the sandbox takes from the host. `/usr` and `/etc` are bound read-only, so
