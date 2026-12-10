@@ -57,10 +57,10 @@ The draft cannot be frozen while any row is open.
 | Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share | owner |
 | Confirmation of section 13's arm schedule and section 12's routes | owner |
 | The `uv` binary: its version and sha256, or none. Both arms run the same binary on every pick | owner |
-| Reply policy: `recommended` in both arms, with the routine `merge-gate` stop unanswered (option (a) of #463, chosen here; section 5). #463 records it in `environment.json`'s `reply_policy` as a value distinct from `recommended`, which section 8 checks against this pin. Open until #463 lands: that value, and the harness commit that carries it (the harness-commit row then names that commit). The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
+| Reply policy: `recommended` in both arms, with the routine `merge-gate` stop unanswered (option (a) of #463, chosen here; section 5). #463 must record it in `environment.json`'s `reply_policy` as a value distinct from `recommended`, which section 8 checks against this pin. Open until #463 lands: that value, and the harness commit that carries it (the harness-commit row then names that commit). The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
 | `--max-turns`: one value for both arms on every pick. Every fixture pins `max_turns: 6`, and the owner's view is that 6 is likely too small (#412's hand-off on #427, 2026-12-06): each answered design question costs a turn. A cold `uv sync` on an esg pick (110–160 s on one machine, `r1b-fixtures-shakedown-2026-12.md`) is paid inside a turn. The turn timeout is pinned in section 3 | owner |
 | Transcript-vs-record checks (#288, 2026-11-18, from #279). For each record the review and accepting phases write about themselves (the architect ran or was skipped, the round count, the reviewed range, the load confirmation, `- Restore:`, and the Class A and B counts), the transcript comparison that confirms it. A mismatch is counted by arm under outcome 6 and is never an admissibility failure (section 8): a mismatch can be caused by the lever, and replacing it would condition on behavior after treatment. How a replicate with a mismatched record is read for each outcome is a classification rule (the classification-rules row). This row blocks the freeze (owner, 2026-12-10). Its instrument does not exist yet: a new issue, or #428 | owner (instrument) |
-| Exposure check (F261, owner decision 2026-12-09, option (a)): a grep of each replicate's transcripts and `gh-calls.jsonl` for the source repo's slug and URLs, reported by arm. Exposed replicates stay in, and every outcome is also reported without them (outcome 6, section 14). The matching rule and its bound (which inputs are searched, and what a search that names no slug misses) are the instrument issue's. If the script does not exist at freeze, the reading is dropped in one line under section 14 (template section 2) | owner (instrument) |
+| Exposure check (F261, owner decision 2026-12-09, option (a)): a grep of each replicate's transcripts and `gh-calls.jsonl` for the source repo's slug and URLs, reported by arm. Exposed replicates stay in, and every outcome is also reported without them (outcome 6, section 14). The matching rule and its bound (which inputs are searched, and what a search that names no slug misses) are registered with the instrument. If the script does not exist at freeze, the reading is dropped in one line under section 14 (template section 2) | owner (instrument) |
 
 ## 3. Arms and pins
 
@@ -316,9 +316,8 @@ round. Its inputs are a section 2 row.
   `blind_eval.py tally` over every relabeled replicate; the pattern is a section 2 row.
 - **Unit:** a treatment-arm replicate. The ceiling exists in one arm only.
 - **Prediction:** no ceiling stop; one is a no-go. On an unattended path the engine opens at most
-  two rounds per capped gate, and the harness answers no stop that opens a round past a cap (a
-  design question raised by a dirty round 2 is `review-cap`, section 14), so a replicate cannot
-  reach six rounds. A ceiling stop therefore means the orchestrator lost count.
+  two rounds per capped gate, so a replicate cannot reach six rounds. A ceiling stop therefore
+  means the orchestrator departed from the engine's text.
 - **Refuted if:** one ceiling stop in any treatment replicate.
 - **Selection:** every treatment replicate, halted or not. Both the cap and the counting rule are
   re-read in the treatment's text at freeze.
@@ -480,7 +479,7 @@ together. The design cannot separate them; what is tested is the combination. A 
 | Outcome 4: the blind evaluator scores merged diffs | Restated to the diff at the stop | Nothing merges. |
 | Outcome 4: refuted if the treatment scores lower | Restated: lower by more than a margin | Two scorers disagreeing on one criterion would otherwise refute. |
 | Outcome 4: fix-up commits within 14 days; F-comments | **Dropped** | Both need a merged PR and a 14-day window, and teardown deletes the sandbox. |
-| Outcome 5: the ceiling fires on the ≥ 5-round issues only | **Dropped** | It cannot fire in a replicate unless the count is lost. |
+| Outcome 5: the ceiling fires on the ≥ 5-round issues only | **Dropped** | It cannot fire in a replicate unless the orchestrator departs from the engine's text. |
 | Outcome 5: refuted if it fires on a clean issue | Restated as outcome 5, for every pick | — |
 | Outcome 5: what the human chose at the ceiling | **Dropped** | No replicate answers a `round-ceiling` stop: the harness ends the replicate at every one (`decide()` in `replicate.py`). |
 | Outcome 6: fix-agent diffs touching a path no finding reached; staged-path mismatches | **Dropped**, except staged paths the treatment cannot attribute, counted with outcome 6's `ledger-state` stops | No instrument reads the diffs from the capture. The treatment stops instead of committing an unattributed path. |
@@ -491,13 +490,13 @@ together. The design cannot separate them; what is tested is the combination. A 
 | Stopping rule: once per arm per replicate, no interim look | Kept | — |
 | Verdict posted on #169, with the σ from #209 | Restated, section 13 | #288 absorbs #169's core; σ is replaced by the control arm's spread. |
 
-**Re-read under the reply policy (#427).** The harness answers a design question only at round 1:
-a design question raised by a dirty round 2 is `review-cap` in both arms
-(`reference/stop-record.md:84` at `fe1f288`, `:85` at `cdc942d`), which it does not answer, and
-the engine opens no round 3 (`loop-engine.md:2073` and `:2098`). So the rows that assume at most
-two review rounds are unaffected, and rounds past two in either arm are departures from the
-engine's text, reported by arm. The rows whose reason is that nothing merges, or that step 12 never
-runs, are unaffected too: the routine `merge-gate` stop is unanswered (section 5).
+**Re-read under the reply policy (#427).** A design question raised by a dirty round 2 is
+`review-cap` in both arms (`reference/stop-record.md:84` at `fe1f288`, `:85` at `cdc942d`), which
+the harness does not answer, and the engine opens no round 3 (`loop-engine.md:2073` at `fe1f288`,
+`:2098` at `cdc942d`). So the rows that assume at most two review rounds are unaffected, and rounds
+past two in either arm are departures from the engine's text. The rows whose reason is that
+nothing merges, or that step 12 never runs, are unaffected too: the routine `merge-gate` stop is
+unanswered (section 5).
 
 **Exposure (F261).** A replicate's sandbox has outbound network, and every source repo is public,
 so a replicate can read its source repo's state after its base. Exposure is non-differential by
