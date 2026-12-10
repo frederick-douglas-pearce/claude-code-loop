@@ -25,7 +25,6 @@ The draft cannot be frozen while any row is open.
 |---|---|
 | Treatment commit and `--version-dir`: `cdc942d6d8f710b9d2728181a373ef34f36f18e7` (#446, annotated tag `r1-treatment-v2`), `--version-dir 0.6.99` (owner, 2026-12-05). #425's `r1-treatment` (`09878a1`, base `b40928d`) is superseded and is never an arm | #427 |
 | Harness commit, certified and with the `stop/` capture: a commit that contains #403, #412, every R1 fixture, and every harness change this pre-registration registers, certified by a recorded replicate at that commit with the `stop/` capture. Open. `ac8f56b` (certified by `rp4-h2`, `control-replay-2026-11.md`) predates #403, and its `run` takes no `--fixture-tree-sha256`, which section 3 requires | owner (#424) |
-| The `uv` binary: its version and sha256, or none. Both arms run the same binary on every pick | owner |
 | Claude Code version | owner |
 | `fixture_sha256` and `fixture_tree_sha256` per pick, as `run` takes them (`--fixture-tree-sha256`; #403), read from shakedowns of a clean tree (`r1b-fixtures-shakedown-2026-12.md`; harness `5167f22` unless named). Vote #82: `77c1bad0ce6bb31fbdc66d32b6f162d3c480e5db008ceafd2ede2ba8a0bafa6e` and `4712b84df8aca44cf712dc8169efd8bb4fb6a798956347aa954d7a792a205c01`. Vote #172: `1b2c88a3892c9e581be103783e2172751e6d89599354f48ede1f672ee88c21a1` and `e463196558bf7532e554e85ceb3ffbeb8e9609af821fc9494e9e7c4b1df706ec`. Loop #199: `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` and `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf`. Vote #392: `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` and `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752`. The first three are #444's (PR #448), which moved vote #82 off the control replay's pair. Esg #211, read at harness `4a76057`: `a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82` and `d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac`. Esg #74, read at harness `7b8ddff`: `89b0efe159504bf14f72338850860ba63f34bd154bc564445261344fc1ad904d` and `cb9bb5bc30960dc71bb0179ace271a80e0dbeff8fd6891fbb7d9d0d0b8353617`. Esg #93, read at harness `3ddb9bd`: `a6137a4519500017e878007b6f208f4a4f01b32e229a41916a17ec018358ac53` and `0381c9311fa52017ce555a6810f1c6c1bf29c61ca905aec26d4abf53b559594f` | #426 |
 | Stratum `(model, effort)` | owner |
@@ -38,7 +37,7 @@ The draft cannot be frozen while any row is open.
 | The transcript script for outcome 1, control arm: finder and re-check launches, and review rounds where readable. `review_launches.py` is built (#393). The row stays open until the script's `FIX_AGENT` hook is set, because until then a control-arm replicate that delegates a fix gets no round count | #428 |
 | The treatment check's count: the fix-agent spawn signature (the script's `FIX_AGENT` hook), in both arms; and each of R1's arm commits (the control's `fe1f288` and the treatment's `cdc942d`) added to the script's `VALIDATED_COMMITS` only after a hand count on a replicate that ran it | #428 |
 | Compliance: what a compliant round is, and the floor below which the run is void | owner |
-| Peak-context instrument, control arm, at the control commit `fe1f288`: `engine_cost.replicate_peak()` reads a replicate's parent transcripts. Reopened by the control's move (section 3). History: it was hand-checked equal on six re-pilots at plugin commit `44e0c69` (`README.md` → *Peak-context hand check*; CLI 2.1.326, `claude-sonnet-5-5`), which matched the former control `5391906`'s engine, not `fe1f288`'s | #394 (closed); reopened: #428 |
+| Peak-context instrument, control arm, at the control commit `fe1f288`: `engine_cost.replicate_peak()` reads a replicate's parent transcripts. Reopened by the control's move (section 3). History: it was hand-checked equal on six re-pilots at plugin commit `44e0c69` (`README.md` → *Peak-context hand check*; CLI 2.1.326, `claude-sonnet-5-5`), which matched the former control `5391906`'s engine, not `fe1f288`'s. Open until `peak_ctx_check.py` passes on one replicate at `fe1f288`; a Claude Code version other than that replicate's, registered in the version row above, reopens it | #394 (closed); reopened: #428 |
 | Peak-context instrument, treatment arm: that `engine_cost.replicate_peak()` reads a treatment replicate's parent transcripts. R1's fix agent runs in its own worktree, and `project_dir` refuses a second project dir, so the treatment transcript has to be checked to land in the replicate's one project dir | #428 |
 | Where R1's text writes the `over-deletion` tag (outcome 4): nowhere. The treatment at `cdc942d` writes no such tag (a case-insensitive `over.?delet` grep under `plugins/dev-loop/` finds nothing), and its fix agent's `fixed:` dispositions are `deleted`, `substituted`, `re-wrapped` and `code` (`phases/reviewing.md:330` at that commit). Outcome 4's over-deletion reading is dropped | #427 |
 | Redaction list and lever-stop pattern (outcomes 5 and 7), in `docs/research/r1-leak.json`: `{"redaction": [<literal strings>], "lever_stop_pattern": "<Python regex>"}`, read by `blind_eval.py`'s leak check. The list carries each arm's identifying `environment.json` strings (for example `plugin_commit`, `version_dir` and `marketplace_commit`), which the check does not add by itself. The file does not exist yet, and `relabel` refuses a missing file or an empty list | #427 |
@@ -52,6 +51,7 @@ The draft cannot be frozen while any row is open.
 | How picks combine into one reading for outcomes 3, 4, and 7, and outcome 2's reading on a pick where an arm has no round-2 verdict | owner |
 | Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share | owner |
 | Confirmation of section 13's arm schedule and section 12's routes | owner |
+| The `uv` binary: its version and sha256, or none. Both arms run the same binary on every pick | owner |
 
 ## 3. Arms and pins
 
@@ -65,8 +65,8 @@ Appendix A §4 pinned the arms as versioned plugin-cache directories; this repla
   arm.
 - **How the control got here (history).** Appendix A §4 names 0.3.1. The owner moved it to the
   v0.6.0 content, `5391906` with `--version-dir 0.6.0` (#288, 2026-11-15). Option 1 of #288's
-  2026-11-29 power ruling then pinned both arms at a commit containing #411's stop record and
-  answered stops the same way in both, which moved the control to #411's merge commit, `b40928d`
+  2026-11-29 power ruling then pinned both arms at a commit containing #411's stop record, which
+  moved the control to #411's merge commit, `b40928d`
   (owner, 2026-11-30). Option B of #444's ruling moved the stop record's definition out of the
   engine core before freeze, which moved it again, to `fe1f288` (owner, 2026-12-04). No paid
   replicate had run on `b40928d`.
@@ -434,11 +434,11 @@ together. The design cannot separate them; what is tested is the combination. A 
 | Stopping rule: once per arm per replicate, no interim look | Kept | — |
 | Verdict posted on #169, with the σ from #209 | Restated, section 13 | #288 absorbs #169's core; σ is replaced by the control arm's spread. |
 
-**R1's text vs appendix A.** The treatment is appendix A's text with these repairs, which the owner
-authorized before registration because code review found that appendix A's own text would
-contaminate a replicate (#425; recorded on #288, 2026-12-04). #446 carries them unchanged: its
-changed lines are #439's, with only the relocation #444 forces (PR #450). What is tested is R1 as
-repaired.
+**R1's text vs appendix A.** The owner authorized these repairs to appendix A's text before
+registration, because code review found that appendix A's own text would contaminate a replicate
+(#425; recorded on #288, 2026-12-04). #446 carries them unchanged: its changed lines are those of
+#425's `r1-treatment` (PR #439), with only the relocation #444 forces (PR #450). What is tested is
+R1 as repaired.
 
 - **F-1:** the fix agent's new files are collected. As narrowed by **FS-3**, collection is
   `git diff --binary HEAD` plus every untracked file, the parent stages every path it collected,
@@ -451,8 +451,8 @@ repaired.
 - **F-5:** a fix agent that returns no report takes the fix-agent gate-error, whatever its copy
   holds.
 - **F-6:** a step-9 security fix stays the parent's, under step 6's staging rule, as in the control.
-- **FS-1 (departure 7):** the forward attribution check keys on the report's `fixed:` lines.
-- **Round 4:** a `fixed:` line names every path changed for its finding.
+- **FS-1:** the forward attribution check keys on the report's `fixed:` lines.
+- **#425's round-4 fix:** a `fixed:` line names every path changed for its finding.
 
 **Not registered:** a prediction that parent turns between the round-1 verdict and the round-2
 spawn are lower in the treatment arm. It has no instrument. It may be added before freeze if one
