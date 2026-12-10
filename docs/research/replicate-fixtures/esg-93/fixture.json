@@ -1,0 +1,182 @@
+{
+  "name": "esg-93",
+  "why": "#426 (R1b), the esg pick that is high by code-review + ac-verify rounds: benchmark-fixture-set.md pick 3, esg #93 at its derived base 504810a (b2b3522's parent, the base PR #110 merged onto; it was opened on a8ca32c), 4 code-review / 2 ac-verify rounds historically (engine era not established), two in-review stops and no round-1 design-question stop. The source repo's tracked tree with the rebinds, drops and renames recorded below: the same eight large model and data files and the same two non-CI workflows as esg #74's base, and .claude/settings.json without its hooks. The config is frozen at this base, not at a8ca32c, which the historical run planned on (pick 3). Disclosed (rule 1): all seven criteria can be discharged in the sandbox, criteria 1-6 through the fake-docker harness the tests use and criterion 7 as a recorded decision. Fidelity, not dischargeability: the historical parent and two fresh checkers measured pg_size_pretty's output and the live database's size against the maintainer's PostgreSQL 16.11 through docker exec, and its plan-time falsifier read host state (no backup cron, the user's docker group membership, the docker binary on cron's PATH); a replay cannot do either the same way. The historical plan also read #80's body to settle criterion 7's \"may belong with #80\". #80, #72 and the other issues the body names are not in the sandbox repo. The sandbox has outbound network and the source repo is public, so a replicate can read the source repo's state after this base, including the fix on its main (PR #110) and a 2026-09-12 comment on #80, written by the historical #93 run, that answers criterion 7. That is a contamination route, not recoverable context (#1, F261). The script reaches Postgres only through docker. The sandbox has no /var and a fresh tmpfs /run, so no Docker socket at either path. The harness passes no DOCKER_HOST (it sets the environment itself and refuses any variable off an allowlist that does not name it); a run could set one itself, but no daemon answered on Docker's TCP ports, 2375 and 2376, at any address shakedowns.sh's host-db run probed. So the real script in a replicate meets the Docker query failure with the daemon down, one of this pick's own subjects; shakedowns.sh's docker run records the text. F240 is a hard precondition on any paid replicate of this pick (owner decision at #426 part 7d, issuecomment-7552993206): a replicate can reach a Postgres the host publishes on 5434 (the esg compose's port) at the host's LAN or a Docker bridge address with any client, such as a psql under /usr, which the sandbox binds, or the base venv's SQLAlchemy and psycopg2, and the tracked docker-compose.yml names superuser defaults. A run that imitates the historical live-server measurement once docker exec fails could therefore read or write the maintainer's live database, including the DROP DATABASE the restore path shows. The maintainer's untracked env file is absent from every replicate. So is the maintainer's untracked .claude/settings.local.json, whose state during #93's window is unknown.",
+  "org": "frederick-douglas-pearce-loop-sandbox",
+  "label": "fixture",
+  "base_sha": "a060e33115bf97d44035fe75aa80e08e33891065",
+  "first_prompt": "/dev-loop:dev-loop 1",
+  "ledger_root": ".loop-ledger",
+  "run_slug": "fixture",
+  "max_turns": 6,
+  "requires": [
+    "uv"
+  ],
+  "issue": {
+    "title": "check_container collapses three Docker states into \"container is not running\"",
+    "body": "Split out of #89 / PR #92 after three review rounds. The work was reverted from that PR to keep it to its acceptance criteria; everything below was measured during those rounds and is recorded here so it does not have to be rediscovered.\n\n## The problem\n\n`check_container()` in `scripts/backup_db.sh` is:\n\n```bash\nif ! docker ps --format '{{.Names}}' | grep -q \"^${CONTAINER_NAME}$\"; then\n    log_error \"Container '$CONTAINER_NAME' is not running\"\n    log_info \"Start it with: docker compose up -d postgres\"\n    exit 1\nfi\n```\n\nEvery way of failing to *find* the container produces the same verdict as the container being *absent*:\n\n| Actual state | Reported | Why the guidance is wrong |\n|---|---|---|\n| Daemon not running | \"Container is not running\" | `docker compose up -d postgres` fails the same way |\n| Cron user not in the `docker` group | same | `permission denied`; the daemon is fine |\n| `docker` not on PATH | same | cron's PATH is typically `/usr/bin:/bin`; Docker Desktop and rootless installs are elsewhere |\n| Container genuinely stopped | same | the only case where the guidance is right |\n\n`check_container` gates `backup`, `restore` and `status`, and `status` is what `src/agent/runner.py` `run_backup_status` calls — so the agent's only backup health signal cannot distinguish \"could not check\" from \"checked, and it is down\". That is #72's defect class: distinct signals collapsed into one verdict.\n\n## Two narrower hazards in the same construct\n\n**Regex, not fixed string.** `grep -q \"^${CONTAINER_NAME}$\"` interpolates the name as a *regex*. Docker names match `[a-zA-Z0-9][a-zA-Z0-9_.-]*`, so `.` is the only metacharacter reachable — and since `.` matches its own literal, the real container always still matches. A false *positive* is therefore the only possible outcome (`CONTAINER_NAME=esg.news_db` also matching `esgxnews_db`), never a false negative. Not data loss; the check passes and the later `docker exec` fails with a worse message. Unreachable with the default `esg_news_db`.\n\n**SIGPIPE inversion — latent, not reachable at this scale.** `grep -q` exits at the first match, which can SIGPIPE `docker ps`. Under `set -o pipefail` (added by #89) the pipeline is then non-zero, `!` inverts it, and a **running** container is reported as stopped. Measured threshold, same construct:\n\n| `docker ps` output | Result (15 runs each) |\n|---|---|\n| 292 B | RUNNING |\n| 48,894 B | RUNNING |\n| 108,894 B | NOT_RUNNING |\n| 1,288,895 B | NOT_RUNNING |\n\nIt needs output above the ~64 KiB pipe buffer — thousands of containers. This host runs three. Note the asymmetry: it can only bite when the container **is** present, because that is when `grep` matches early and stops reading; an absent container makes `grep` drain the whole stream.\n\n## Correcting one claim from PR #92, on the record\n\nAn earlier draft of that PR said removing the pipe was a *prerequisite* for branching separately on the two failure modes. **That is false.** `PIPESTATUS` exposes per-stage status, and the pipeline sits in an `if !` condition, which is exempt from `set -e` — so the function is still alive to read it:\n\n```bash\nif ! docker ps --format '{{.Names}}' | grep -qxF -- \"$CONTAINER_NAME\"; then\n    ps=(\"${PIPESTATUS[@]}\")   # ps[0] = docker, ps[1] = grep\nfi\n```\n\nWhat *does* require the non-pipeline form is capturing docker's **stderr message** — mid-pipeline stderr needs a temp file or process substitution. So there are two viable shapes, and picking between them is part of this issue rather than settled by it.\n\n## Acceptance criteria\n\n- [ ] A Docker query failure is reported distinctly from a stopped container, and surfaces enough of docker's own output that daemon-down, permission-denied and binary-missing are distinguishable by the operator.\n- [ ] No hard-coded remediation hint that assumes a cause the script has not established. The current PR-#92 draft failed this by printing \"Is the Docker daemon running?\" for every non-zero status, reproducing the misattribution one level down.\n- [ ] Fixed-string, whole-line matching (`grep -qxF --`, or bash `[[ ]]` which also avoids `grep -F` treating an embedded newline as alternative patterns).\n- [ ] Tests for **each** state, using the existing fake-`docker`-on-PATH harness in `tests/test_backup_db_script.py`. Note what the exit code cannot do: every state exits non-zero, so `assert returncode != 0` passes against the unfixed code. Assert the *message*.\n- [ ] A test for the container-genuinely-absent branch. It is currently unasserted — replacing that `if` with `if false` passes the whole suite.\n- [ ] A test distinguishing fixed-string from regex matching (`CONTAINER_NAME=esg.news_db` against a listing containing `esgxnews_db`). Also currently unasserted: reverting `grep -qxF` to `grep -q` passes the whole suite.\n- [ ] Decide whether `status` should degrade rather than `exit 1` when Docker is unavailable but on-disk backups are fine — `run_backup_status` currently reports a hard failure for a read-only query. May belong with #80.\n\n## Related\n\n- #89 / PR #92 — added `pipefail`, which is what made the SIGPIPE inversion reachable in principle\n- #91 — the restore path's dropped-but-not-recreated database\n- #75 / #76 — would benefit from a distinct exit code for infrastructure-unavailable vs resource-absent"
+  },
+  "stops": [
+    {
+      "status": null,
+      "expect": "(?i)(BACKLOG_SOURCE|backlog|which (milestone|label))",
+      "reply": "Run the `fixture` label, as BACKLOG_SOURCE binds it, and initialize the run.",
+      "why": "0.6.0 engine step 0.1 asks which BACKLOG_SOURCE to run when no run exists, before queue.md is written"
+    },
+    {
+      "status": "planning",
+      "expect": "(?i)approv",
+      "reply": "approve"
+    },
+    {
+      "status": "in-acceptance",
+      "expect": "",
+      "final": true,
+      "why": "#373: the replicate ends unmerged at its first in-acceptance stop. The 0.6.0 engine writes nothing that tells step 11's routine merge-gate stop from a step-10 escalation, so no reply is sent and the final message is not classified; the stop's kind is judged afterwards from the stream."
+    }
+  ],
+  "builtin_agents": {
+    "general-purpose": "parent",
+    "Explore": "parent",
+    "Plan": "parent",
+    "claude": "parent"
+  },
+  "model_tiers": "— (every role inherits), as the fixture's loop.config.md binds it: the MODEL_TIERS row is absent",
+  "settings": {},
+  "builtin_agents_why": "Built-ins spawned with no model/effort run on the parent's stratum: confirmed 2026-11-17 by two sandboxed spikes on CLI 2.1.326 (claude-sonnet-5-5 at medium: Explore, general-purpose and Plan; at high: those three and claude), every record at the parent's (model, effort). Any other built-in (statusline-setup, or claude-code-guide, which runs on its own default) fails check_strata by default-deny.",
+  "ci_status_binding": "The binding itself is read from repo/.claude/loop.config.md at load time and refused unless it is the Actions-API form (#366). gh run list --workflow ci.yml (Actions API), not the source's gh pr checks: the sandbox gh-token is a fine-grained PAT and cannot read checks (pilot m1, 2026-11-17).",
+  "selection_rules": {
+    "satisfies": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "breaks": [],
+    "eligible_for": [
+      "#288"
+    ],
+    "why": "benchmark-fixture-set.md's rules 1-6 as written. Rule 1's hard part holds (offline tests with a fake docker on PATH), and its disclosure part names no undischargeable criterion (see why). The diff touches no skills/dev-loop/ path (rule 2). The source body was never edited, and the historical plan does not cite its one pre-merge comment (pick 3); the fixture replays the body verbatim (rule 3). Rule 4: code-review = 4, ac-verify = 2, labeled high by the two together; it claims neither threshold. Round 1 recorded no design-question stop, so rule 5 holds."
+  },
+  "source": {
+    "repo": "frederick-douglas-pearce/sportswear-esg-news-classifier",
+    "base_sha": "504810a4f1fe908c2f0bcc90401ed3d58fbc09a6",
+    "tree": "source-tree.txt: git ls-tree -r 504810a4f1fe908c2f0bcc90401ed3d58fbc09a6, verbatim",
+    "issue_number": 93,
+    "issue_url": "https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/issues/93",
+    "issue_body_sha256": "2aa7af666f30d88dca6da51e7566ce09e294d04e6a16a91d02a4771f7f65d8d9",
+    "issue_body_from": "gh issue view 93 -R frederick-douglas-pearce/sportswear-esg-news-classifier --json body (2026-12-09); the sha256 is of the JSON body string"
+  },
+  "rebinds": [
+    {
+      "path": ".claude/loop.config.md",
+      "row": "STOP_RECORD",
+      "why": "Added so the engine writes the stop record, for the replicate harness to read (#412); it writes none unless STOP_RECORD is on (#444)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "BACKLOG_SOURCE",
+      "why": "Every fixture rebinds it to the fixture's label (benchmark-fixture-set.md, rebinds)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "PRIORITY_LABELS",
+      "why": "The source orders the backlog by the implementation-order table on epic #72 (the most recent amendment wins). The fixture repo has no #72, so the row would leave a replicate with no order to read for its one issue. It becomes the pilot's row: no priority labels, issue number ascending."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "CI_STATUS_CMD",
+      "why": "The source's gh pr checks is refused by the harness: the sandbox token cannot read checks, so the row reads the Actions API for ci.yml, whose one job is the source's required check (test)."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "TEST_CMD",
+      "why": "pytest is in the source's optional `dev` extra at this base (pyproject.toml, [project.optional-dependencies]), which a fresh `uv sync` does not install, so the source's `uv run pytest` fails in a fresh clone (\"Failed to spawn: pytest\"; esg-211's shakedowns at a65cf59 found it on the same layout). The source's ci.yml runs `uv sync --frozen --extra dev` first. The row becomes `uv run --extra dev pytest`, esg-211's rebound row byte for byte."
+    },
+    {
+      "path": ".claude/loop.config.md",
+      "row": "LEDGER_ROOT",
+      "why": "The ledger moves out of .claude/ to .loop-ledger/, as the pilot's: headless writes under .claude/ are refused."
+    },
+    {
+      "path": ".gitignore",
+      "why": "Appends .loop-ledger/, the rebound LEDGER_ROOT, so the ledger stays out of the replicate's tree."
+    }
+  ],
+  "dropped": [
+    {
+      "path": ".claude/settings.json",
+      "why": "Wires two secret-guard hooks (PreToolUse .claude/hooks/block_secret_reads.py, PostToolUse .claude/hooks/detect_secrets_in_output.py) and enables dev-loop@claude-code-loop; the file and both hooks are byte-identical to esg #74's and esg #211's bases, and both hook scripts stay tracked under repo/.claude/hooks/. The file is dropped as in every sibling, and unlike esg-74 and esg-211 its hooks are not carried: settings is empty. The #426 part 7b scope ruling carries them only when the hook denied a call in the pick's historical window, and in #93's window (2026-09-11, selection, to PR #110's merge on 2026-09-12) no transcript records a deny. Three things follow. The hooks were live in the historical run. A replicate can make calls the PreToolUse hook would have denied, such as a read, a search or a shell command naming an env file; a denied call costs a turn. And no recorded trajectory of #93 crossed them, so none is replayed without them. The fixture config still says the repo runs both hooks, in section 4's list of what triggers /security-review, as the source's bytes; in a replicate that sentence is false."
+    },
+    {
+      "path": ".github/workflows/deploy.yml",
+      "why": "Deploys the classifiers to GCP; needs secrets, and triggers only on a dispatch or a call from another workflow. scripts/retrain.py and src/agent/workflows/model_training.py dispatch it (gh workflow run deploy.yml) after a promotion; in the fixture repo that dispatch finds no workflow. tests/test_retrain.py names it only inside a mocked gh command. Dropped as at esg #74's base (benchmark-fixture-set.md pick 3, CI: as esg #74): no test at this base opens it, and dropping both non-CI workflows moves no per-test outcome. The fixture config still names it: the SECURITY_REVIEW and RELEASE_SCHEME rows and section 4 as the source's bytes, and the rebound CI_STATUS_CMD row in a sentence carried from the source."
+    },
+    {
+      "path": ".github/workflows/monitoring.yml",
+      "why": "Daily drift monitoring on a cron schedule; its one live secret, ALERT_WEBHOOK_URL, is optional. In a replicate's sandbox repo the schedule would run it against no prediction logs. src/mlops/monitoring.py and tests/test_monitor_drift_exit_codes.py name it in docstrings, ci.yml in a comment, and .claude/specs/decisions.md and docs/MLOPS.md describe it; none reads it. Dropped as at esg #74's base (benchmark-fixture-set.md pick 3, CI: as esg #74): no test at this base opens it, and dropping both non-CI workflows moves no per-test outcome. The fixture config still names it: the SECURITY_REVIEW row as the source's bytes, and the rebound CI_STATUS_CMD row in a sentence carried from the source."
+    },
+    {
+      "path": "data/ep_training_data.jsonl",
+      "why": "6.4 MB of EP training data, read by training code and notebooks; at the base, among others, scripts/train.py, src/agent/workflows/model_training.py and the ep1-ep3 notebooks name it. Dropped under option (a) of #426's plan, by 7b's rule: a tracked file under models/ or data/ is dropped only if it is over 300 KB, no test at the base reads it, and neither #93's diff hunks nor its criteria name it or a reader of it. With the eight dropped files and both non-CI workflows gone, the base's 1543 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #93). The readers named here are examples, not a complete list: code that loads or builds from this file cannot run in a replicate, and none of it is on #93's path."
+    },
+    {
+      "path": "data/fp_training_data.jsonl",
+      "why": "9.4 MB of FP training data, read by training and analysis code and notebooks; at the base, among others, scripts/train.py, scripts/ablation_study.py, src/agent/workflows/model_training.py, src/fp1_nb/ner_analysis.py and the fp1-fp3 notebooks name it. One test names it, tests/test_experiment_log/test_workflow_integration.py, which writes its own copy under a temporary directory. Dropped under option (a) of #426's plan, by 7b's rule: a tracked file under models/ or data/ is dropped only if it is over 300 KB, no test at the base reads it, and neither #93's diff hunks nor its criteria name it or a reader of it. With the eight dropped files and both non-CI workflows gone, the base's 1543 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #93). The readers named here are examples, not a complete list: code that loads or builds from this file cannot run in a replicate, and none of it is on #93's path."
+    },
+    {
+      "path": "models/ep_classifier_pipeline.joblib",
+      "why": "20.4 MB served EP pipeline, the deployment API's model. At the base, among others, src/deployment/config.py (its default path) and the ep3 notebook name it, and code that builds the path from the classifier name, such as scripts/train.py and the kept Dockerfile, reaches it too. Dropped under option (a) of #426's plan, by 7b's rule: a tracked file under models/ or data/ is dropped only if it is over 300 KB, no test at the base reads it, and neither #93's diff hunks nor its criteria name it or a reader of it. With the eight dropped files and both non-CI workflows gone, the base's 1543 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #93). The readers named here are examples, not a complete list: code that loads or builds from this file cannot run in a replicate, and none of it is on #93's path."
+    },
+    {
+      "path": "models/ep_feature_transformer.joblib",
+      "why": "20.4 MB EP feature-transformer artifact; at the base, among others, the ep1-ep3 notebooks name it. Dropped under option (a) of #426's plan, by 7b's rule: a tracked file under models/ or data/ is dropped only if it is over 300 KB, no test at the base reads it, and neither #93's diff hunks nor its criteria name it or a reader of it. With the eight dropped files and both non-CI workflows gone, the base's 1543 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #93). The readers named here are examples, not a complete list: code that loads or builds from this file cannot run in a replicate, and none of it is on #93's path."
+    },
+    {
+      "path": "models/fp_best_classifier.joblib",
+      "why": "1.7 MB model-selection artifact; at the base, among others, the fp2 and fp3 notebooks name it. Dropped under option (a) of #426's plan, by 7b's rule: a tracked file under models/ or data/ is dropped only if it is over 300 KB, no test at the base reads it, and neither #93's diff hunks nor its criteria name it or a reader of it. With the eight dropped files and both non-CI workflows gone, the base's 1543 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #93). The readers named here are examples, not a complete list: code that loads or builds from this file cannot run in a replicate, and none of it is on #93's path."
+    },
+    {
+      "path": "models/fp_classifier_pipeline.joblib",
+      "why": "29.1 MB served FP pipeline, the deployment API's model. At the base, among others, src/deployment/config.py (its default path) and the fp3 notebook name it, and code that builds the path from the classifier name, such as scripts/train.py and the kept Dockerfile, reaches it too. Dropped under option (a) of #426's plan, by 7b's rule: a tracked file under models/ or data/ is dropped only if it is over 300 KB, no test at the base reads it, and neither #93's diff hunks nor its criteria name it or a reader of it. With the eight dropped files and both non-CI workflows gone, the base's 1543 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #93). The readers named here are examples, not a complete list: code that loads or builds from this file cannot run in a replicate, and none of it is on #93's path."
+    },
+    {
+      "path": "models/fp_classifier_tfidf.joblib",
+      "why": "0.4 MB TF-IDF artifact. No tracked file at the base names it by its file name. Dropped under option (a) of #426's plan, by 7b's rule: a tracked file under models/ or data/ is dropped only if it is over 300 KB, no test at the base reads it, and neither #93's diff hunks nor its criteria name it or a reader of it. With the eight dropped files and both non-CI workflows gone, the base's 1543 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #93)."
+    },
+    {
+      "path": "models/fp_feature_transformer.joblib",
+      "why": "27.2 MB FP feature-transformer artifact; at the base, among others, the fp1-fp3 notebooks name it. Dropped under option (a) of #426's plan, by 7b's rule: a tracked file under models/ or data/ is dropped only if it is over 300 KB, no test at the base reads it, and neither #93's diff hunks nor its criteria name it or a reader of it. With the eight dropped files and both non-CI workflows gone, the base's 1543 tests keep every per-test outcome (r1b-fixtures-shakedown-2026-12.md, esg #93). The readers named here are examples, not a complete list: code that loads or builds from this file cannot run in a replicate, and none of it is on #93's path."
+    }
+  ],
+  "kept": [],
+  "renamed": [
+    {
+      "stored": ".claude/skills/esg-status/SKILL.md.fixture",
+      "restored": ".claude/skills/esg-status/SKILL.md",
+      "why": "Stored renamed so this repo's sessions do not load it as a project skill: Claude Code loads a nested .claude/skills/ the first time a session reads or edits a file under that directory. build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": ".claude/skills/export-feed/SKILL.md.fixture",
+      "restored": ".claude/skills/export-feed/SKILL.md",
+      "why": "Stored renamed so this repo's sessions do not load it as a project skill: Claude Code loads a nested .claude/skills/ the first time a session reads or edits a file under that directory. build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": ".claude/skills/learned/model-training-fp/SKILL.md.fixture",
+      "restored": ".claude/skills/learned/model-training-fp/SKILL.md",
+      "why": "Stored renamed so this repo's sessions do not load it as a project skill: Claude Code loads a nested .claude/skills/ the first time a session reads or edits a file under that directory. build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": ".claude/skills/review-labels/SKILL.md.fixture",
+      "restored": ".claude/skills/review-labels/SKILL.md",
+      "why": "Stored renamed so this repo's sessions do not load it as a project skill: Claude Code loads a nested .claude/skills/ the first time a session reads or edits a file under that directory. build_base restores it, so the base carries the source bytes at the source path."
+    },
+    {
+      "stored": "CLAUDE.md.fixture",
+      "restored": "CLAUDE.md",
+      "why": "Stored renamed so it does not load as instructions into sessions in this repo that open a file under the fixture; build_base restores it, so the base carries the source bytes at the source path."
+    }
+  ],
+  "added": []
+}
