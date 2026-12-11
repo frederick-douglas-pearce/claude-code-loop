@@ -229,8 +229,8 @@ note that was dropped, with one line of reason each; and the population the resu
   `--reply-policy recommended` or `recommended-no-merge`, the harness answers a `design-question`
   stop only when its stop record recommends `apply-ruling` and the record's code-review and
   acceptance rounds together are within the harness's round limit (`decide()` in `replicate.py`);
-  any other `design-question` stop ends the replicate. The harness reads rounds only at stops, so rounds run between two stops can
-  exceed that limit, and are paid for.
+  any other `design-question` stop ends the replicate. The harness reads rounds only at stops, so
+  rounds run between two stops can exceed that limit, and are paid for.
 - Nothing merges, so nothing that needs a merged PR is observable.
 - The result holds for the registered stratum and the picked issues.
 - Nothing pins the tools the sandbox takes from the host. `/usr` and `/etc` are bound read-only, so
