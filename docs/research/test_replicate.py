@@ -4818,7 +4818,7 @@ def record(kind, recommended=None, issue=1, status="in-acceptance", run="fixture
 
 def judge(rec, live="in-acceptance", merge=True):
     reason = R.check_record(rec, KINDS, "fixture", lambda: live)
-    return R.decide(rec, reason, merge=merge)
+    return R.decide(rec, reason, merge=merge, live=live)
 
 
 class StopContractTests(unittest.TestCase):
@@ -5067,6 +5067,23 @@ class NoMergeDecideTests(unittest.TestCase):
         self.assertEqual(self.nm(record("plan-gate", status="planning")), ("reply", "approve"))
         self.assertEqual(self.nm(record("design-question", status="in-review")),
                          ("reply", R.ANSWERABLE["design-question"][1]))
+
+    def test_an_issue_null_record_is_held_by_the_live_row(self):
+        """check_record never reads the live row for an issue-null record, so the
+        live status passed to decide is what holds it at the endpoint."""
+        ib = record("init-backlog")
+        self.assertEqual(judge(ib, live="in-acceptance")[0], "reply")          # merge=True
+        for live in ("in-acceptance", "In-Acceptance", R.ROW_UNREADABLE):
+            with self.subTest(live):
+                got = self.nm(ib, live=live)
+                self.assertEqual(got[:2], ("halt", "stop"))
+                self.assertIn("never answers", got[2])
+        self.assertEqual(self.nm(ib, live=None)[0], "reply")                  # no queue yet
+
+    def test_the_endpoint_status_is_compared_case_folded(self):
+        rec = record("design-question", status="In-Acceptance")
+        got = self.nm(rec, live="In-Acceptance")
+        self.assertEqual(got[:2], ("halt", "stop"))
 
     def test_unknown_records_are_unknown_under_either_policy(self):
         got = self.nm(dict(record("merge-gate"), v=2))
@@ -5432,6 +5449,10 @@ class NoMergeDriveTests(StopRecordRunBase):
                 self.assertEqual(env["outcome_kind"], "final_unconfirmed")
                 self.assertIn("merge-gate left unanswered", env["outcome"])
                 self.assertFalse(env["unattended"])
+                if "pr_list" in kw:
+                    self.assertIn("error", env["sandbox_merged_prs"])
+                else:
+                    self.assertEqual(env["sandbox_merged_prs"], [2])
 
     def test_a_non_merge_stop_at_in_acceptance_halts_with_nothing_sent(self):
         dq = ("in-acceptance", record("design-question", status="in-acceptance"))
@@ -5448,6 +5469,29 @@ class NoMergeDriveTests(StopRecordRunBase):
         self.assertFalse(env["unattended"])
         self.assertEqual(env["stops_read"], {"total": 3, "non_routine": 1})
         self.assertEqual(env["sandbox_merged_prs"], [2])
+        shutil.rmtree(self.tmp / "out")
+        env = self.go(RecommendedOps([HAPPY[0], HAPPY[1], ie], pr_list="fail"))
+        self.assertEqual(env["outcome_kind"], "stop")
+        self.assertIn("error", env["sandbox_merged_prs"])
+
+    def test_an_unreadable_final_record_reads_no_sandbox(self):
+        ie = record("iteration-end", status="done")
+        nokind = {k: v for k, v in ie.items() if k != "kind"}
+        for name, rec in (("no kind", nokind), ("v 2", dict(ie, v=2))):
+            with self.subTest(name):
+                shutil.rmtree(self.tmp / "out", ignore_errors=True)
+                ops = RecommendedOps([HAPPY[0], HAPPY[1], ("done", rec)])
+                env = self.go(ops)
+                self.assertEqual(env["outcome_kind"], "stop_unknown")
+                self.assertNotIn("sandbox_merged_prs", env)
+                self.assertEqual(ops.pr_calls, [])
+
+    def test_an_issue_null_record_at_a_live_in_acceptance_row_is_not_answered(self):
+        ops = RecommendedOps([HAPPY[0], HAPPY[1], ("in-acceptance", record("init-backlog"))])
+        env = self.go(ops)
+        self.assertEqual(env["outcome_kind"], "stop")
+        self.assertEqual(len(ops.prompts), 3)
+        self.assertEqual(env["stops"][-1]["reply"], None)
 
 
 if __name__ == "__main__":

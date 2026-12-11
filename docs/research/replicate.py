@@ -848,11 +848,14 @@ def classify_stop(status, final_text, stops):
 # prompt is always one of the hard-coded replies below, never text from a record.
 #
 # `--reply-policy recommended-no-merge` (#463, R1's option (a)) reads the same
-# record and answers the same kinds, but answers nothing at an `in-acceptance`
-# status: the routine `merge-gate` recommending `merge` there ends the replicate
-# `final`, unmerged, and anything else there halts. Template section 5's endpoint
-# is the first `in-acceptance` stop, so nothing is sent there and nothing merges.
-# Test membership in STOP_RECORD_POLICIES, never a prefix of the policy's name.
+# record and answers the same kinds except `merge-gate`, which it never answers,
+# and it answers nothing while the record's status or the live queue row is
+# `in-acceptance`. The routine `merge-gate` recommending `merge` there ends the
+# replicate `final` once the sandbox shows no merged PRs (else
+# `final_unconfirmed`); any other readable stop there halts, after the ceiling
+# checks. Template section 5's endpoint is the first `in-acceptance` stop, so
+# nothing is sent there and nothing merges. Test membership in
+# STOP_RECORD_POLICIES, never a prefix of the policy's name.
 
 REPLY_POLICIES = ("scripted", "recommended", "recommended-no-merge")
 STOP_RECORD_POLICIES = frozenset({"recommended", "recommended-no-merge"})
@@ -863,8 +866,10 @@ KIND_TABLE_SEP = re.compile(r"^\|(\s*:?-+:?\s*\|)+$")
 KIND_ID = re.compile(r"^`([a-z][a-z-]*)`$")
 OPTION = re.compile(r"^`([a-z][a-z-]*)`(?::\s*(.*))?$")
 QUOTED = re.compile(r'^"([^"]*)"$')
-# The kinds this policy answers, each with the one option it sends and that
-# option's reply as the unit quotes it. A run whose unit disagrees refuses.
+# The kinds a stop-record policy answers, each with the one option it sends and
+# that option's reply as the unit quotes it (under `recommended-no-merge`,
+# `merge-gate` is never answered; its row only identifies the endpoint). A run
+# whose unit disagrees refuses.
 ANSWERABLE = {
     "init-backlog": ("run-bound", "Run the bound `BACKLOG_SOURCE` and initialize the run."),
     "plan-gate": ("approve", "approve"),
@@ -1153,7 +1158,7 @@ def check_record(rec, kinds, run_slug, live_status):
     return None
 
 
-def decide(rec, reason, merge=True):
+def decide(rec, reason, merge=True, live=None):
     """-> ('reply', text) | ('done', None) | ('endpoint', None) |
     ('halt', outcome_kind, why) for one stop under a stop-record policy. The order
     is the point: an unknown record halts; the engine's own ceiling stop is the
@@ -1161,13 +1166,16 @@ def decide(rec, reason, merge=True):
     against the sandbox by the caller) only when `merge`; a null count is unknown;
     then the ceiling, on a record with a non-null `issue` whether or not the
     harness would have answered it (the stop's own kind stays in `stops`); then,
-    when not `merge` (`recommended-no-merge`, #463), a record at ENDPOINT_STATUS is
-    never answered: the routine `merge-gate` recommending `merge` is the endpoint
+    when not `merge` (`recommended-no-merge`, #463), nothing is answered at
+    ENDPOINT_STATUS: the routine `merge-gate` recommending `merge` is the endpoint
     (confirmed unmerged by the caller) and anything else there halts, as does a
     `merge-gate` at any other status; then a reply only for an answerable kind
-    recommending its one option. Under not-`merge` the decision turns on the
-    record's status, which `check_record` has matched to the live queue row,
-    never on its kind alone."""
+    recommending its one option. Under not-`merge` the decision turns on status,
+    never on kind alone, and on two statuses: the record's, and `live`, the queue
+    row as the caller read it after the turn. `check_record` matches the two only
+    for a record with an issue; an issue-null record (`init-backlog`) carries no
+    status, so `live` is what keeps it unanswered at the endpoint, and a live row
+    that cannot be read counts as at the endpoint."""
     if reason is not None:
         return "halt", "stop_unknown", reason
     kind = rec["kind"]
@@ -1189,11 +1197,12 @@ def decide(rec, reason, merge=True):
             return "halt", "round_ceiling", "%d rounds (code-review %d, ac-verify %d) at %s" % (
                 cr + av, cr, av, kind)
     if not merge:
-        if rec["status"] == ENDPOINT_STATUS:
+        if (_status_key(rec["status"]) == ENDPOINT_STATUS
+                or _status_key(live) == ENDPOINT_STATUS or live == ROW_UNREADABLE):
             if kind == "merge-gate" and rec["recommended"] == ANSWERABLE[kind][0]:
                 return "endpoint", None
-            return "halt", "stop", "%s at %s, which this policy never answers" % (
-                kind, ENDPOINT_STATUS)
+            return "halt", "stop", ("%s at %s (record %r, live %r), which this policy "
+                                    "never answers" % (kind, ENDPOINT_STATUS, rec["status"], live))
         if kind == "merge-gate":
             return "halt", "stop", "merge-gate at status %r, not %s" % (
                 rec["status"], ENDPOINT_STATUS)
@@ -1204,7 +1213,9 @@ def decide(rec, reason, merge=True):
 
 def sandbox_merged(ops, henv, sandbox):
     """-> (merged PR numbers or None, note): the sandbox repo's merged PRs, read
-    with the harness token, to confirm a `done` final against the remote."""
+    with the harness token, which the caller checks against the final it expects
+    (one merged PR for a `recommended` `done` final, none for a
+    `recommended-no-merge` endpoint)."""
     try:
         r = ops.sh([REAL_GH, "pr", "list", "-R", sandbox, "--state", "merged",
                     "--json", "number", "--limit", "20"], env=henv, check=False,
@@ -2291,7 +2302,7 @@ def _run(a, spec, rdir, env_record, ops, halts):
         arch = subprocess.run(["git", "-C", a.plugin_src, "archive", plugin_resolved],
                               capture_output=True, check=True).stdout
         subprocess.run(["tar", "-x", "-C", str(archive)], input=arch, check=True)
-        # The recommended policy's contract, from the commit under test (#412):
+        # A stop-record policy's contract, from the commit under test (#412):
         # read here, before any repo is created, so a refusal spends nothing.
         kinds = None
         if env_record["reply_policy"] in STOP_RECORD_POLICIES:
@@ -2450,14 +2461,16 @@ def _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, op
     `scripted`: ledger-keyed stops answered with the fixture's scripted replies.
     `recommended` (#412, `kinds` from the unit under test): the stop record's
     recommended option, under the round ceiling; every other stop halts.
-    `recommended-no-merge` (#463): the same, except that nothing at `in-acceptance`
-    is answered and the routine merge gate there ends the drive `final`, unmerged."""
+    `recommended-no-merge` (#463): the same kinds except `merge-gate`, which it
+    never answers, and nothing while the record or the live row is at
+    `in-acceptance`; the routine merge gate there ends the drive `final` once the
+    sandbox shows no merged PRs, else `final_unconfirmed`."""
     policy = getattr(a, "reply_policy", None) or "scripted"
     max_turns = getattr(a, "max_turns", None) or spec["max_turns"]
     merge = policy == "recommended"
     if policy in STOP_RECORD_POLICIES:
         if kinds is None:
-            raise Refused("recommended policy without the stop-record contract")
+            raise Refused("%s policy without the stop-record contract" % policy)
         stoplog = StopLog(clone, "%s/%s" % (spec["ledger_root"], STOPS_FILE))
         stops = env_record.setdefault("stops", [])
         counts = env_record.setdefault("stops_read", {"total": 0, "non_routine": 0})
@@ -2514,7 +2527,7 @@ def _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, op
             if reason is None:
                 reason = check_record(rec, kinds, spec["run_slug"],
                                       lambda: row_status(clone, queue, 1))
-            decision = decide(rec, reason, merge=merge)
+            decision = decide(rec, reason, merge=merge, live=status)
             # Under no-merge an `iteration-end` is a stop the policy cannot reach
             # without a merge it never sent, so it is not routine there.
             routine = reason is None and rec["kind"] in ROUTINE_KINDS and (
@@ -2896,8 +2909,9 @@ def main(argv=None):
     r.add_argument("--reply-policy", choices=REPLY_POLICIES, default="scripted",
                    help="scripted: the fixture's stops (default); recommended: the engine's "
                         "stop record, under the round ceiling (#412); recommended-no-merge: "
-                        "the same, but nothing at in-acceptance is answered, so the routine "
-                        "merge gate ends the replicate unmerged (#463)")
+                        "the same, but it never answers merge-gate or any stop at "
+                        "in-acceptance; the routine merge gate there ends the replicate "
+                        "unmerged (#463)")
     r.add_argument("--max-turns", type=positive_int, default=None,
                    help="override the fixture's max_turns (recorded beside it)")
     r.add_argument("--turn-timeout", type=int, default=3600,
