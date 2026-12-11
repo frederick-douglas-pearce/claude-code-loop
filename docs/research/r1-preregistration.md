@@ -58,7 +58,7 @@ The draft cannot be frozen while any row is open.
 | Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share | owner |
 | Confirmation of section 13's arm schedule and section 12's routes | owner |
 | The `uv` binary: its version and sha256, or none. Both arms run the same binary on every pick | owner |
-| Reply policy: `recommended-no-merge` in both arms (option (a) of #463, chosen here; sections 1 and 5). `environment.json`'s `reply_policy` records it, distinct from `recommended`, and section 8 checks it against this pin. Open until #463 merges: the harness commit that carries it (the harness-commit row then names that commit). The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
+| Reply policy: `recommended-no-merge` in both arms (option (a) of #463, chosen here; sections 1 and 5). `environment.json`'s `reply_policy` records it, distinct from `recommended`, and section 8 checks it against this pin. #463 merged at `de031a1`; the harness-commit row names a certified commit that contains it. The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
 | `--max-turns`: one value for both arms on every pick. Every fixture pins `max_turns: 6`, and the owner's view is that 6 is likely too small (#412's hand-off on #427, 2026-12-06): each answered design question costs a turn. A cold `uv sync` on an esg pick (110–160 s on one machine, `r1b-fixtures-shakedown-2026-12.md`) is paid inside a turn. The turn timeout is pinned in section 3 | owner |
 | Transcript-vs-record checks (#288, 2026-11-18, from #279). For each record the review and accepting phases write about themselves (the architect ran or was skipped, the round count, the reviewed range, the load confirmation, `- Restore:`, and the Class A and B counts), the transcript comparison that confirms it. A mismatch is counted by arm under outcome 6 and is never an admissibility failure (section 8): a mismatch can be caused by the lever, and replacing it would condition on behavior after treatment. How a replicate with a mismatched record is read for each outcome is a classification rule (the classification-rules row). This row blocks the freeze (owner, 2026-12-10). Its instrument does not exist yet: a new issue, or #428 | owner (instrument) |
 | Exposure check (F261, owner decision 2026-12-09, option (a)): a grep of each replicate's transcripts and `gh-calls.jsonl` for the source repo's slug and URLs, reported by arm. Exposed replicates stay in, and every outcome is also reported without them (outcome 6, section 14). The matching rule and its bound (which inputs are searched, and what a search that names no slug misses) are registered with the instrument. If the script does not exist at freeze, the reading is dropped in one line under section 14 (template section 2) | owner (instrument) |
@@ -199,9 +199,9 @@ section 7's. Membership is fixed before any paid replicate.
 
 As the template fixes it. Under the registered reply policy, the endpoint is the first stop at
 which the row's status is `in-acceptance`, whatever its kind: for example step 10's
-`acceptance-escalation`, or step 11's routine `merge-gate`, which the harness leaves unanswered
-once #463 lands. No kind the registered policy answers occurs at `in-acceptance`, so nothing is
-sent there and nothing merges.
+`acceptance-escalation`, or step 11's routine `merge-gate`, which the harness leaves unanswered.
+No kind the registered policy answers occurs at `in-acceptance`, so nothing is sent there and
+nothing merges.
 
 Whether a stop is the endpoint is read from the row's status at that stop, never from the
 harness's outcome label: a control replicate whose `merge-gate` stop records more than six rounds
