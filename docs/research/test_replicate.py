@@ -5080,6 +5080,20 @@ class NoMergeDecideTests(unittest.TestCase):
                 self.assertIn("never answers", got[2])
         self.assertEqual(self.nm(ib, live=None)[0], "reply")                  # no queue yet
 
+    def test_the_record_status_alone_holds_a_stop_at_the_endpoint(self):
+        """decide's own contract, called directly: a readable record at
+        in-acceptance is never answered even when the live status passed is not
+        at the endpoint (check_record forbids that state on the drive's path, so
+        judge() cannot reach it)."""
+        for kind, st in (("design-question", "in-acceptance"), ("plan-gate", "In-Acceptance")):
+            for live in (None, "in-review"):
+                with self.subTest(kind=kind, live=live):
+                    rec = record(kind, status=st)
+                    self.assertEqual(R.decide(rec, None, merge=True, live=live)[0], "reply")
+                    got = R.decide(rec, None, merge=False, live=live)
+                    self.assertEqual(got[:2], ("halt", "stop"))
+                    self.assertIn("never answers", got[2])
+
     def test_the_endpoint_status_is_compared_case_folded(self):
         rec = record("design-question", status="In-Acceptance")
         got = self.nm(rec, live="In-Acceptance")
@@ -5473,6 +5487,19 @@ class NoMergeDriveTests(StopRecordRunBase):
         env = self.go(RecommendedOps([HAPPY[0], HAPPY[1], ie], pr_list="fail"))
         self.assertEqual(env["outcome_kind"], "stop")
         self.assertIn("error", env["sandbox_merged_prs"])
+
+    def test_a_halt_that_is_not_iteration_end_reads_no_sandbox(self):
+        """Only an iteration-end halt reads the sandbox under no-merge."""
+        for name, step in (
+                ("merge-gate in review", ("in-review", record("merge-gate", status="in-review"))),
+                ("review-cap", ("in-review", record("review-cap", status="in-review")))):
+            with self.subTest(name):
+                shutil.rmtree(self.tmp / "out", ignore_errors=True)
+                ops = RecommendedOps([HAPPY[0], HAPPY[1], step])
+                env = self.go(ops)
+                self.assertEqual(env["outcome_kind"], "stop")
+                self.assertNotIn("sandbox_merged_prs", env)
+                self.assertEqual(ops.pr_calls, [])
 
     def test_an_unreadable_final_record_reads_no_sandbox(self):
         ie = record("iteration-end", status="done")
