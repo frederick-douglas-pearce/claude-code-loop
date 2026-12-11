@@ -12,8 +12,8 @@ applies here. Outcomes 4 and 7 use the judgments in `blind-evaluator-protocol.md
   written for pre-registration". It was written against engine 0.3.1 and merged runs. This file
   restates it for a harness that answers stops under the recommended reply policy, and on which
   no replicate runs past its first `in-acceptance` stop and nothing merges.
-- **Reply policy:** `--reply-policy recommended` (#412) in both arms, with the routine
-  `merge-gate` stop left unanswered (#463, option (a)). The harness answers an `init-backlog`,
+- **Reply policy:** `--reply-policy recommended-no-merge` (#463, option (a)) in both arms:
+  #412's `recommended` policy with the routine `merge-gate` stop left unanswered. The harness answers an `init-backlog`,
   `plan-gate` or `design-question` stop only when the stop record recommends the one option it
   sends (`decide()` in `replicate.py`, once #463 stops it answering `merge-gate`), and ends the
   replicate at every other stop. Sections 2, 3 and 5 register it.
@@ -29,7 +29,7 @@ The draft cannot be frozen while any row is open.
 | Field | Owed by |
 |---|---|
 | Treatment commit and `--version-dir`: `cdc942d6d8f710b9d2728181a373ef34f36f18e7` (#446, annotated tag `r1-treatment-v2`), `--version-dir 0.6.99` (owner, 2026-12-05). #425's `r1-treatment` (`09878a1`, base `b40928d`) is superseded and is never an arm | #427 |
-| Harness commit, certified and with the `stop/` capture: a commit that contains #403, #412, every R1 fixture, and every harness change this pre-registration registers, certified by a recorded replicate at that commit with the `stop/` capture. Open. `ac8f56b` (certified by `rp4-h2`, `control-replay-2026-11.md`) predates #403, and its `run` takes no `--fixture-tree-sha256`, which section 3 requires | owner (#424) |
+| Harness commit, certified and with the `stop/` capture: a commit that contains #403, #412, #463, every R1 fixture, and every harness change this pre-registration registers, certified by a recorded replicate at that commit with the `stop/` capture. Open. `ac8f56b` (certified by `rp4-h2`, `control-replay-2026-11.md`) predates #403, and its `run` takes no `--fixture-tree-sha256`, which section 3 requires | owner (#424) |
 | Claude Code version | owner |
 | `fixture_sha256` and `fixture_tree_sha256` per pick, as `run` takes them (`--fixture-tree-sha256`; #403), read from shakedowns of a clean tree (`r1b-fixtures-shakedown-2026-12.md`; harness `5167f22` unless named). Vote #82: `77c1bad0ce6bb31fbdc66d32b6f162d3c480e5db008ceafd2ede2ba8a0bafa6e` and `4712b84df8aca44cf712dc8169efd8bb4fb6a798956347aa954d7a792a205c01`. Vote #172: `1b2c88a3892c9e581be103783e2172751e6d89599354f48ede1f672ee88c21a1` and `e463196558bf7532e554e85ceb3ffbeb8e9609af821fc9494e9e7c4b1df706ec`. Loop #199: `124d6fe0fbcaabfe9f438535a4e6de960a87336df6c733a609bee4425a539b8b` and `a1ad1f440c3a2e23c7a4a5f84e772f6668401c00d9ac1a24347864e53bbfbcbf`. Vote #392: `5d8aa02c01020c824f24002862bb5cd65f12296ddd7da7df6d237332d3ddf586` and `41d6f30b439dfda094c9ba6ac0897d11aa23cd211e31d797292f1a2ad5dc8752`. The first three are #444's (PR #448), which moved vote #82 off the control replay's pair. Esg #211, read at harness `4a76057`: `a10fb7879a9d873559702abadb40beaf6159e51baa12b9bfac563cd7f6611a82` and `d4a4f0b232d554d2898c272766a52c830ef11e0f0ae58d95610cbd1eefac53ac`. Esg #74, read at harness `7b8ddff`: `89b0efe159504bf14f72338850860ba63f34bd154bc564445261344fc1ad904d` and `cb9bb5bc30960dc71bb0179ace271a80e0dbeff8fd6891fbb7d9d0d0b8353617`. Esg #93, read at harness `3ddb9bd`: `a6137a4519500017e878007b6f208f4a4f01b32e229a41916a17ec018358ac53` and `0381c9311fa52017ce555a6810f1c6c1bf29c61ca905aec26d4abf53b559594f` | #426 |
 | Stratum `(model, effort)` | owner |
@@ -57,7 +57,7 @@ The draft cannot be frozen while any row is open.
 | Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share | owner |
 | Confirmation of section 13's arm schedule and section 12's routes | owner |
 | The `uv` binary: its version and sha256, or none. Both arms run the same binary on every pick | owner |
-| Reply policy: `recommended` in both arms, with the routine `merge-gate` stop unanswered (option (a) of #463, chosen here; section 5). #463 must record it in `environment.json`'s `reply_policy` as a value distinct from `recommended`, which section 8 checks against this pin. Open until #463 lands: that value, and the harness commit that carries it (the harness-commit row then names that commit). The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
+| Reply policy: `recommended-no-merge` in both arms, which is `recommended` with the routine `merge-gate` stop unanswered (option (a) of #463, chosen here; section 5). `environment.json`'s `reply_policy` records it, distinct from `recommended`, and section 8 checks it against this pin. Open until #463 merges: the harness commit that carries it (the harness-commit row then names that commit). The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
 | `--max-turns`: one value for both arms on every pick. Every fixture pins `max_turns: 6`, and the owner's view is that 6 is likely too small (#412's hand-off on #427, 2026-12-06): each answered design question costs a turn. A cold `uv sync` on an esg pick (110–160 s on one machine, `r1b-fixtures-shakedown-2026-12.md`) is paid inside a turn. The turn timeout is pinned in section 3 | owner |
 | Transcript-vs-record checks (#288, 2026-11-18, from #279). For each record the review and accepting phases write about themselves (the architect ran or was skipped, the round count, the reviewed range, the load confirmation, `- Restore:`, and the Class A and B counts), the transcript comparison that confirms it. A mismatch is counted by arm under outcome 6 and is never an admissibility failure (section 8): a mismatch can be caused by the lever, and replacing it would condition on behavior after treatment. How a replicate with a mismatched record is read for each outcome is a classification rule (the classification-rules row). This row blocks the freeze (owner, 2026-12-10). Its instrument does not exist yet: a new issue, or #428 | owner (instrument) |
 | Exposure check (F261, owner decision 2026-12-09, option (a)): a grep of each replicate's transcripts and `gh-calls.jsonl` for the source repo's slug and URLs, reported by arm. Exposed replicates stay in, and every outcome is also reported without them (outcome 6, section 14). The matching rule and its bound (which inputs are searched, and what a search that names no slug misses) are registered with the instrument. If the script does not exist at freeze, the reading is dropped in one line under section 14 (template section 2) | owner (instrument) |
@@ -85,7 +85,8 @@ Appendix A §4 pinned the arms as versioned plugin-cache directories; this repla
   `b40928d`, is superseded and is never an arm.
 - **`MODEL_TIERS`:** every role inherits, in both arms. R1's `fix` role stays `inherit` in the
   treatment arm (#288).
-- **Reply policy:** `recommended`, with the routine `merge-gate` stop unanswered (section 2).
+- **Reply policy:** `recommended-no-merge`, which is `recommended` with the routine `merge-gate`
+  stop unanswered (section 2).
 - **`max_turns` and the turn timeout:** the registered `max_turns` (section 2), passed as
   `--max-turns`, and `--turn-timeout` at the harness default, 3600 s, in both arms. Section 8
   cannot check the timeout: `environment.json` records it only on a turn that timed out.

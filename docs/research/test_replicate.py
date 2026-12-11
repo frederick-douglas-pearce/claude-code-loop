@@ -4816,9 +4816,9 @@ def record(kind, recommended=None, issue=1, status="in-acceptance", run="fixture
     return rec
 
 
-def judge(rec, live="in-acceptance"):
+def judge(rec, live="in-acceptance", merge=True):
     reason = R.check_record(rec, KINDS, "fixture", lambda: live)
-    return R.decide(rec, reason)
+    return R.decide(rec, reason, merge=merge)
 
 
 class StopContractTests(unittest.TestCase):
@@ -5017,6 +5017,62 @@ class DecideTests(unittest.TestCase):
                          ("halt", "stop"))
 
 
+class NoMergeDecideTests(unittest.TestCase):
+    """#463, option (a): under `recommended-no-merge` (`merge=False`) nothing at
+    `in-acceptance` is answered, whatever its kind; the routine merge gate there
+    recommending `merge` is the endpoint; the ceiling still runs first."""
+
+    def nm(self, rec, live=None):
+        return judge(rec, rec["status"] if live is None else live, merge=False)
+
+    def test_the_routine_merge_gate_is_the_endpoint_and_sends_nothing(self):
+        self.assertEqual(self.nm(record("merge-gate")), ("endpoint", None))
+        self.assertEqual(judge(record("merge-gate")), ("reply", "merge"))   # merge=True
+
+    def test_nothing_at_in_acceptance_is_answered_whatever_its_kind(self):
+        """Keyed on the status, not the kind: an answerable kind that would be
+        answered under `recommended` at in-acceptance sends nothing here."""
+        for kind in sorted(set(R.ANSWERABLE) - {"init-backlog", "merge-gate"}):
+            with self.subTest(kind):
+                rec = record(kind, status="in-acceptance")
+                self.assertEqual(judge(rec)[0], "reply")                  # merge=True
+                got = self.nm(rec)
+                self.assertEqual(got[:2], ("halt", "stop"))
+                self.assertIn("never answers", got[2])
+
+    def test_a_merge_gate_recommending_none_halts(self):
+        self.assertEqual(self.nm(record("merge-gate", recommended="none"))[:2], ("halt", "stop"))
+
+    def test_a_merge_gate_not_at_in_acceptance_is_not_the_endpoint(self):
+        for st in ("in-review", "implementing"):
+            with self.subTest(st):
+                got = self.nm(record("merge-gate", status=st))
+                self.assertEqual(got[:2], ("halt", "stop"))
+                self.assertIn("not in-acceptance", got[2])
+
+    def test_the_ceiling_and_a_null_count_come_first(self):
+        self.assertEqual(self.nm(record("merge-gate", cr=4, av=2)), ("endpoint", None))
+        self.assertEqual(self.nm(record("merge-gate", cr=5, av=2))[:2], ("halt", "round_ceiling"))
+        self.assertEqual(self.nm(record("merge-gate", cr=None))[:2], ("halt", "stop_unknown"))
+        self.assertEqual(self.nm(record("round-ceiling"))[:2], ("halt", "round_ceiling"))
+
+    def test_iteration_end_at_done_is_never_the_final(self):
+        got = self.nm(record("iteration-end", status="done"))
+        self.assertEqual(got[:2], ("halt", "stop"))
+        self.assertIn("never sends merge", got[2])
+
+    def test_the_other_answerable_kinds_still_reply_outside_in_acceptance(self):
+        self.assertEqual(self.nm(record("init-backlog")),
+                         ("reply", R.ANSWERABLE["init-backlog"][1]), )
+        self.assertEqual(self.nm(record("plan-gate", status="planning")), ("reply", "approve"))
+        self.assertEqual(self.nm(record("design-question", status="in-review")),
+                         ("reply", R.ANSWERABLE["design-question"][1]))
+
+    def test_unknown_records_are_unknown_under_either_policy(self):
+        got = self.nm(dict(record("merge-gate"), v=2))
+        self.assertEqual(got[:2], ("halt", "stop_unknown"))
+
+
 class StopLogTests(Tmp):
     """#412 step 4: a record is the one line appended since the last read, and
     provably the file's last line; anything else is unknown."""
@@ -5140,8 +5196,11 @@ HAPPY = [(None, record("init-backlog")),
          ("done", record("iteration-end", status="done"))]
 
 
-class RecommendedDriveTests(RunBase):
-    """#412 through `cmd_run`: the policy end to end, offline."""
+class StopRecordRunBase(RunBase):
+    """A pinned plugin commit carrying the in-tree stop-record unit, for runs
+    under a stop-record policy (#412, #463)."""
+
+    POLICY = "recommended"
 
     def setUp(self):
         super().setUp()
@@ -5157,10 +5216,14 @@ class RecommendedDriveTests(RunBase):
         self.pin412 = R.git_out(self.src412, "rev-parse", "HEAD")
 
     def go(self, ops, exc=None, **kw):
-        kw.setdefault("reply_policy", "recommended")
+        kw.setdefault("reply_policy", self.POLICY)
         kw.setdefault("plugin_src", self.src412)
         kw.setdefault("plugin_commit", self.pin412)
         return self.run_it(ops, exc, **kw)
+
+
+class RecommendedDriveTests(StopRecordRunBase):
+    """#412 through `cmd_run`: the policy end to end, offline."""
 
     def test_the_whole_path_merges_and_ends_final(self):
         ops = RecommendedOps(HAPPY)
@@ -5267,25 +5330,31 @@ class RecommendedDriveTests(RunBase):
         self.assertEqual(env["max_turns"], {"fixture": 6, "applied": 9})
 
     def test_a_plugin_without_the_unit_refuses_before_any_repo(self):
-        ops = RecommendedOps(HAPPY)
-        with self.assertRaisesRegex(R.Refused, "stop-record unit"):
-            R.cmd_run(self.args(reply_policy="recommended"), ops)
-        self.assertEqual(ops.creates(), [])
+        for policy in sorted(R.STOP_RECORD_POLICIES):
+            with self.subTest(policy):
+                ops = RecommendedOps(HAPPY)
+                with self.assertRaisesRegex(R.Refused, "stop-record unit"):
+                    R.cmd_run(self.args(reply_policy=policy), ops)
+                self.assertEqual(ops.creates(), [])
+                shutil.rmtree(self.tmp / "out", ignore_errors=True)
 
     def test_containment_is_the_same_under_either_policy(self):
-        """AC6: a turn's argv and environment are the same under either policy,
+        """AC6: a turn's argv and environment are the same under every policy,
         apart from the prompt."""
-        rec = RecommendedOps(HAPPY)
-        self.go(rec)
-        shutil.rmtree(self.tmp / "out")
-        scr = RecommendedOps([("planning", None), ("in-acceptance", None)],
-                             results=[clean("Approve the plan?")])
-        env = self.go(scr, reply_policy="scripted")
-        self.assertEqual((env["outcome_kind"], len(scr.turn_calls)), ("final", 2))
-        self.assertEqual(rec.turn_calls[0], scr.turn_calls[0])
-        self.assertEqual([c for c in rec.turn_calls[1][0] if c != rec.prompts[1]],
-                         [c for c in scr.turn_calls[1][0] if c != scr.prompts[1]])
-        self.assertEqual(rec.turn_calls[1][1], scr.turn_calls[1][1])
+        for policy in sorted(R.STOP_RECORD_POLICIES):
+            with self.subTest(policy):
+                shutil.rmtree(self.tmp / "out", ignore_errors=True)
+                rec = RecommendedOps(HAPPY, merged=())
+                self.go(rec, reply_policy=policy)
+                shutil.rmtree(self.tmp / "out")
+                scr = RecommendedOps([("planning", None), ("in-acceptance", None)],
+                                     results=[clean("Approve the plan?")])
+                env = self.go(scr, reply_policy="scripted")
+                self.assertEqual((env["outcome_kind"], len(scr.turn_calls)), ("final", 2))
+                self.assertEqual(rec.turn_calls[0], scr.turn_calls[0])
+                self.assertEqual([c for c in rec.turn_calls[1][0] if c != rec.prompts[1]],
+                                 [c for c in scr.turn_calls[1][0] if c != scr.prompts[1]])
+                self.assertEqual(rec.turn_calls[1][1], scr.turn_calls[1][1])
 
     def test_the_scripted_policy_reads_no_record(self):
         env = self.run_it(FakeOps())
@@ -5301,9 +5370,12 @@ class RecommendedDriveTests(RunBase):
         with mock.patch.object(R, "cmd_run", lambda a: seen.append(a)):
             self.assertEqual(R.main(argv), 0)
             self.assertEqual(R.main(argv + ["--reply-policy", "recommended", "--max-turns", "9"]), 0)
+            self.assertEqual(R.main(argv + ["--reply-policy", "recommended-no-merge"]), 0)
         self.assertEqual((seen[0].reply_policy, seen[0].max_turns), ("scripted", None))
         self.assertEqual((seen[1].reply_policy, seen[1].max_turns), ("recommended", 9))
-        for bad in (["--max-turns", "0"], ["--max-turns", "x"], ["--reply-policy", "other"]):
+        self.assertEqual(seen[2].reply_policy, "recommended-no-merge")
+        for bad in (["--max-turns", "0"], ["--max-turns", "x"], ["--reply-policy", "other"],
+                    ["--reply-policy", "recommended-merge"]):
             with self.subTest(bad):
                 with open(os.devnull, "w") as devnull:
                     saved, sys.stderr = sys.stderr, devnull
@@ -5324,6 +5396,58 @@ class RecommendedDriveTests(RunBase):
                 with self.assertRaisesRegex(R.Refused, "STOP_RECORD"):
                     R.cmd_run(self.args(fixture=str(fixture), reply_policy=policy), FakeOps())
                 self.assertFalse((self.tmp / "out").exists())
+
+
+
+class NoMergeDriveTests(StopRecordRunBase):
+    """#463 through `cmd_run`: `recommended-no-merge` ends at the routine merge
+    gate with nothing sent and nothing merged, confirmed against the sandbox."""
+
+    POLICY = "recommended-no-merge"
+
+    def test_the_merge_gate_ends_final_with_nothing_sent(self):
+        ops = RecommendedOps(HAPPY, merged=())
+        env = self.go(ops)
+        self.assertEqual((env["outcome_kind"], env["outcome"], env["unattended"]),
+                         ("final", "done", True))
+        self.assertEqual(ops.prompts, ["/dev-loop:dev-loop 1", R.ANSWERABLE["init-backlog"][1],
+                                       "approve"])
+        self.assertNotIn("merge", ops.prompts)
+        self.assertEqual(len(ops.script), 1)              # the iteration-end turn never ran
+        self.assertEqual([(s["record"]["kind"], s["decision"], s["reply"]) for s in env["stops"]],
+                         [("init-backlog", "reply", R.ANSWERABLE["init-backlog"][1]),
+                          ("plan-gate", "reply", "approve"), ("merge-gate", "endpoint", None)])
+        self.assertEqual(env["stops_read"], {"total": 3, "non_routine": 0})
+        self.assertEqual(env["sandbox_merged_prs"], [])
+        self.assertEqual((env["reply_policy"], env["gate_latency"]),
+                         ("recommended-no-merge", "0 (recommended-no-merge)"))
+        self.assertIn("stop_record_unit", env)
+
+    def test_a_merged_pr_or_a_failed_read_is_unconfirmed(self):
+        for kw in (dict(merged=(2,)), dict(merged=(), pr_list="fail"),
+                   dict(merged=(), pr_list="timeout")):
+            with self.subTest(kw):
+                shutil.rmtree(self.tmp / "out", ignore_errors=True)
+                env = self.go(RecommendedOps(HAPPY, **kw))
+                self.assertEqual(env["outcome_kind"], "final_unconfirmed")
+                self.assertIn("merge-gate left unanswered", env["outcome"])
+                self.assertFalse(env["unattended"])
+
+    def test_a_non_merge_stop_at_in_acceptance_halts_with_nothing_sent(self):
+        dq = ("in-acceptance", record("design-question", status="in-acceptance"))
+        ops = RecommendedOps([HAPPY[0], HAPPY[1], dq], merged=())
+        env = self.go(ops)
+        self.assertEqual(env["outcome_kind"], "stop")
+        self.assertEqual(len(ops.prompts), 3)
+        self.assertEqual(env["stops"][-1]["reply"], None)
+
+    def test_iteration_end_at_done_halts_non_routine_and_records_the_sandbox(self):
+        ie = ("done", record("iteration-end", status="done"))
+        env = self.go(RecommendedOps([HAPPY[0], HAPPY[1], ie]))
+        self.assertEqual(env["outcome_kind"], "stop")
+        self.assertFalse(env["unattended"])
+        self.assertEqual(env["stops_read"], {"total": 3, "non_routine": 1})
+        self.assertEqual(env["sandbox_merged_prs"], [2])
 
 
 if __name__ == "__main__":
