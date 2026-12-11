@@ -10,14 +10,14 @@ applies here. Outcomes 4 and 7 use the judgments in `blind-evaluator-protocol.md
   acceptance.
 - **Source:** `cost-review-2026-10-26/A-design-R1-fix-agent-and-ceiling.md` §4, "The falsifier,
   written for pre-registration". It was written against engine 0.3.1 and merged runs. This file
-  restates it for a harness that answers stops under the registered reply policy (`recommended-no-merge`), and on which
-  no replicate runs past its first `in-acceptance` stop and nothing merges.
-- **Reply policy:** `--reply-policy recommended-no-merge` (#463, option (a)) in both arms:
-  #412's `recommended` policy with nothing answered at `in-acceptance`, so the routine `merge-gate`
-  stop is left unanswered. The harness answers an `init-backlog`, `plan-gate` or `design-question`
-  stop only when the stop record recommends the one option it sends and neither the record nor the
-  live row is at `in-acceptance` (`decide()` in `replicate.py`), and ends the replicate at every
-  other stop. Sections 2, 3 and 5 register it.
+  restates it for a harness that answers stops under the registered reply policy
+  (`recommended-no-merge`), and on which no replicate runs past its first `in-acceptance` stop and
+  nothing merges.
+- **Reply policy:** `--reply-policy recommended-no-merge` (#463, option (a)) in both arms. The
+  harness answers an `init-backlog`, `plan-gate` or `design-question` stop only when the stop
+  record recommends the one option it sends and neither the record nor the live row is at
+  `in-acceptance` (`decide()` in `replicate.py`), and ends the replicate at every other stop.
+  Sections 2, 3 and 5 register it.
 - **Status:** `draft`, 2026-11-21 (#382). **Not frozen: no replicate may be spent against it.**
 
 **What this draft holds.** It restates each of §4's outcomes in words: what is measured, the
@@ -58,7 +58,7 @@ The draft cannot be frozen while any row is open.
 | Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share | owner |
 | Confirmation of section 13's arm schedule and section 12's routes | owner |
 | The `uv` binary: its version and sha256, or none. Both arms run the same binary on every pick | owner |
-| Reply policy: `recommended-no-merge` in both arms, which is `recommended` with nothing answered at `in-acceptance`, so the routine `merge-gate` stop is unanswered (option (a) of #463, chosen here; section 5). `environment.json`'s `reply_policy` records it, distinct from `recommended`, and section 8 checks it against this pin. Open until #463 merges: the harness commit that carries it (the harness-commit row then names that commit). The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
+| Reply policy: `recommended-no-merge` in both arms (option (a) of #463, chosen here; sections 1 and 5). `environment.json`'s `reply_policy` records it, distinct from `recommended`, and section 8 checks it against this pin. Open until #463 merges: the harness commit that carries it (the harness-commit row then names that commit). The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
 | `--max-turns`: one value for both arms on every pick. Every fixture pins `max_turns: 6`, and the owner's view is that 6 is likely too small (#412's hand-off on #427, 2026-12-06): each answered design question costs a turn. A cold `uv sync` on an esg pick (110–160 s on one machine, `r1b-fixtures-shakedown-2026-12.md`) is paid inside a turn. The turn timeout is pinned in section 3 | owner |
 | Transcript-vs-record checks (#288, 2026-11-18, from #279). For each record the review and accepting phases write about themselves (the architect ran or was skipped, the round count, the reviewed range, the load confirmation, `- Restore:`, and the Class A and B counts), the transcript comparison that confirms it. A mismatch is counted by arm under outcome 6 and is never an admissibility failure (section 8): a mismatch can be caused by the lever, and replacing it would condition on behavior after treatment. How a replicate with a mismatched record is read for each outcome is a classification rule (the classification-rules row). This row blocks the freeze (owner, 2026-12-10). Its instrument does not exist yet: a new issue, or #428 | owner (instrument) |
 | Exposure check (F261, owner decision 2026-12-09, option (a)): a grep of each replicate's transcripts and `gh-calls.jsonl` for the source repo's slug and URLs, reported by arm. Exposed replicates stay in, and every outcome is also reported without them (outcome 6, section 14). The matching rule and its bound (which inputs are searched, and what a search that names no slug misses) are registered with the instrument. If the script does not exist at freeze, the reading is dropped in one line under section 14 (template section 2) | owner (instrument) |
@@ -86,8 +86,7 @@ Appendix A §4 pinned the arms as versioned plugin-cache directories; this repla
   `b40928d`, is superseded and is never an arm.
 - **`MODEL_TIERS`:** every role inherits, in both arms. R1's `fix` role stays `inherit` in the
   treatment arm (#288).
-- **Reply policy:** `recommended-no-merge`, which is `recommended` with nothing answered at
-  `in-acceptance`, so the routine `merge-gate` stop is unanswered (section 2).
+- **Reply policy:** `recommended-no-merge` (section 2).
 - **`max_turns` and the turn timeout:** the registered `max_turns` (section 2), passed as
   `--max-turns`, and `--turn-timeout` at the harness default, 3600 s, in both arms. Section 8
   cannot check the timeout: `environment.json` records it only on a turn that timed out.
