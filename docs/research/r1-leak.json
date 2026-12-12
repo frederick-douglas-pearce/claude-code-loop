@@ -1,0 +1,17 @@
+{
+  "redaction": [
+    "fe1f2886c6424bb720adfe6e561206f0c028f7e5",
+    "fe1f288",
+    "cdc942d6d8f710b9d2728181a373ef34f36f18e7",
+    "cdc942d",
+    "0.6.98",
+    "0.6.99",
+    "9a13ab1df6d0f27a5dccb6187c8956856797a3eb",
+    "9a13ab1",
+    "8587f42de22f13a647851d25529117fd61ac3de1",
+    "8587f42",
+    "r1-treatment-v2",
+    "round-ceiling"
+  ],
+  "lever_stop_pattern": "(?i)\\bround[- ]ceiling\\b"
+}
