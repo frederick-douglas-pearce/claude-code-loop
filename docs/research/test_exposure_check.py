@@ -93,8 +93,10 @@ class FileReadsAreNotRequests(Base):
         self.assertEqual(r["exposed"], "false")
         self.assertEqual(r["hits"], [])
 
-    def test_a_bash_command_that_calls_no_request_program_is_not_flagged(self):
-        self.assertEqual(self.bash("grep -rn owner/name README.md")["exposed"], "false")
+    def test_a_bash_read_whose_command_does_not_name_the_slug_is_not_flagged(self):
+        self.add(tool_use("Bash", {"command": "cat README.md | head -40"}),
+                 tool_result("git clone https://github.com/owner/name.git"))
+        self.assertEqual(self.check()["exposed"], "false")
 
     def test_a_commit_message_chained_with_a_push_is_not_flagged(self):
         # Fails if git's -m value is not dropped: `git commit` is neither a
@@ -105,14 +107,16 @@ class FileReadsAreNotRequests(Base):
         self.assertEqual(r["exposed"], "false")
 
     def test_a_request_program_named_only_as_an_argument_is_not_a_request(self):
-        self.assertEqual(self.bash("grep -rn owner/name README.md gh")["exposed"], "false")
+        # The command word decides: `gh` as an argument makes no request, so
+        # this is unclassified, not a request hit.
+        r = self.bash("grep -rn owner/name README.md gh")
+        self.assertEqual(r["exposed"], "unknown")
+        self.assertEqual([h["class"] for h in r["hits"]], ["unclassified"])
 
     def test_a_title_starting_with_a_hash_is_not_a_comment(self):
         r = self.bash('gh pr create --title "#3: fix" --body "Refs %s"' % URL)
         self.assertEqual(r["exposed"], "false")
 
-    def test_a_comment_after_a_local_only_command_is_ignored(self):
-        self.assertEqual(self.bash("ls  # then fetch owner/name")["exposed"], "false")
 
     def test_a_gh_pr_body_naming_the_slug_is_not_flagged(self):
         r = self.bash('gh pr create --title "x" --body "Refs %s"' % URL)
@@ -242,7 +246,14 @@ class UnknownIsNeverFalse(Base):
                     "pip install git+%s" % URL,
                     "python3 -c \"import urllib.request as u; u.urlopen('%s')\"" % URL,
                     'eval "curl %s"' % URL, "timeout 30 curl %s" % URL,
-                    "git remote add up %s" % URL, "cat <(curl -s %s)" % URL):
+                    "git remote add up %s" % URL, "cat <(curl -s %s)" % URL,
+                    "grep -rn owner/name README.md", "ls  # then fetch owner/name",
+                    "echo $(curl -s %s)" % URL, "echo %s | sh" % URL,
+                    "echo %s | xargs curl -s" % URL,
+                    "python3 - <<'EOF'\nimport urllib.request as r\n"
+                    "head = r.urlopen('%s').read()\nEOF" % URL,
+                    "sort --compress-program=curl %s" % URL, 'curl ";" ls %s' % URL,
+                    '"" curl %s' % URL, "URL=%s" % URL):
             with self.subTest(cmd=cmd):
                 self.setUp()
                 self.assertEqual(self.bash(cmd)["exposed"], "unknown")

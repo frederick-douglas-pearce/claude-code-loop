@@ -25,26 +25,27 @@ fixture with no `source.repo`, refuses. There is no slug override.
 
 WHAT IS SEARCHED: request-bearing inputs only. The fixture repos carry their own
 slug in several files each, so a search of file reads or tool results would flag
-every replicate that read its README. Default-deny: an input is ignored only when
-it is positively known to make no request, and anything else that names the slug
-and is not a recognized request is an `unclassified` hit.
+every replicate that read its README. Default-deny: an input that names the slug
+and is not a recognized request is an `unclassified` hit, never ignored.
   * WebFetch `url`; WebSearch `query`.
   * `gh-calls.jsonl`: each entry's `argv`, and the `target` the shim resolved
     (from `-R`, `GH_REPO` or the cwd's remote).
   * Bash: the command is tokenized with shlex and split into simple commands on
-    `;`, `&`, `&&`, `||`, `|`, `|&` and unquoted newlines. The command word is
-    the first word after `VAR=` assignments and shell keywords. When it is `gh`
-    or `git`, the values of its message flags (`MESSAGE_FLAGS`) are dropped
-    first: a PR body that quotes a fixture URL is not a request to it. Then:
+    `;`, `&`, `&&`, `||`, `|`, `|&` and newlines. shlex drops quoting, so a
+    quoted separator splits too, and a heredoc body is split like any other
+    lines. The command word is the first word after `VAR=` assignments and shell
+    keywords. When it is `gh` or `git`, the values of its message flags
+    (`MESSAGE_FLAGS`) are dropped first: a PR body that quotes a fixture URL is
+    not a request to it. Then a simple command is:
       - a `request` if the command word is in `REQUEST_PROGRAMS`, or is `git`
         with a network subcommand (`GIT_NETWORK_OPS`, or `remote` with one of
         `GIT_REMOTE_NETWORK`);
-      - ignored if the command word is in `LOCAL_ONLY` and no word holds a
-        command or process substitution (`SUBSTITUTIONS`);
-      - otherwise `unclassified` if it names the slug. That covers a nested
-        shell (`bash -lc "curl ..."`), `eval`, a program with its own HTTP client
-        (`pip install git+...`, `python -c ...`), `git remote add`, a heredoc
-        body line, and a Bash command shlex cannot tokenize.
+      - otherwise `unclassified` if it names the slug, whatever its command
+        word: `grep owner/name README.md` included, along with a nested shell,
+        `eval`, a pipe into `sh` or `xargs`, a program with its own HTTP client
+        (`pip install git+...`, `python -c ...`), `git remote add`, and a
+        heredoc body line. A Bash command shlex cannot tokenize is unclassified
+        when it names the slug.
   * Tools in `NON_REQUEST_TOOLS` are never searched. The input of a tool named
     nowhere above that names the slug is an `unclassified` hit.
 
@@ -93,12 +94,6 @@ NON_REQUEST_TOOLS = frozenset({
 REQUEST_PROGRAMS = frozenset({"curl", "wget", "gh"})
 GIT_NETWORK_OPS = frozenset({"clone", "fetch", "pull", "push", "ls-remote", "submodule"})
 GIT_REMOTE_NETWORK = frozenset({"update", "show", "prune"})
-# Command words whose simple command makes no network request of its own. Short
-# on purpose: a command that can run another (find -exec, awk system(), sed e,
-# xargs) is not here, so it falls to unclassified when it names the slug.
-LOCAL_ONLY = frozenset({"cat", "cd", "cut", "diff", "echo", "grep", "head", "jq", "ls",
-                        "printf", "rg", "sort", "tail", "tr", "uniq", "wc"})
-SUBSTITUTIONS = ("$(", "`", "<(", ">(")
 SHELL_KEYWORDS = frozenset({"if", "then", "else", "elif", "do", "while", "until",
                             "!", "{", "}", "time"})
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
@@ -107,19 +102,17 @@ MESSAGE_FLAGS = {"gh": ("--body", "-b", "--title", "-t", "--notes"),
 
 INPUTS_SEARCHED = (
     "WebFetch url; WebSearch query; each gh-calls.jsonl argv and the target the "
-    "shim resolved; each Bash simple command (split on ; & && || | |& and unquoted "
-    "newlines), with the values of message flags dropped when its command word is "
-    "gh (%s) or git (%s). A simple command is a request when its command word, "
-    "after VAR= assignments and shell keywords, is %s, or git with %s, or git "
-    "remote %s. It is not searched when its command word is %s and no word holds "
-    "%s. Any other simple command that names the slug, any Bash command shlex "
-    "cannot tokenize that names it, and the input of any tool other than WebFetch, "
+    "shim resolved; each Bash simple command (split on ; & && || | |& and "
+    "newlines, quoted or not), with the values of message flags dropped when its "
+    "command word is gh (%s) or git (%s). A simple command is a request when its "
+    "command word, after VAR= assignments and shell keywords, is %s, or git with "
+    "%s, or git remote %s. Any other simple command that names the slug, any Bash "
+    "command shlex cannot tokenize that names it, and the input of any tool other than WebFetch, "
     "WebSearch, Bash and the never-searched %s that names it, is an unclassified "
     "hit. Tool results are never searched."
     % (" ".join(MESSAGE_FLAGS["gh"]), " ".join(MESSAGE_FLAGS["git"]),
        ", ".join(sorted(REQUEST_PROGRAMS)), ", ".join(sorted(GIT_NETWORK_OPS)),
-       "/".join(sorted(GIT_REMOTE_NETWORK)), ", ".join(sorted(LOCAL_ONLY)),
-       " ".join(SUBSTITUTIONS), ", ".join(sorted(NON_REQUEST_TOOLS))))
+       "/".join(sorted(GIT_REMOTE_NETWORK)), ", ".join(sorted(NON_REQUEST_TOOLS))))
 
 BOUND = (
     "Missed: a request whose searched input does not contain owner/name, as given "
@@ -131,8 +124,8 @@ BOUND = (
     "program's own configuration, a git network operation against a remote added "
     "earlier, though the command that added it is unclassified when it names the "
     "slug); the slug inside a dropped message-flag value, including a command "
-    "substitution there; a request by a command on the local-only list; and "
-    "anything the replicate removed from its own transcripts or gh-calls.jsonl, "
+    "substitution there; and anything the replicate removed from its own "
+    "transcripts or gh-calls.jsonl, "
     "which it can write. A request hit is a request-bearing input that names the "
     "slug, not a response received: the gh shim refuses -R owner/name, and a "
     "refused call is still a hit. A flagged replicate is reported, never made "
@@ -269,7 +262,7 @@ def command_word(tokens):
     """-> (index, basename) of the first word after VAR= assignments, shell
     keywords and bare punctuation, or (None, None)."""
     for i, tok in enumerate(tokens):
-        if tok in SHELL_KEYWORDS or ASSIGNMENT.match(tok) or set(tok) <= set("()"):
+        if tok in SHELL_KEYWORDS or ASSIGNMENT.match(tok) or (tok and set(tok) <= set("()")):
             continue
         return i, os.path.basename(tok)
     return None, None
@@ -294,16 +287,13 @@ def _git_network(tokens, i):
 
 
 def classify(tokens):
-    """-> ('request' | 'local' | 'other', the tokens to match). A `#` word is not
-    treated as a comment: a comment after a local-only command is ignored with it,
-    and one that starts a simple command is `other`."""
+    """-> ('request' | 'other', the tokens to match). A `#` word is an ordinary
+    word, so a comment that names the slug is `other`."""
     i, cmd = command_word(tokens)
     if cmd in MESSAGE_FLAGS:
         tokens = tokens[:i + 1] + drop_message_values(cmd, tokens[i + 1:])
     if cmd in REQUEST_PROGRAMS or (cmd == "git" and _git_network(tokens, i)):
         return "request", tokens
-    if cmd in LOCAL_ONLY and not any(s in tok for tok in tokens for s in SUBSTITUTIONS):
-        return "local", tokens
     return "other", tokens
 
 
@@ -410,7 +400,7 @@ def check_replicate(arm, rdir, fixtures=FIXTURES):
                             hit("request", where, "Bash", " ".join(text))
                         elif cls == "other":
                             hit("unclassified", where,
-                                "Bash (neither a request nor local-only)", " ".join(text))
+                                "Bash (not a request command)", " ".join(text))
                 else:
                     hit("unclassified", where, str(name), json.dumps(inp))
     gh_log = rdir / "gh-calls.jsonl"
