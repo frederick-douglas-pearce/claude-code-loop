@@ -167,6 +167,14 @@ class RequestsAreFlagged(Base):
                               [tool_use("WebFetch", {"url": URL})])
         self.assertEqual(self.check()["exposed"], "true")
 
+    def test_command_word_skips_keywords_subshells_and_paths(self):
+        for cmd in ("if curl -s %s; then true; fi" % URL, "(curl -s %s)" % URL,
+                    "/usr/bin/curl -s %s" % URL, "sleep 1 & curl -s %s" % URL,
+                    "git --no-pager fetch %s" % URL):
+            with self.subTest(cmd=cmd):
+                self.setUp()
+                self.assertEqual(self.bash(cmd)["exposed"], "true")
+
     def test_the_same_gh_call_in_bash_and_the_shim_log_is_two_hits(self):
         self.bash("gh issue view 3 -R owner/name")
         self.gh_log(["issue", "view", "3", "-R", "owner/name"])
@@ -181,7 +189,7 @@ class TheMatch(Base):
                      "https://github.com/owner/name#readme"):
             self.assertIsNotNone(E.find_slug(text, pat), text)
         for text in ("owner/name-other", "owner/name.v2", "owner-sandbox/name",
-                     "xowner/name", "owner/names"):
+                     "xowner/name", "my-owner/name", "x.owner/name", "owner/names"):
             self.assertIsNone(E.find_slug(text, pat), text)
 
     def test_simple_commands_split_on_operators_not_on_hashes_or_redirections(self):
@@ -223,6 +231,15 @@ class UnknownIsNeverFalse(Base):
         self.assertEqual(self.check()["exposed"], "unknown")
         (self.rdir / "gh-calls.jsonl").write_text("not json\n")
         self.assertEqual(self.check()["exposed"], "unknown")
+
+    def test_a_gh_log_entry_of_the_wrong_shape_is_unknown(self):
+        for entry in ({"argv": "repos/owner/name"}, {"argv": ["view", 3]},
+                      {"argv": ["issue", "view"], "target": ["owner/name"]}):
+            with self.subTest(entry=entry):
+                (self.rdir / "gh-calls.jsonl").write_text(json.dumps(entry) + "\n")
+                r = self.check()
+                self.assertEqual(r["exposed"], "unknown")
+                self.assertIn("gh-calls.jsonl line 1 unreadable", r["unknown_reasons"][0])
 
     def test_a_request_hit_outranks_an_unreadable_input(self):
         (self.rdir / "gh-calls.jsonl").unlink()
