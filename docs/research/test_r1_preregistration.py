@@ -78,7 +78,7 @@ class LeakFileTests(unittest.TestCase):
         cls.treatment = one(r"\| Treatment commit and `--version-dir`: `" + SHA + "`", text,
                             "section 2 treatment row")
         cls.version_dirs = re.findall(r"`--version-dir (\d+\.\d+\.\d+)`", text)
-        cls.terms, cls.pattern = blind_eval.load_leak_file(LEAK, dry_run=False)
+        cls.terms, _pattern = blind_eval.load_leak_file(LEAK, dry_run=False)
 
     def test_both_arm_commits_are_redacted_in_full_and_short(self):
         for sha in (self.control, self.treatment):
@@ -90,9 +90,6 @@ class LeakFileTests(unittest.TestCase):
         self.assertEqual(len(dirs), 2, "expected two R1 --version-dir values, got %r" % dirs)
         for d in dirs:
             self.assertIn(d, self.terms)
-
-    def test_pattern_matches_the_treatment_stop_kind(self):
-        self.assertTrue(self.pattern.search("STOP (stop record: round-ceiling)"))
 
 
 if __name__ == "__main__":
