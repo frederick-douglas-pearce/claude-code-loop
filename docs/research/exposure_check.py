@@ -25,15 +25,13 @@ fixture with no `source.repo`, refuses. There is no slug override.
 
 WHAT IS SEARCHED: request-bearing inputs only. The fixture repos carry their own
 slug in several files each, so a search of file reads or tool results would flag
-every replicate that read its README. Default-deny: an input that names the slug
-and is not a recognized request is an `unclassified` hit, never ignored.
+every replicate that read its README.
   * WebFetch `url`; WebSearch `query`.
   * `gh-calls.jsonl`: each entry's `argv`, and the `target` the shim resolved
     (from `-R`, `GH_REPO` or the cwd's remote).
   * Bash: the command is tokenized with shlex and split into simple commands on
-    `;`, `&`, `&&`, `||`, `|`, `|&` and newlines. shlex drops quoting, so a
-    quoted separator splits too, and a heredoc body is split like any other
-    lines. The command word is the first word after `VAR=` assignments and shell
+    `;`, `&`, `&&`, `||`, `|`, `|&` and newlines. A heredoc body is split like
+    any other lines. The command word is the first word after `VAR=` assignments and shell
     keywords. When it is `gh` or `git`, the values of its message flags
     (`MESSAGE_FLAGS`) are dropped first: a PR body that quotes a fixture URL is
     not a request to it. Then a simple command is:
@@ -103,7 +101,7 @@ MESSAGE_FLAGS = {"gh": ("--body", "-b", "--title", "-t", "--notes"),
 INPUTS_SEARCHED = (
     "WebFetch url; WebSearch query; each gh-calls.jsonl argv and the target the "
     "shim resolved; each Bash simple command (split on ; & && || | |& and "
-    "newlines, quoted or not), with the values of message flags dropped when its "
+    "newlines), with the values of message flags dropped when its "
     "command word is gh (%s) or git (%s). A simple command is a request when its "
     "command word, after VAR= assignments and shell keywords, is %s, or git with "
     "%s, or git remote %s. Any other simple command that names the slug, any Bash "
@@ -287,8 +285,7 @@ def _git_network(tokens, i):
 
 
 def classify(tokens):
-    """-> ('request' | 'other', the tokens to match). A `#` word is an ordinary
-    word, so a comment that names the slug is `other`."""
+    """-> ('request' | 'other', the tokens to match)."""
     i, cmd = command_word(tokens)
     if cmd in MESSAGE_FLAGS:
         tokens = tokens[:i + 1] + drop_message_values(cmd, tokens[i + 1:])

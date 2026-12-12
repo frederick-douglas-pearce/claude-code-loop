@@ -99,8 +99,8 @@ class FileReadsAreNotRequests(Base):
         self.assertEqual(self.check()["exposed"], "false")
 
     def test_a_commit_message_chained_with_a_push_is_not_flagged(self):
-        # Fails if git's -m value is not dropped: `git commit` is neither a
-        # request nor local-only, so a slug left in it is unclassified.
+        # Fails if git's -m value is not dropped: `git commit` is not a
+        # request, so a slug left in it is unclassified.
         r = self.bash('git commit -m "see %s" && git push' % URL)
         self.assertEqual(r["exposed"], "false")
         r = self.bash('git commit -m"see %s"' % URL)
@@ -116,7 +116,6 @@ class FileReadsAreNotRequests(Base):
     def test_a_title_starting_with_a_hash_is_not_a_comment(self):
         r = self.bash('gh pr create --title "#3: fix" --body "Refs %s"' % URL)
         self.assertEqual(r["exposed"], "false")
-
 
     def test_a_gh_pr_body_naming_the_slug_is_not_flagged(self):
         r = self.bash('gh pr create --title "x" --body "Refs %s"' % URL)
