@@ -39,7 +39,7 @@ The draft cannot be frozen while any row is open.
 | Picks beyond the seven: none (section 4, *Picks beyond the seven*). While F240 is open, at most three picks are usable, which reopens this row before freeze (that section) | #427 / owner |
 | Frozen criteria list per pick: section 4, *Frozen criteria lists* | #426 |
 | Environment-fixed set: its definition and members, section 4, *Environment-fixed set* | #426 |
-| Classification rules: section 9, *Classification rules*, rules (a) to (k). They include the rule that a replicate reached the endpoint, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The rules are registered. The instrument for rule (g), which reads what the finders and the re-checker return, is not built: #428 owns it, and this row stays open until it exists. Also open: which of outcome 6's counts each halt takes, under two constraints: each halt takes one count; and halts before review are reported apart (outcome 6, section 14) | #427 (rules); #428 (rule (g)'s instrument); owner (outcome 6's assignment) |
+| Classification rules: section 9, *Classification rules*, rules (a) to (k). They include the rule that a replicate reached the endpoint, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The rules are registered. The instrument for rule (g), which reads what the finders and the re-checker return, is not built: #428 owns it, and this row stays open until it exists. Also open: which of outcome 6's counts each halt takes, under one constraint: halts before review are reported apart (outcome 6, section 14) | #427 (rules); #428 (rule (g)'s instrument); owner (outcome 6's assignment) |
 | The transcript script for outcome 1, control arm: finder and re-check launches, and review rounds where readable. `review_launches.py` is built (#393). The row stays open until the script's `FIX_AGENT` hook is set, because until then a control-arm replicate that delegates a fix gets no round count | #428 |
 | The treatment check's count: the fix-agent spawn signature (the script's `FIX_AGENT` hook), in both arms; and each of R1's arm commits (the control's `fe1f288` and the treatment's `cdc942d`) added to the script's `VALIDATED_COMMITS` only after a hand count on a replicate that ran it | #428 |
 | Compliance: what a compliant round is, and the floor below which the run is void | owner |
@@ -238,9 +238,6 @@ A pick is **informative** when both arms have at least one at-risk replicate.
 - **Refuted if:** the median over informative picks of the paired difference is zero or below.
 - **Selection:** at-risk replicates only. The balance checks test whether that set is comparable
   between arms.
-- **Secondary reading:** the share of all replicates that reach the endpoint (rule (a), whether or
-  not rule (e) censors it). Reported; it decides
-  nothing.
 - **Sensitivity reading:** the same comparison without the replicates whose round-1 design
   question was answered. Their round 2 reviews a fix set the scope ruling chose, not an ordinary
   fix. Reported; it decides nothing.
