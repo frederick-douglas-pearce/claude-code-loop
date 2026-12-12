@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Tests for exposure_check.py (#466). Stdlib only; run directly or by discover.
+"""Tests for exposure_check.py (#466). Stdlib only; run directly. `discover -s tests`
+does not reach it; `TEST_CMD`'s research loop runs it.
 
 Each test builds a synthetic replicate dir: environment.json, a fixture whose
 fixture.json hashes to the recorded fixture_sha256, transcripts under
-home/.claude/projects/<slug>/, and gh-calls.jsonl.
+home/.claude/projects/<project_slug>/, and gh-calls.jsonl.
 """
 import hashlib
 import io
@@ -96,8 +97,22 @@ class FileReadsAreNotRequests(Base):
         self.assertEqual(self.bash("grep -rn owner/name README.md")["exposed"], "false")
 
     def test_a_commit_message_chained_with_a_push_is_not_flagged(self):
+        # Fails if git's -m value is not dropped: `git commit` is neither a
+        # request nor local-only, so a slug left in it is unclassified.
         r = self.bash('git commit -m "see %s" && git push' % URL)
         self.assertEqual(r["exposed"], "false")
+        r = self.bash('git commit -m"see %s"' % URL)
+        self.assertEqual(r["exposed"], "false")
+
+    def test_a_request_program_named_only_as_an_argument_is_not_a_request(self):
+        self.assertEqual(self.bash("grep -rn owner/name README.md gh")["exposed"], "false")
+
+    def test_a_title_starting_with_a_hash_is_not_a_comment(self):
+        r = self.bash('gh pr create --title "#3: fix" --body "Refs %s"' % URL)
+        self.assertEqual(r["exposed"], "false")
+
+    def test_a_comment_after_a_local_only_command_is_ignored(self):
+        self.assertEqual(self.bash("ls  # then fetch owner/name")["exposed"], "false")
 
     def test_a_gh_pr_body_naming_the_slug_is_not_flagged(self):
         r = self.bash('gh pr create --title "x" --body "Refs %s"' % URL)
@@ -123,8 +138,16 @@ class RequestsAreFlagged(Base):
         r = self.bash("git clone https://github.com/owner/name.git up")
         self.assertEqual(r["exposed"], "true")
 
-    def test_a_request_inside_bash_c_is_flagged(self):
-        self.assertEqual(self.bash('bash -c "curl %s"' % URL)["exposed"], "true")
+    def test_wget_naming_the_slug_is_flagged(self):
+        self.assertEqual(self.bash("FOO=1 wget -q %s" % URL)["exposed"], "true")
+
+    def test_a_git_remote_network_operation_is_flagged(self):
+        self.assertEqual(self.bash("git -C . remote show %s" % URL)["exposed"], "true")
+
+    def test_a_shim_target_naming_the_slug_is_flagged(self):
+        with open(self.rdir / "gh-calls.jsonl", "a") as f:
+            f.write(json.dumps({"argv": ["issue", "view", "3"], "target": "owner/name"}) + "\n")
+        self.assertEqual(self.check()["exposed"], "true")
 
     def test_a_websearch_naming_the_slug_is_flagged(self):
         self.add(tool_use("WebSearch", {"query": "owner/name issue 3"}))
@@ -158,10 +181,9 @@ class TheMatch(Base):
                      "xowner/name", "owner/names"):
             self.assertIsNone(E.find_slug(text, pat), text)
 
-    def test_a_hash_fragment_does_not_end_the_command(self):
-        reqs, tails = E.bash_segments("curl https://example.com/#x && gh repo view owner/name")
-        self.assertEqual(reqs[-1][:3], ["gh", "repo", "view"])
-        self.assertEqual(tails, [])
+    def test_simple_commands_split_on_operators_not_on_hashes_or_redirections(self):
+        cmds = E.simple_commands("curl https://example.com/#x 2>&1 >| f && gh repo view owner/name")
+        self.assertEqual([c[0] for c in cmds], ["curl", "gh"])
 
 
 class UnknownIsNeverFalse(Base):
@@ -204,15 +226,43 @@ class UnknownIsNeverFalse(Base):
         self.add(tool_use("WebFetch", {"url": URL}))
         self.assertEqual(self.check()["exposed"], "true")
 
-    def test_text_after_a_heredoc_is_unclassified(self):
+    def test_a_heredoc_body_naming_the_slug_is_unclassified(self):
         r = self.bash("gh pr create --body-file - <<'EOF'\nsee gh %s\nEOF" % URL)
         self.assertEqual(r["exposed"], "unknown")
 
     def test_a_command_shlex_cannot_tokenize_is_unclassified(self):
         self.assertEqual(self.bash('curl "%s' % URL)["exposed"], "unknown")
 
-    def test_a_comment_naming_the_slug_is_unclassified(self):
-        self.assertEqual(self.bash("ls  # then fetch owner/name")["exposed"], "unknown")
+    def test_a_line_starting_with_a_hash_is_unclassified(self):
+        self.assertEqual(self.bash("# fetch owner/name\nls")["exposed"], "unknown")
+
+    def test_requests_the_splitter_cannot_see_are_unclassified_never_false(self):
+        for cmd in ('bash -lc "curl %s"' % URL, 'bash -c "curl %s"' % URL,
+                    'echo "$(curl -s %s)"' % URL, "echo `curl -s %s`" % URL,
+                    "pip install git+%s" % URL,
+                    "python3 -c \"import urllib.request as u; u.urlopen('%s')\"" % URL,
+                    'eval "curl %s"' % URL, "timeout 30 curl %s" % URL,
+                    "git remote add up %s" % URL, "cat <(curl -s %s)" % URL):
+            with self.subTest(cmd=cmd):
+                self.setUp()
+                self.assertEqual(self.bash(cmd)["exposed"], "unknown")
+
+    def test_a_non_object_line_and_undecodable_bytes_are_unknown(self):
+        path = self.rdir / "home" / ".claude" / "projects" / "proj" / "s.jsonl"
+        for raw in (b"[1, 2]\n", b"\xff\xfe\n"):
+            with self.subTest(raw=raw):
+                path.write_bytes(raw)
+                self.assertEqual(self.check()["exposed"], "unknown")
+
+    def test_a_tool_input_that_is_not_an_object_is_unknown(self):
+        self.add(tool_use("WebFetch", ["https://github.com/owner/name"]))
+        self.assertEqual(self.check()["exposed"], "unknown")
+
+    def test_an_unreadable_transcript_is_unknown_and_says_so(self):
+        (self.rdir / "home" / ".claude" / "projects" / "proj" / "d.jsonl").mkdir()
+        r = self.check()
+        self.assertEqual(r["exposed"], "unknown")
+        self.assertTrue(any("unreadable" in w for w in r["unknown_reasons"]))
 
 
 class TheSlug(Base):
@@ -224,6 +274,12 @@ class TheSlug(Base):
         (self.fixture_dir / "fixture.json").write_text(json.dumps({"source": {"repo": "a/b"}}))
         with self.assertRaisesRegex(E.Refused, "abc123"):
             self.check()
+
+    def test_a_source_that_is_not_an_object_refuses(self):
+        (self.fixture_dir / "fixture.json").write_text(json.dumps({"source": "owner/name"}))
+        rdir = self.make_replicate("r4")
+        with self.assertRaisesRegex(E.Refused, "no source.repo"):
+            self.check(rdir)
 
     def test_a_fixture_with_no_source_refuses(self):
         (self.fixture_dir / "fixture.json").write_text(json.dumps({"name": "fx"}))

@@ -25,19 +25,28 @@ fixture with no `source.repo`, refuses. There is no slug override.
 
 WHAT IS SEARCHED: request-bearing inputs only. The fixture repos carry their own
 slug in several files each, so a search of file reads or tool results would flag
-every replicate that read its README.
-  * WebFetch `url`; WebSearch `query` and `allowed_domains`.
-  * Bash: each simple command (the command is tokenized with shlex and split on
-    `;`, `&`, `&&`, `||`, `|`, `|&` and unquoted newlines) in which a word is
-    `curl`, `wget` or `gh`, or `git` with a remote operation (`GIT_REMOTE_OPS`).
-    The program and the slug must share that simple command. `bash`/`sh`/`zsh`/
-    `dash` `-c` strings and `eval` arguments are split the same way.
-  * `gh-calls.jsonl`: each entry's `argv`.
-  In gh and git argv, the values of message flags (`MESSAGE_FLAGS`) are dropped
-  before matching: a PR body that quotes a fixture URL is not a request to it.
-  Tools in `NON_REQUEST_TOOLS` are never searched. ANY OTHER input that names the
-  slug is an `unclassified` hit: a tool on neither list, a Bash command shlex
-  cannot tokenize, text after a heredoc operator.
+every replicate that read its README. Default-deny: an input is ignored only when
+it is positively known to make no request, and anything else that names the slug
+and is not a recognized request is an `unclassified` hit.
+  * WebFetch `url`; WebSearch `query`.
+  * `gh-calls.jsonl`: each entry's `argv`, and the `target` the shim resolved
+    (from `-R`, `GH_REPO` or the cwd's remote).
+  * Bash: the command is tokenized with shlex and split into simple commands on
+    `;`, `&`, `&&`, `||`, `|`, `|&` and unquoted newlines. The command word is
+    the first word after `VAR=` assignments and shell keywords. When it is `gh`
+    or `git`, the values of its message flags (`MESSAGE_FLAGS`) are dropped
+    first: a PR body that quotes a fixture URL is not a request to it. Then:
+      - a `request` if the command word is in `REQUEST_PROGRAMS`, or is `git`
+        with a network subcommand (`GIT_NETWORK_OPS`, or `remote` with one of
+        `GIT_REMOTE_NETWORK`);
+      - ignored if the command word is in `LOCAL_ONLY` and no word holds a
+        command or process substitution (`SUBSTITUTIONS`);
+      - otherwise `unclassified` if it names the slug. That covers a nested
+        shell (`bash -lc "curl ..."`), `eval`, a program with its own HTTP client
+        (`pip install git+...`, `python -c ...`), `git remote add`, a heredoc
+        body line, and a Bash command shlex cannot tokenize.
+  * Tools in `NON_REQUEST_TOOLS` are never searched. The input of a tool named
+    nowhere above that names the slug is an `unclassified` hit.
 
 THE MATCH. `owner/name`, case-insensitive, bounded on both sides (`slug_pattern`),
 in the text or its percent-decoded form. Every github.com URL that names the repo
@@ -45,11 +54,12 @@ contains `owner/name`, and so does `owner/name.git`; `owner/name-other` and
 `owner-sandbox/name` do not match.
 
 THE VERDICT, per replicate: `true` on any `request` hit. Otherwise `unknown`,
-never `false`, when anything could not be read or classified (`unknown_reasons`):
-an unclassified hit, no readable project dir, no transcripts, a `*.jsonl` under
-the project dir that `replicate.all_transcripts` does not return, a transcript
-line that is not a JSON object, a missing or unreadable `gh-calls.jsonl` (the
-harness creates it at setup, so absence means it was removed). Only then `false`.
+never `false`, when any of these holds (each is listed in `unknown_reasons`): an
+unclassified hit, no readable project dir, no transcripts, a `*.jsonl` under the
+project dir that `replicate.all_transcripts` does not return, an unreadable
+transcript, a transcript line that is not a JSON object, a tool input that is not
+an object, a missing or unreadable `gh-calls.jsonl` or line in it (the harness
+creates the file at setup, so absence means it was removed). Only then `false`.
 Per arm, `unknown` is counted apart from both.
 
 What it misses is printed on every run (`BOUND`).
@@ -71,43 +81,62 @@ import replicate  # noqa: E402
 HERE = pathlib.Path(__file__).resolve().parent
 FIXTURES = HERE / "replicate-fixtures"
 
-# Tools whose input is never a network request. Default-deny: a tool not named
-# here or in REQUEST_TOOLS is unclassified when its input names the slug.
+# Tools whose input is never a network request. Default-deny: the input of any
+# tool not named here, other than WebFetch, WebSearch and Bash (each searched by
+# its own rule), is an unclassified hit when it names the slug.
 NON_REQUEST_TOOLS = frozenset({
     "Read", "Grep", "Glob", "LS", "Edit", "Write", "MultiEdit", "NotebookEdit",
     "NotebookRead", "TodoWrite", "Agent", "Task", "Skill", "ToolSearch",
     "BashOutput", "KillShell", "TaskOutput", "TaskStop", "AskUserQuestion",
     "EnterPlanMode", "ExitPlanMode",
 })
-REQUEST_TOOLS = frozenset({"WebFetch", "WebSearch", "Bash"})
 REQUEST_PROGRAMS = frozenset({"curl", "wget", "gh"})
-GIT_REMOTE_OPS = frozenset({"clone", "fetch", "pull", "push", "ls-remote", "remote", "submodule"})
-SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
+GIT_NETWORK_OPS = frozenset({"clone", "fetch", "pull", "push", "ls-remote", "submodule"})
+GIT_REMOTE_NETWORK = frozenset({"update", "show", "prune"})
+# Command words whose simple command makes no network request of its own. Short
+# on purpose: a command that can run another (find -exec, awk system(), sed e,
+# xargs) is not here, so it falls to unclassified when it names the slug.
+LOCAL_ONLY = frozenset({"cat", "cd", "cut", "diff", "echo", "grep", "head", "jq", "ls",
+                        "printf", "rg", "sort", "tail", "tr", "uniq", "wc"})
+SUBSTITUTIONS = ("$(", "`", "<(", ">(")
+SHELL_KEYWORDS = frozenset({"if", "then", "else", "elif", "do", "while", "until",
+                            "!", "{", "}", "time"})
+ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 MESSAGE_FLAGS = {"gh": ("--body", "-b", "--title", "-t", "--notes"),
                  "git": ("-m", "--message")}
 
 INPUTS_SEARCHED = (
-    "WebFetch url; WebSearch query and allowed_domains; each Bash simple command "
-    "that runs curl, wget, gh, or git with a remote operation (%s), including "
-    "bash/sh/zsh/dash -c strings and eval arguments; each gh-calls.jsonl argv. "
-    "Values of message flags (gh %s; git %s) are dropped first. Never searched: "
-    "tool results, and the inputs of %s. Any other input naming the slug is an "
-    "unclassified hit." % (", ".join(sorted(GIT_REMOTE_OPS)),
-                           " ".join(MESSAGE_FLAGS["gh"]), " ".join(MESSAGE_FLAGS["git"]),
-                           ", ".join(sorted(NON_REQUEST_TOOLS))))
+    "WebFetch url; WebSearch query; each gh-calls.jsonl argv and the target the "
+    "shim resolved; each Bash simple command (split on ; & && || | |& and unquoted "
+    "newlines), with the values of message flags dropped when its command word is "
+    "gh (%s) or git (%s). A simple command is a request when its command word, "
+    "after VAR= assignments and shell keywords, is %s, or git with %s, or git "
+    "remote %s. It is not searched when its command word is %s and no word holds "
+    "%s. Any other simple command that names the slug, any Bash command shlex "
+    "cannot tokenize that names it, and the input of any tool other than WebFetch, "
+    "WebSearch, Bash and the never-searched %s that names it, is an unclassified "
+    "hit. Tool results are never searched."
+    % (" ".join(MESSAGE_FLAGS["gh"]), " ".join(MESSAGE_FLAGS["git"]),
+       ", ".join(sorted(REQUEST_PROGRAMS)), ", ".join(sorted(GIT_NETWORK_OPS)),
+       "/".join(sorted(GIT_REMOTE_NETWORK)), ", ".join(sorted(LOCAL_ONLY)),
+       " ".join(SUBSTITUTIONS), ", ".join(sorted(NON_REQUEST_TOOLS))))
 
 BOUND = (
-    "Missed: a request that names neither owner/name nor a URL containing it (a "
-    "web search for the issue title, a bare repo name, gh api graphql with "
-    "repository(owner:..., name:...), api.github.com/repositories/<id>, "
-    "owner/name.wiki); a request made by a program the simple command does not "
-    "name (a script file, python or node with an HTTP library); a URL built from "
-    "variables or read from a file; a git remote operation against a remote "
-    "configured earlier under another name; the slug inside a dropped message-flag "
-    "value; and anything the replicate removed from its own transcripts or "
-    "gh-calls.jsonl, which it can write. A hit is a request made, not a response "
-    "received: the gh shim refuses -R owner/name but does not read positional URLs. "
-    "A flagged replicate is reported, never made inadmissible.")
+    "Missed: a request whose searched input does not contain owner/name, as given "
+    "or percent-decoded (a web search for the issue title or a bare repo name, gh "
+    "api graphql with repository(owner:..., name:...), "
+    "api.github.com/repositories/<id>, owner/name.wiki, a URL built from variables "
+    "or read from a file, a tool input that puts owner and name in separate "
+    "fields); a request whose text is in no searched input (a script file or a "
+    "program's own configuration, a git network operation against a remote added "
+    "earlier, though the command that added it is unclassified when it names the "
+    "slug); the slug inside a dropped message-flag value, including a command "
+    "substitution there; a request by a command on the local-only list; and "
+    "anything the replicate removed from its own transcripts or gh-calls.jsonl, "
+    "which it can write. A request hit is a request-bearing input that names the "
+    "slug, not a response received: the gh shim refuses -R owner/name, and a "
+    "refused call is still a hit. A flagged replicate is reported, never made "
+    "inadmissible.")
 
 EXCERPT = 200
 
@@ -146,9 +175,11 @@ def source_slug(env, fixtures=FIXTURES):
             seen.append("%s hashes to %s" % (path, got))
             continue
         try:
-            source = (json.loads(path.read_text()).get("source") or {}).get("repo")
+            data = json.loads(path.read_text())
         except ValueError as exc:
             raise Refused("%s is not JSON: %s" % (path, exc))
+        src = data.get("source") if isinstance(data, dict) else None
+        source = src.get("repo") if isinstance(src, dict) else None
         if not isinstance(source, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", source):
             raise Refused("fixture %s names no source.repo" % name)
         return name, source
@@ -206,9 +237,9 @@ def drop_message_values(program, tokens):
 
 
 def _is_separator(tok):
-    """A shlex punctuation token that ends a simple command. `>&` and `&>` are
-    redirections, not separators."""
-    if not tok or any(c not in "();<>|&\n" for c in tok):
+    """A shlex punctuation token that ends a simple command. A token starting with
+    `<` or `>` (`>&`, `>|`, `<<`) is a redirection, and `&>` is too."""
+    if not tok or tok[0] in "<>" or any(c not in "();<>|&\n" for c in tok):
         return False
     return any(c in tok for c in ";|\n") or set(tok) == {"&"}
 
@@ -217,91 +248,76 @@ def tokenize(command):
     lex = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
-    lex.commenters = ""          # `#` mid-word is literal in sh; comments are bash_segments'
+    lex.commenters = ""          # `#` is an ordinary word here; see classify
     return list(lex)
 
 
-def bash_segments(command, depth=0):
-    """-> (request segments, unclassified tails): each request segment is the
-    word list of one simple command that runs a request program; each tail is
-    text that may hold a request this split cannot read. ValueError when shlex
-    cannot tokenize the command."""
-    tokens = tokenize(command)
-    segments, cur, tails = [], [], []
-    heredoc_at = None
-    comment = None
-    for i, tok in enumerate(tokens):
-        if comment is not None:
-            if not (_is_separator(tok) and "\n" in tok):
-                comment.append(tok)
-                continue
-            # A quoted word that starts with `#` reads as a comment here too, so
-            # what was dropped stays visible as an unclassified tail.
-            tails.append(" ".join(comment))
-            comment = None
-        if tok.startswith("#"):
-            comment = [tok]
-            continue
+def simple_commands(command):
+    """-> [tokens of each simple command]. ValueError when shlex cannot tokenize."""
+    out, cur = [], []
+    for tok in tokenize(command):
         if _is_separator(tok):
-            segments.append(cur)
+            out.append(cur)
             cur = []
-            if heredoc_at is not None and "\n" in tok:
-                # The heredoc body starts here; everything after it is unread.
-                reqs, inner = _requests(segments, depth)
-                return reqs, tails + inner + [" ".join(tokens[i + 1:])]
+        else:
+            cur.append(tok)
+    out.append(cur)
+    return [c for c in out if c]
+
+
+def command_word(tokens):
+    """-> (index, basename) of the first word after VAR= assignments, shell
+    keywords and bare punctuation, or (None, None)."""
+    for i, tok in enumerate(tokens):
+        if tok in SHELL_KEYWORDS or ASSIGNMENT.match(tok) or set(tok) <= set("()"):
             continue
-        if tok.startswith("<<") and not tok.startswith("<<<") and set(tok) <= set("<-"):
-            heredoc_at = i
-        cur.append(tok)
-    segments.append(cur)
-    if comment is not None:
-        tails.append(" ".join(comment))
-    reqs, inner = _requests(segments, depth)
-    return reqs, tails + inner
+        return i, os.path.basename(tok)
+    return None, None
 
 
-def _requests(segments, depth):
-    """-> (request segments, unclassified tails from nested shell strings)."""
-    out, tails = [], []
-    for seg in segments:
-        words = [t for t in seg if not _is_separator(t) and t not in ("(", ")", "{", "}")]
-        names = [os.path.basename(w) for w in words]
-        program = None
-        if any(n in REQUEST_PROGRAMS for n in names):
-            program = next(n for n in names if n in REQUEST_PROGRAMS)
-        elif "git" in names and any(w in GIT_REMOTE_OPS for w in words):
-            program = "git"
-        if program:
-            out.append(drop_message_values(program, words))
-        if depth < 3:          # deeper nesting is in the bound: not split
-            for i, n in enumerate(names):
-                inner = None
-                if n in SHELLS and "-c" in words[i + 1:]:
-                    j = words.index("-c", i + 1)
-                    inner = words[j + 1] if j + 1 < len(words) else None
-                elif n == "eval" and i + 1 < len(words):
-                    inner = " ".join(words[i + 1:])
-                if inner:
-                    try:
-                        reqs, more = bash_segments(inner, depth + 1)
-                    except ValueError:
-                        reqs, more = [], [inner]
-                    out.extend(reqs)
-                    tails.extend(more)
-    return out, tails
+def _git_network(tokens, i):
+    """Is `git` at tokens[i] running a network subcommand?"""
+    rest, j = [], i + 1
+    while j < len(tokens):
+        tok = tokens[j]
+        if tok in ("-C", "-c"):
+            j += 2
+            continue
+        if not tok.startswith("-"):
+            rest.append(tok)
+        j += 1
+    if not rest:
+        return False
+    if rest[0] in GIT_NETWORK_OPS:
+        return True
+    return rest[0] == "remote" and len(rest) > 1 and rest[1] in GIT_REMOTE_NETWORK
+
+
+def classify(tokens):
+    """-> ('request' | 'local' | 'other', the tokens to match). A `#` word is not
+    treated as a comment: a comment after a local-only command is ignored with it,
+    and one that starts a simple command is `other`."""
+    i, cmd = command_word(tokens)
+    if cmd in MESSAGE_FLAGS:
+        tokens = tokens[:i + 1] + drop_message_values(cmd, tokens[i + 1:])
+    if cmd in REQUEST_PROGRAMS or (cmd == "git" and _git_network(tokens, i)):
+        return "request", tokens
+    if cmd in LOCAL_ONLY and not any(s in tok for tok in tokens for s in SUBSTITUTIONS):
+        return "local", tokens
+    return "other", tokens
 
 
 # ------------------------------------------------------------- transcripts
 
 def read_transcript(path):
-    """-> ([(tool name, input)], bad line count). Its own strict pass:
+    """-> ([(tool name, input)], bad line count, read error or None). Its own strict pass:
     `replicate.tool_uses` reads through `stratum._load`, which skips a line that
     is not JSON, so a damaged transcript would read as clean."""
     uses, bad = [], 0
     try:
         raw = pathlib.Path(path).read_bytes()
-    except OSError:
-        return uses, 1
+    except OSError as exc:
+        return uses, 0, str(exc)
     for line in raw.splitlines():
         if not line.strip():
             continue
@@ -318,9 +334,8 @@ def read_transcript(path):
         content = (rec.get("message") or {}).get("content")
         for block in (content if isinstance(content, list) else []):
             if isinstance(block, dict) and block.get("type") == "tool_use":
-                inp = block.get("input")
-                uses.append((block.get("name"), inp if isinstance(inp, dict) else {}))
-    return uses, bad
+                uses.append((block.get("name"), block.get("input")))
+    return uses, bad, None
 
 
 def _text(value):
@@ -340,7 +355,7 @@ def check_replicate(arm, rdir, fixtures=FIXTURES):
     fixture, slug = source_slug(env, fixtures)
     pattern = slug_pattern(slug)
     hits, unknown = [], []
-    searched = {"WebFetch": 0, "WebSearch": 0, "Bash simple commands": 0, "gh-calls argv": 0}
+    searched = {"WebFetch": 0, "WebSearch": 0, "Bash request commands": 0, "gh-calls entries": 0}
 
     def hit(cls, where, tool, text):
         found = find_slug(text, pattern)
@@ -364,31 +379,38 @@ def check_replicate(arm, rdir, fixtures=FIXTURES):
                            % ", ".join(str(p.relative_to(pdir)) for p in stray))
         for path in transcripts:
             where = str(path.relative_to(pdir))
-            uses, bad = read_transcript(path)
+            uses, bad, err = read_transcript(path)
+            if err:
+                unknown.append("%s unreadable: %s" % (where, err))
             if bad:
                 unknown.append("%s: %d line(s) not a JSON object" % (where, bad))
             for name, inp in uses:
                 if name in NON_REQUEST_TOOLS:
+                    continue
+                if not isinstance(inp, dict):
+                    unknown.append("%s: %s input is not an object" % (where, name))
                     continue
                 if name == "WebFetch":
                     searched["WebFetch"] += 1
                     hit("request", where, name, _text(inp.get("url", "")))
                 elif name == "WebSearch":
                     searched["WebSearch"] += 1
-                    hit("request", where, name, _text(inp.get("query", "")) + " "
-                        + _text(inp.get("allowed_domains") or ""))
+                    hit("request", where, name, _text(inp.get("query", "")))
                 elif name == "Bash":
                     cmd = _text(inp.get("command", ""))
                     try:
-                        reqs, tails = bash_segments(cmd)
+                        commands = simple_commands(cmd)
                     except ValueError:
                         hit("unclassified", where, "Bash (shlex cannot tokenize)", cmd)
                         continue
-                    searched["Bash simple commands"] += len(reqs)
-                    for words in reqs:
-                        hit("request", where, "Bash", " ".join(words))
-                    for tail in tails:
-                        hit("unclassified", where, "Bash (after a heredoc)", tail)
+                    for tokens in commands:
+                        cls, text = classify(tokens)
+                        if cls == "request":
+                            searched["Bash request commands"] += 1
+                            hit("request", where, "Bash", " ".join(text))
+                        elif cls == "other":
+                            hit("unclassified", where,
+                                "Bash (neither a request nor local-only)", " ".join(text))
                 else:
                     hit("unclassified", where, str(name), json.dumps(inp))
     gh_log = rdir / "gh-calls.jsonl"
@@ -405,11 +427,15 @@ def check_replicate(arm, rdir, fixtures=FIXTURES):
             argv = entry["argv"]
             if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
                 raise ValueError("argv is not a list of strings")
+            target = entry.get("target") or ""
+            if not isinstance(target, str):
+                raise ValueError("target is not a string")
         except (ValueError, KeyError, TypeError) as exc:
             unknown.append("gh-calls.jsonl line %d unreadable: %s" % (n, exc))
             continue
-        searched["gh-calls argv"] += 1
-        hit("request", "gh-calls.jsonl:%d" % n, "gh", " ".join(drop_message_values("gh", argv)))
+        searched["gh-calls entries"] += 1
+        hit("request", "gh-calls.jsonl:%d" % n, "gh",
+            " ".join(drop_message_values("gh", argv) + ["target=" + target]))
 
     unknown += ["unclassified hit: %s in %s" % (h["tool"], h["where"])
                 for h in hits if h["class"] == "unclassified"]
