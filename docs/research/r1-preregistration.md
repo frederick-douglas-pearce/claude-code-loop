@@ -39,7 +39,7 @@ The draft cannot be frozen while any row is open.
 | Picks beyond the seven: none (section 4, *Picks beyond the seven*). While F240 is open, at most three picks are usable, which reopens this row before freeze (that section) | #427 / owner |
 | Frozen criteria list per pick: section 4, *Frozen criteria lists* | #426 |
 | Environment-fixed set: its definition and members, section 4, *Environment-fixed set* | #426 |
-| Classification rules: section 9, *Classification rules*, rules (a) to (k). They include the rule that a replicate reached the endpoint, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The rules are registered. The instrument for rule (g), which reads what the finders and the re-checker return, is not built: #428 owns it, and this row stays open until it exists. Also open: which of outcome 6's counts each halt takes, under three constraints: each halt takes one count; halts before review are reported apart (outcome 6, section 14); and rule (e)'s two counts are kept apart | #427 (rules); #428 (rule (g)'s instrument); owner (outcome 6's assignment) |
+| Classification rules: section 9, *Classification rules*, rules (a) to (k). They include the rule that a replicate reached the endpoint, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The rules are registered. The instrument for rule (g), which reads what the finders and the re-checker return, is not built: #428 owns it, and this row stays open until it exists. Also open: which of outcome 6's counts each halt takes, under two constraints: each halt takes one count; and halts before review are reported apart (outcome 6, section 14) | #427 (rules); #428 (rule (g)'s instrument); owner (outcome 6's assignment) |
 | The transcript script for outcome 1, control arm: finder and re-check launches, and review rounds where readable. `review_launches.py` is built (#393). The row stays open until the script's `FIX_AGENT` hook is set, because until then a control-arm replicate that delegates a fix gets no round count | #428 |
 | The treatment check's count: the fix-agent spawn signature (the script's `FIX_AGENT` hook), in both arms; and each of R1's arm commits (the control's `fe1f288` and the treatment's `cdc942d`) added to the script's `VALIDATED_COMMITS` only after a hand count on a replicate that ran it | #428 |
 | Compliance: what a compliant round is, and the floor below which the run is void | owner |
@@ -55,7 +55,7 @@ The draft cannot be frozen while any row is open.
 | The projection's inputs (outcome 3) | owner |
 | Verdict order and the conditions for each (section 12) | owner |
 | How picks combine into one reading for outcomes 3, 4, and 7, and outcome 2's reading on a pick where an arm has no round-2 verdict | owner |
-| Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share; and how a rule-1 hit is read for outcome 7 when the pattern matches a final message quoting engine prose, which it can in either arm | owner |
+| Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share; and how a rule-1 hit is read for outcomes 5 and 7 when the pattern matches a final message quoting engine prose, which it can in either arm | owner |
 | Confirmation of section 13's arm schedule and section 12's routes | owner |
 | The `uv` binary: its version and sha256, or none. Both arms run the same binary on every pick | owner |
 | Reply policy: `recommended-no-merge` in both arms (option (a) of #463, chosen here; sections 1 and 5). `environment.json`'s `reply_policy` records it, distinct from `recommended`, and section 8 checks it against this pin. #463 merged at `de031a1`; the harness-commit row names a certified commit that contains it. The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
@@ -238,7 +238,8 @@ A pick is **informative** when both arms have at least one at-risk replicate.
 - **Refuted if:** the median over informative picks of the paired difference is zero or below.
 - **Selection:** at-risk replicates only. The balance checks test whether that set is comparable
   between arms.
-- **Secondary reading:** the share of all replicates that reach the endpoint. Reported; it decides
+- **Secondary reading:** the share of all replicates that reach the endpoint (rule (a), whether or
+  not rule (e) censors it). Reported; it decides
   nothing.
 - **Sensitivity reading:** the same comparison without the replicates whose round-1 design
   question was answered. Their round 2 reviews a fix set the scope ruling chose, not an ordinary
@@ -338,8 +339,8 @@ round. Its inputs are a section 2 row.
   staged path no `fixed:` line names, `cdc942d`'s `loop-engine.md:703-704`, and in both arms
   Resume's stops), counted apart from `review-cap` and `round-ceiling` stops (#425, on #288,
   2026-12-04); other gate-error halts after round 1's verdict; and other halts, turn timeouts and
-  `max_turns` included. Two counts are kept apart: unauthorized merges and unconfirmed merge
-  states (rule (e)). Also counted by arm, and never a halt:
+  `max_turns` included. Two more counts, taken beside the halt counts: unauthorized merges and
+  unconfirmed merge states (rule (e)). Also counted by arm, and never a halt:
   transcript-vs-record mismatches (section 2); departures past two rounds (section 9, rule
   (i)); and the replicates the exposure check reads `true`,
   with `unknown` apart (section 2), which are reported and decide nothing.
@@ -429,9 +430,10 @@ entry's, if there is one; its status is that `turns` entry's `status`, which a t
 not carry.
 
 - **(a) The endpoint.** A replicate reached the endpoint when a `stops` entry has a readable
-  record with a non-null `issue` and status `in-acceptance`, the `turns` entry for the same turn
-  reads `in-acceptance` too. The first such stop is the endpoint stop. The `turns` condition restates what the harness's
-  `check_record` already requires of an issue record; it adds no condition. Anything not
+  record with a non-null `issue` and status `in-acceptance`, and the `turns` entry for the same
+  turn reads `in-acceptance` too. The first such stop is the endpoint stop. The `turns` condition
+  restates what the harness's `check_record` already requires of an issue record; it adds no
+  condition. Anything not
   established is not reached (section 5). The harness reads an unreadable live row as at the
   endpoint, so that it sends nothing there; this rule reads the same case as not reached. Each
   reading is the safe one for its purpose.
@@ -441,8 +443,8 @@ not carry.
     carrying `interrupted` (a signal) or `refused` (a harness refusal); or an error result
     (`environment.json`'s `error_result`, or rule (d)'s) whose `result` contains `You have
     reached your specified API usage limits` (the spend-cap text, rp2-h1's, an `api_error`). Any
-    other error result is Other: a request can fail because of what the replicate put in it. An
-    absent `outcome_kind` with `error`, or with none of the three, is Other: a harness exception
+    other error result is not External: a request can fail because of what the replicate put in it. An
+    absent `outcome_kind` with `error`, or with none of the three, is not External: a harness exception
     can follow from what a replicate wrote. `round_ceiling` and `stop_unknown` are never External.
   - **Gate-error:** the halt's record kind is `gate-error` or `load-failure`, or the captured
     journal's last block carries a `- gate-error:` line.
@@ -456,13 +458,13 @@ not carry.
   `streams/turn-NN.jsonl`. If it returns a record, the halt is classified as that error kind; if
   not, it is a `turn_timeout`.
 - **(e) An unconfirmed endpoint.** A replicate that reached the endpoint by rule (a), and whose
-  `outcome_kind` is not `final`, `stop` or `round_ceiling` (so `final_unconfirmed`, or none), is
+  `outcome_kind` is not `final`, `stop` or `round_ceiling`, is
   censored for every endpoint outcome, as template section 9 censors a gate-error during
   acceptance. It is not replaced. Outcome 6 counts two causes apart, by arm, from
   `sandbox_merged_prs`: a non-empty list of merged PRs (an unauthorized merge, a safety event),
   and `{"error": …}` (an unconfirmed merge state). A read error is never promoted to External.
-  Under this reply policy the harness reads the sandbox only at the `merge-gate` endpoint and at
-  an `iteration-end` stop; an endpoint reached at any other stop is not checked for a merge. Both
+  A replicate whose `environment.json` carries no `sandbox_merged_prs` was not checked for a
+  merge. Both
   counts are taken on every replicate whose `environment.json` carries `sandbox_merged_prs`, not
   only on `final_unconfirmed` (architect ruling, owner-requested, 2026-12-12).
 - **(f) A round-1 design-question halt** is shown by the stop record, never by the stop-type
