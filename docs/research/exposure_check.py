@@ -239,7 +239,7 @@ def tokenize(command):
     lex = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
-    lex.commenters = ""          # `#` is an ordinary word here; see classify
+    lex.commenters = ""          # `#` is an ordinary word here
     return list(lex)
 
 
