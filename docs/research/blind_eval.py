@@ -42,8 +42,9 @@ THE FOUR PIECES (the protocol's last section).
 
 WHAT IT DECIDES, AND WHAT IT LEAVES TO THE PRE-REGISTRATION.
   * Which replicates are SCORED is an input (`--scope`), written under the
-    instance's classification rules (R1: section 2, owed by #288). This module
-    only refuses a scored replicate whose captured row was not `in-acceptance`.
+    instance's classification rules (R1: `r1-preregistration.md` section 9,
+    *The scope file*). This module only refuses a scored replicate whose
+    captured row was not `in-acceptance`.
   * Which replicates are JUDGED is the protocol's literal rule: the captured
     row was `in-acceptance` at the last stop. An unreadable status is not judged.
   * `--dry-run` lives in the manifest. A dry run takes the scoring scope from
