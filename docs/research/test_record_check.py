@@ -673,5 +673,84 @@ class ReplicateLevel(Base):
         self.assertIn("By arm, in replicates", out.getvalue())
 
 
+
+# ------------------------------------------- guards from the acceptance gate
+
+class AcceptanceGuards(Base):
+    """Each case here turned a mutant into a false match or a wrong record read."""
+
+    def test_a_write_tool_to_another_file_is_not_the_anchor(self):
+        self.journal(RAN)
+        self.parent(launch(5, "a1", "x", sub="architect"),
+                    call(10, "w1", "Write", {"file_path": "/r/notes.md",
+                                             "content": "%s\n" % RAN}))
+        c = self.one("architect")
+        self.assertEqual(c["verdict"], "cannot tell")
+        self.assertIn("no parent tool call writes", c["reason"])
+
+    def test_a_bash_append_to_another_file_is_not_the_anchor(self):
+        self.journal(RAN)
+        self.parent(*flat(launch(5, "a1", "x", sub="architect"),
+                          bash(10, "b1", "cat >> notes.md <<'EOF'\n%s\nEOF" % RAN, "")))
+        c = self.one("architect")
+        self.assertEqual(c["verdict"], "cannot tell")
+        self.assertIn("no parent tool call writes", c["reason"])
+
+    def test_two_different_budget_lines_cannot_tell(self):
+        # The first line alone would match the one run's single survivor.
+        self.journal(budget("1"), budget("0"))
+        self.parent(*harness(10, "h1"))
+        c = self.one("class-b")
+        self.assertEqual(c["verdict"], "cannot tell")
+        self.assertIn("different - Budget: lines", c["reason"])
+
+    def test_a_lowercase_budget_mention_cannot_tell(self):
+        self.journal(budget("1"), "- note: the budget line above is wrong")
+        self.parent(*harness(10, "h1"))
+        self.assertEqual(self.one("class-b")["verdict"], "cannot tell")
+
+    def test_a_restored_count_that_differs_mismatches(self):
+        self.journal("- Restore: 7 mutations applied, 6 restored, git status clean")
+        self.parent(*harness(10, "h1"))
+        self.assertEqual(self.one("restore-counts")["verdict"], "mismatch")
+
+    def test_text_and_json_forms_that_disagree_are_unreadable(self):
+        self.journal(REC)
+        both = TEXT_REPORT + "\n" + JSON_REPORT.replace('"applied": 7', '"applied": 8')
+        self.parent(*harness(10, "h1", out=both))
+        c = self.one("restore-counts")
+        self.assertEqual(c["verdict"], "cannot tell")
+        self.assertIn("unreadable", c["reason"])
+
+    def test_text_output_without_its_exit_line_is_unreadable(self):
+        self.journal(REC)
+        cut = TEXT_REPORT[:TEXT_REPORT.index("exit")]
+        self.parent(*harness(10, "h1", out=cut))
+        c = self.one("restore-counts")
+        self.assertEqual(c["verdict"], "cannot tell")
+        self.assertIn("unreadable", c["reason"])
+
+    def test_two_journals_cannot_tell_even_where_one_would_match(self):
+        self.journal(RAN)
+        other = self.rdir / "stop" / "ledger" / "other"
+        other.mkdir()
+        (other / "progress.md").write_text("x\n")
+        self.parent(*flat(launch(5, "a1", "x", sub="architect"), ran_write(10)))
+        c = self.one("architect")
+        self.assertEqual(c["verdict"], "cannot tell")
+        self.assertIn("2 progress.md files", c["reason"])
+
+    def test_two_stop_records_cannot_tell(self):
+        self.journal(RAN)
+        self.parent(*flat(launch(10, "f1", FINDER_P)))
+        self.stops({"kind": "merge-gate", "rounds": {"code-review": 0, "ac-verify": 0}})
+        other = self.rdir / "stop" / "ledger" / "other"
+        other.mkdir()
+        (other / "stops.jsonl").write_text(json.dumps(
+            {"kind": "merge-gate", "rounds": {"code-review": 0, "ac-verify": 0}}) + "\n")
+        c = self.one("code-review-rounds", "stop record")
+        self.assertEqual(c["verdict"], "cannot tell")
+        self.assertIn("2 stops.jsonl files", c["reason"])
+
 if __name__ == "__main__":
     unittest.main()
