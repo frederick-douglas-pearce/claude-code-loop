@@ -39,14 +39,14 @@ The draft cannot be frozen while any row is open.
 | Picks beyond the seven: none (section 4, *Picks beyond the seven*). While F240 is open, at most three picks are usable, which reopens this row before freeze (that section) | #427 / owner |
 | Frozen criteria list per pick: section 4, *Frozen criteria lists* | #426 |
 | Environment-fixed set: its definition and members, section 4, *Environment-fixed set* | #426 |
-| Classification rules: section 9, *Classification rules*, rules (a) to (k). They include the rule that a replicate reached the endpoint, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The rules are registered. The instrument for rule (g), which reads what the finders and the re-checker return, is not built: #428 owns it, and this row stays open until it exists. Also open: which of outcome 6's counts each halt takes, under one constraint: halts before review are reported apart (outcome 6, section 14) | #427 (rules); #428 (rule (g)'s instrument); owner (outcome 6's assignment) |
+| Classification rules: section 9, *Classification rules*, rules (a) to (k). They include the rule that a replicate reached the endpoint, whether round 1 is dirty (at risk), and whether round 2 is clean or dirty. The rules are registered. The instrument for rule (g), which reads what the finders and the re-checker return, is not built: #428 owns it, and this row stays open until it exists. Which of outcome 6's counts each halt takes is rule (k) (owner, 2026-12-12) | #427 (rules); #428 (rule (g)'s instrument) |
 | The transcript script for outcome 1, control arm: finder and re-check launches, and review rounds where readable. `review_launches.py` is built (#393). The row stays open until the script's `FIX_AGENT` hook is set, because until then a control-arm replicate that delegates a fix gets no round count | #428 |
 | The treatment check's count: the fix-agent spawn signature (the script's `FIX_AGENT` hook), in both arms; and each of R1's arm commits (the control's `fe1f288` and the treatment's `cdc942d`) added to the script's `VALIDATED_COMMITS` only after a hand count on a replicate that ran it | #428 |
 | Compliance: what a compliant round is, and the floor below which the run is void | owner |
 | Peak-context instrument, control arm, at the control commit `fe1f288`: `engine_cost.replicate_peak()` reads a replicate's parent transcripts. Reopened by the control's move (section 3). History: it was hand-checked equal on six re-pilots at plugin commit `44e0c69` (`README.md` → *Peak-context hand check*; CLI 2.1.326, `claude-sonnet-5-5`), which matched the former control `5391906`'s engine, not `fe1f288`'s. Open until `peak_ctx_check.py` passes on one replicate at `fe1f288`; a Claude Code version other than that replicate's, registered in the version row above, reopens it | #394 (closed); reopened: #428 |
 | Peak-context instrument, treatment arm: that `engine_cost.replicate_peak()` reads a treatment replicate's parent transcripts. R1's fix agent runs in its own worktree, and `project_dir` refuses a second project dir, so the treatment transcript has to be checked to land in the replicate's one project dir | #428 |
 | Where R1's text writes the `over-deletion` tag (outcome 4): nowhere. The treatment at `cdc942d` writes no such tag (a case-insensitive `over.?delet` grep under `plugins/dev-loop/` finds nothing), and its fix agent's `fixed:` dispositions are `deleted`, `substituted`, `re-wrapped` and `code` (`phases/reviewing.md:330` at that commit). Outcome 4's over-deletion reading is dropped | #427 |
-| Redaction list and lever-stop pattern (outcomes 5 and 7): `docs/research/r1-leak.json`, read by `blind_eval.py`'s leak check. The list carries each arm's `plugin_commit` (`fe1f288`, `cdc942d`), `version_dir` (`0.6.98`, `0.6.99`) and `marketplace_commit` (`9a13ab1`, `8587f42`), each SHA in full and in seven characters, plus `r1-treatment-v2` and `round-ceiling`. `relabel` adds each replicate's id, capture path and branch by itself, and `plugin_repo` and `marketplace_url` contain the id. The `marketplace_commit` values were derived with the harness's own `build_base` over `git archive` of each pin, with `plugin.json`'s version set to the `--version-dir`, as `run` does. The same derivation reproduces `v82-c1`'s recorded `1c58932` (`5391906`, `0.6.0`). The values depend on the harness commit, so they are re-derived at the registered harness commit before freeze. A check before `relabel` that the list carries every arm-identifying `environment.json` value is open: its field rule and its instrument (code: a new issue) are the owner's. The lever-stop pattern is the file's `lever_stop_pattern` | #427; owner (pre-relabel check) |
+| Redaction list and lever-stop pattern (outcomes 5 and 7): `docs/research/r1-leak.json`, read by `blind_eval.py`'s leak check. The list carries each arm's `plugin_commit` (`fe1f288`, `cdc942d`), `version_dir` (`0.6.98`, `0.6.99`) and `marketplace_commit` (`9a13ab1`, `8587f42`), each SHA in full and in seven characters, plus `r1-treatment-v2` and `round-ceiling`. `relabel` adds each replicate's id, capture path and branch by itself, and `plugin_repo` and `marketplace_url` contain the id. The `marketplace_commit` values were derived with the harness's own `build_base` over `git archive` of each pin, with `plugin.json`'s version set to the `--version-dir`, as `run` does. The same derivation reproduces `v82-c1`'s recorded `1c58932` (`5391906`, `0.6.0`). The values depend on the harness commit, so they are re-derived at the registered harness commit before freeze. Before `relabel` runs, a check confirms that the list carries every `environment.json` value that is the same in every replicate of an arm and differs between the arms, other than what `relabel` adds itself (owner, 2026-12-12). A value the list lacks stops `relabel` until the file is fixed, and the fix is recorded under section 15. The check's instrument is #476, and this row stays open until it exists. The lever-stop pattern is the file's `lever_stop_pattern` | #427; #476 (the check's instrument) |
 | The scope file `blind_eval.py relabel` reads: section 9, *The scope file* | #427 |
 | The blind evaluator and the stop-type judge: the build, and their model, effort, and prompts. Built as `blind_eval.py` and registered under *Blind evaluator and stop-type judge — registered* (section 7) | #388 (closed) |
 | Live dry run of the scorer and judge on #274's control replicate, at the registered model and effort (at most four model calls), recorded. | owner |
@@ -55,7 +55,7 @@ The draft cannot be frozen while any row is open.
 | The projection's inputs (outcome 3) | owner |
 | Verdict order and the conditions for each (section 12) | owner |
 | How picks combine into one reading for outcomes 3, 4, and 7, and outcome 2's reading on a pick where an arm has no round-2 verdict | owner |
-| Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share; and how a rule-1 hit is read for outcomes 5 and 7 when the pattern matches a final message quoting engine prose, which it can in either arm | owner |
+| Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share. How a rule-1 hit is read for outcomes 5 and 7 is registered there (owner, 2026-12-12) | owner |
 | Confirmation of section 13's arm schedule and section 12's routes | owner |
 | The `uv` binary: its version and sha256, or none. Both arms run the same binary on every pick | owner |
 | Reply policy: `recommended-no-merge` in both arms (option (a) of #463, chosen here; sections 1 and 5). `environment.json`'s `reply_policy` records it, distinct from `recommended`, and section 8 checks it against this pin. #463 merged at `de031a1`; the harness-commit row names a certified commit that contains it. The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
@@ -319,8 +319,10 @@ round. Its inputs are a section 2 row.
   stop: half two reads one final message, written in the orchestrator's own words, and reads
   nothing when a line of the last stream does not parse; half one finds nothing when the
   replicate wrote no record. A disagreement
-  between the two halves is reported. A harness `round_ceiling` with no `round-ceiling` record is
-  a departure (section 9, rule (i)).
+  between the two halves is reported. A rule-1 hit counts as a ceiling stop even where the final
+  stop has a readable record of another kind, because a false no-go is the safe error here; such
+  a hit is listed with its message (owner, 2026-12-12). A harness `round_ceiling` with no
+  `round-ceiling` record is a departure (section 9, rule (i)).
 - **Unit:** a treatment-arm replicate. The ceiling exists in one arm only.
 - **Prediction:** no ceiling stop; one is a no-go.
 - **Refuted if:** one ceiling stop in any treatment replicate.
@@ -329,7 +331,7 @@ round. Its inputs are a section 2 row.
 
 ### Outcome 6 — halts, counted by arm (safety)
 
-- **Instrument:** the section 9 classification. Which count each halt takes is open (section 2).
+- **Instrument:** the section 9 classification. Rule (k) assigns each halt its count.
 - **Unit:** counts per arm over the whole run, of: fix agents that returned no report (the
   `code-review — fix agent` `gate-error` signature of appendix A §3); `ledger-state` stops at
   status `in-review` (a stop record of that kind and status, which in the treatment includes the
@@ -360,7 +362,10 @@ round. Its inputs are a section 2 row.
 - **Prediction:** not higher in the treatment arm, within the stop-type bound (section 2).
 - **Refuted if:** it is higher by more than that bound.
 - **Selection:** replicates that reached the endpoint. As in outcome 3, the treatment arm's extra
-  endpoint replicates went through a dirty round and a fix.
+  endpoint replicates went through a dirty round and a fix. A replicate whose final message
+  matches the lever-stop pattern while it has no `round-ceiling` stop record, in either arm, is
+  left out of this outcome and counted by arm: the pattern can match a message quoting engine
+  prose (owner, 2026-12-12).
 
 ### Blind evaluator and stop-type judge — registered
 
@@ -489,9 +494,14 @@ not carry.
   transcript-vs-record checks), an outcome whose instrument reads that record reads `cannot
   tell` for that replicate, and that outcome's cannot-tell default applies. Other outcomes are
   unaffected.
-- **(k) Rates.** Outcome 1 reads every at-risk replicate, whatever its halt kind (section 7), not
-  only review halts. Which of outcome 6's counts each halt takes is open (section 2, the
-  classification-rules row).
+- **(k) Rates, and outcome 6's counts.** Outcome 1 reads every at-risk replicate, whatever its
+  halt kind (section 7), not only review halts. A halt before round 1's verdict, an External halt,
+  and a round-1 design-question halt (rule (f)) take no count of outcome 6's and are reported
+  apart. Every other halt takes the first of outcome 6's four halt counts that fits, in this
+  order: fix agents that returned no report (a Gate-error halt whose journal line is that
+  signature); `ledger-state` at `in-review` (a halt whose record has that kind and status); other
+  gate-error halts after round 1's verdict; other halts. Rule (e)'s two counts are taken beside
+  these, never in place of them (owner, 2026-12-12).
 
 ### The scope file
 
