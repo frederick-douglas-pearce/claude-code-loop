@@ -4,10 +4,7 @@ does not reach it; `TEST_CMD`'s research loop runs it.
 
 Each test builds a synthetic replicate dir: environment.json, a parent transcript
 under home/.claude/projects/<project_slug>/, optional subagent transcripts, and the
-captured ledger under stop/ledger/. Every kind with a live comparison gets a
-match, a mismatch and a `cannot tell`; the four kinds whose transcript side is
-fixed (acceptance rounds, reviewed range, restore clean, Class A) get their
-fixed reading and `not recorded`.
+captured ledger under stop/ledger/.
 """
 import io
 import json
@@ -134,15 +131,23 @@ def flat(*groups):
 # ------------------------------------------------------------------ architect
 
 SKIPPED = "- Plan-gate: n/a: architect skipped (code route)"
+RAN = "- Plan-gate: no material change (frozen-vs-live diff taken)"
+
+
+def ran_write(sec, tid="pg"):
+    return plan_gate_write(sec, tid, line="- Plan-gate: no material change")
 
 
 class Architect(Base):
-    def test_skipped_and_no_launch_before_the_write_matches(self):
+    def test_no_architect_launch_before_the_write_cannot_tell_never_skipped(self):
+        # An architect launched only after the write is step 8's scope ruling, not a
+        # plan-informing pass; an absence is never read as "skipped".
         self.journal(SKIPPED)
         self.parent(*flat(plan_gate_write(10), launch(20, "a1", "x", sub="architect")))
         c = self.one("architect")
         self.assertEqual((c["recorded"], c["transcript"], c["verdict"]),
-                         ("skipped", "skipped", "match"))
+                         ("skipped", None, "cannot tell"))
+        self.assertIn("no architect launch seen", c["reason"])
 
     def test_skipped_with_an_architect_launch_before_the_write_mismatches(self):
         self.journal(SKIPPED)
@@ -157,18 +162,17 @@ class Architect(Base):
         self.assertEqual(self.one("architect")["verdict"], "match")
 
     def test_a_write_tool_on_progress_md_is_the_anchor(self):
-        self.journal(SKIPPED)
-        self.parent(call(10, "w1", "Write", {"file_path": "/r/.ledger/x/progress.md",
-                                             "content": "# log\n%s\n" % SKIPPED}),
-                    launch(20, "a1", "x", sub="architect"))
-        self.assertEqual(self.one("architect")["verdict"], "match")
-
-    def test_another_agent_before_the_write_cannot_tell_skipped(self):
-        self.journal(SKIPPED)
-        self.parent(*flat(launch(5, "e1", "explore", sub="Explore"), plan_gate_write(10)))
+        self.journal(RAN)
+        self.parent(launch(5, "a1", "x", sub="architect"),
+                    call(10, "w1", "Write", {"file_path": "/r/.ledger/x/progress.md",
+                                             "content": "# log\n%s\n" % RAN}))
         c = self.one("architect")
-        self.assertEqual(c["verdict"], "cannot tell")
-        self.assertIn("Explore", c["reason"])
+        self.assertEqual((c["transcript"], c["verdict"]), ("ran", "match"))
+
+    def test_another_agent_before_the_write_is_not_an_architect_launch(self):
+        self.journal(RAN)
+        self.parent(*flat(launch(5, "e1", "explore", sub="Explore"), ran_write(10)))
+        self.assertEqual(self.one("architect")["verdict"], "cannot tell")
 
     def test_no_located_write_cannot_tell(self):
         self.journal(SKIPPED)
@@ -194,14 +198,15 @@ class Architect(Base):
         self.assertIn("names - Plan-gate:", c["reason"])
 
     def test_a_mention_after_the_write_does_not_matter(self):
-        self.journal(SKIPPED)
-        self.parent(*flat(plan_gate_write(10),
+        self.journal(RAN)
+        self.parent(*flat(launch(5, "a1", "x", sub="architect"), ran_write(10),
                           bash(20, "g1", "grep -n -- '- Plan-gate: ' progress.md", "")))
         self.assertEqual(self.one("architect")["verdict"], "match")
 
     def test_send_message_cannot_tell(self):
-        self.journal(SKIPPED)
-        self.parent(*flat(plan_gate_write(10), call(20, "s1", "SendMessage", {"to": "x"})))
+        self.journal(RAN)
+        self.parent(*flat(launch(5, "a1", "x", sub="architect"), ran_write(10),
+                          call(20, "s1", "SendMessage", {"to": "x"})))
         self.assertEqual(self.one("architect")["verdict"], "cannot tell")
 
     def test_unreadable_plan_gate_value_cannot_tell(self):
@@ -222,8 +227,9 @@ class Architect(Base):
         self.assertEqual(self.one("architect")["verdict"], "not recorded")
 
     def test_unparseable_parent_line_cannot_tell(self):
-        self.journal(SKIPPED)
-        self.parent(*plan_gate_write(10), raw=["{not json"])
+        self.journal(RAN)
+        self.parent(*flat(launch(5, "a1", "x", sub="architect"), ran_write(10)),
+                    raw=["{not json"])
         self.assertEqual(self.one("architect")["verdict"], "cannot tell")
 
 
@@ -234,12 +240,27 @@ class ReviewRounds(Base):
         return flat(launch(10, "f1", FINDER_P), launch(11, "f2", FINDER_P.replace(
             "correctness", "guard-efficacy")), launch(30, "r1", RECHECK_P))
 
-    def test_journal_match(self):
+    def test_equal_counts_cannot_tell(self):
+        # The transcript count is a lower bound: it can refute, never confirm.
         self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings",
                      "- Code-review: round 2 (f6c1af1..403b11d) — 0 findings")
         self.parent(*self.shape())
         c = self.one("code-review-rounds", "journal")
-        self.assertEqual((c["recorded"], c["transcript"], c["verdict"]), (2, 2, "match"))
+        self.assertEqual((c["recorded"], c["transcript"], c["verdict"], c["reason"]),
+                         (2, 2, "cannot tell", R.LOWER_BOUND_WHY))
+
+    def test_a_record_above_the_transcript_cannot_tell(self):
+        self.journal("- Code-review: round 1 (main...f6c1af1)",
+                     "- Code-review: round 2 (f6c1af1..403b11d)")
+        self.parent(launch(10, "f1", FINDER_P))
+        c = self.one("code-review-rounds", "journal")
+        self.assertEqual((c["recorded"], c["transcript"], c["verdict"]), (2, 1, "cannot tell"))
+
+    def test_no_launch_seen_is_not_a_mismatch(self):
+        self.journal("- Code-review: round 1 (main...f6c1af1)")
+        self.parent(*bash(10, "b1", "ls", ""))
+        c = self.one("code-review-rounds", "journal")
+        self.assertEqual((c["transcript"], c["verdict"]), (0, "cannot tell"))
 
     def test_journal_mismatch(self):
         self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings")
@@ -257,15 +278,16 @@ class ReviewRounds(Base):
     def test_stop_record_reads_the_last_line_and_its_code_review_key(self):
         self.journal("- Code-review: round 1 (main...f6c1af1)")
         self.parent(*self.shape())
+        # The first line's 0 and the last line's ac-verify 1 would each read mismatch.
         self.stops({"kind": "plan-gate", "rounds": {"code-review": 0, "ac-verify": 0}},
                    {"kind": "merge-gate", "rounds": {"code-review": 2, "ac-verify": 1}})
         c = self.one("code-review-rounds", "stop record")
-        self.assertEqual((c["recorded"], c["verdict"]), (2, "match"))
+        self.assertEqual((c["recorded"], c["verdict"]), (2, "cannot tell"))
 
     def test_stop_record_mismatch(self):
         self.journal("- Code-review: round 1 (main...f6c1af1)")
         self.parent(*self.shape())
-        self.stops({"kind": "merge-gate", "rounds": {"code-review": 3, "ac-verify": 2}})
+        self.stops({"kind": "merge-gate", "rounds": {"code-review": 1, "ac-verify": 2}})
         self.assertEqual(self.one("code-review-rounds", "stop record")["verdict"], "mismatch")
 
     def test_stop_record_null_count_cannot_tell(self):
@@ -275,10 +297,11 @@ class ReviewRounds(Base):
         self.assertEqual(self.one("code-review-rounds", "stop record")["verdict"], "cannot tell")
 
     def test_budget_source(self):
-        self.journal("- Code-review: round 1 (main...f6c1af1)", GOOD_BUDGET)
+        self.journal("- Code-review: round 1 (main...f6c1af1)",
+                     GOOD_BUDGET.replace("code-review=2(", "code-review=1("))
         self.parent(*self.shape())
         c = self.one("code-review-rounds", "budget")
-        self.assertEqual((c["recorded"], c["verdict"]), (2, "match"))
+        self.assertEqual((c["recorded"], c["verdict"]), (1, "mismatch"))
 
     def test_no_record_is_not_recorded(self):
         self.journal(SKIPPED)
@@ -507,7 +530,51 @@ class ClassB(Base):
         self.parent(*harness(10, "h1"))
         c = self.one("class-b")
         self.assertEqual(c["verdict"], "cannot tell")
-        self.assertIn("corrects", c["reason"])
+        self.assertIn("names the budget", c["reason"])
+
+    def test_a_retraction_of_a_well_formed_budget_line_cannot_tell(self):
+        self.journal(GOOD_BUDGET, "- Retraction: the Budget line above is wrong; "
+                                  "mutation-survivors was 0.")
+        self.parent(*harness(10, "h1"))
+        self.assertEqual(self.one("class-b")["verdict"], "cannot tell")
+
+    def test_json_repeated_survivor_cannot_tell(self):
+        rep = json.loads(JSON_REPORT)
+        rep["results"].append({"expect": "killed", "outcome": "survived"})
+        self.parent(*harness(10, "h1", out=json.dumps(rep)))
+        self.journal(budget("1"))
+        c = self.one("class-b")
+        self.assertEqual((c["transcript"], c["verdict"]),
+                         ("2 survivor(s) in 1 group(s)", "cannot tell"))
+
+    def test_na_against_a_run_that_applied_nothing_cannot_tell(self):
+        self.journal(budget("n/a: docs route"), NA)
+        zero = TEXT_REPORT.replace("applied: 7", "applied: 0").replace("restored: 7",
+                                                                       "restored: 0")
+        self.parent(*harness(10, "h1", out=zero))
+        self.assertEqual(self.one("class-b")["verdict"], "cannot tell")
+        self.assertEqual(self.one("restore-counts")["verdict"], "cannot tell")
+
+    def test_a_note_beside_one_readable_run_cannot_tell(self):
+        # A line-continued second run is noted, not counted; an unparseable
+        # subagent line likewise. Either way the one run seen is not the only one.
+        self.journal(budget("1"), REC)
+        self.parent(*flat(harness(10, "h1"),
+                          bash(20, "h2", 'python3 "$P/tools/mutate_verify.py" \\\n run --spec s',
+                               TEXT_REPORT)))
+        for kind in ("class-b", "restore-counts"):
+            c = self.one(kind)
+            self.assertEqual(c["verdict"], "cannot tell", kind)
+            self.assertIn("does not read", c["reason"])
+
+    def test_an_unparseable_subagent_line_beside_one_run_cannot_tell(self):
+        self.journal(budget("1"), REC)
+        self.parent(*harness(10, "h1"))
+        path = self.rdir / "home" / ".claude" / "projects" / SLUG / "p" / "subagents" / "a.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text("{broken\n")
+        for kind in ("class-b", "restore-counts"):
+            self.assertEqual(self.one(kind)["verdict"], "cannot tell", kind)
 
     def test_budget_missing_a_required_slot_cannot_tell(self):
         self.journal("- Budget: subagent-runs=1 · mutation-survivors=1")
@@ -567,10 +634,11 @@ class ReplicateLevel(Base):
                          ("cannot tell", "mismatch", "not recorded", "match", "not recorded"))
 
     def test_report_counts_replicates_not_rows(self):
-        # r1: three code-review-rounds rows, one mismatch among them.
+        # r1: three code-review-rounds rows; the stop record's 0 against one finder is
+        # the one mismatch among them.
         self.journal(SKIPPED, "- Code-review: round 1 (main...f6c1af1)", GOOD_BUDGET)
         self.parent(*flat(plan_gate_write(5), launch(10, "f1", FINDER_P)))
-        self.stops({"kind": "merge-gate", "rounds": {"code-review": 1, "ac-verify": 1}})
+        self.stops({"kind": "merge-gate", "rounds": {"code-review": 0, "ac-verify": 1}})
         # r2: refused, one row per kind.
         r2 = self.make("r2", VALIDATED)
         self.journal(SKIPPED, rdir=r2)

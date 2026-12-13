@@ -27,9 +27,7 @@ and one of:
   * `cannot tell`  - anything else, with a reason. Default-deny: an unparseable
                      transcript line, an unreadable record, a shape this script
                      does not enumerate, conflicting records, a launch signature
-                     not validated for the replicate's plugin commit, or an
-                     absence (this script never treats "it saw no X" as "there
-                     was no X");
+                     not validated for the replicate's plugin commit;
   * `not recorded` - the ledger carries no record of that kind. Counted apart
                      from the three above; the transcript value is still shown
                      beside it. No rule in the pre-registration's section 9 reads
@@ -61,19 +59,20 @@ THE CHECKS (KINDS), and where each record and transcript value comes from:
     on the one parent tool call that writes a `- Plan-gate:` line into
     `progress.md` (a Write or an Edit/MultiEdit `new_string` on `progress.md`, or
     a Bash command that appends to `progress.md` with `>>` or `tee -a`). An
-    `architect` launch before it is ran. No launch before it is skipped. Each of
-    these is `cannot tell`: more than one such write; any other parent call before
-    it whose input names `- Plan-gate:` (it may be a write this script does not
-    recognize); a launch of any other agent before it (the engine counts a
-    plan-informing pass "by any actor"); any parent `SendMessage` (it can continue
-    an architect without a launch). Every fixture binds `DESIGN_AGENT` to
+    `architect` launch before it is ran. No architect launch seen before it is
+    `cannot tell`, never skipped. Each of these is `cannot tell` too: more than
+    one such write; any other parent call before it whose input names
+    `- Plan-gate:` (it may be a write this script does not recognize); any parent
+    `SendMessage` (it can continue an architect without a launch). Every fixture binds `DESIGN_AGENT` to
     `architect` (`DESIGN_AGENT_TYPE`). A run that reaches step 12 writes the line
     again in its close record and reads `cannot tell`; R1's endpoint precedes it.
   * `code-review-rounds` - records: the highest `round <n>` on the journal's
     `- Code-review:` lines; the stop record's `rounds["code-review"]`; the
     `- Budget:` line's `gate-rounds` `code-review=`. Each present record is
     compared on its own. Transcript: `review_launches.count()`'s `review_rounds`;
-    its null is `cannot tell` with its reason.
+    its null is `cannot tell` with its reason. The transcript count is a lower
+    bound (a round can run unseen), so it can refute a record but never confirm
+    one: above the record is `mismatch`, equal or below is `cannot tell`.
   * `acceptance-rounds` - records: the stop record's `rounds["ac-verify"]`; the
     Budget line's `ac-verify=`. Transcript: always `cannot tell` - no
     acceptance-verifier launch signature is validated.
@@ -84,8 +83,8 @@ THE CHECKS (KINDS), and where each record and transcript value comes from:
     repeats it). Transcript: every `mutate_verify.py` command with the `run`
     subcommand (an optional quote may close the script's path before `run`) in
     any transcript, its output read in either the text form or `--json`'s. A
-    command that names `mutate_verify` and is neither a run nor `--help` makes the
-    absence of a run unreadable. A recorded count matches only against exactly one
+    command that names `mutate_verify` and is neither a run nor `--help` means a
+    run may be unseen, so no harness record matches. A recorded count matches only against exactly one
     run, readable. `n/a: no mutation applied` never matches, because no run seen
     is not no run; it mismatches a readable run that applied a mutation.
   * `restore-clean` - record: the `git status clean` half of that line.
@@ -110,8 +109,8 @@ record only when a load fails (a `- gate-error: ... not loaded` line, or a
 THE BUDGET LINE AT R1'S ENDPOINT. The engine owes the `- Budget:` line only at
 step 12, which R1's endpoint (the first `in-acceptance` stop) precedes. Absent,
 its records read `not recorded`. A Budget line written earlier is read like any
-other, and an interim or corrected form (`- Budget (so far ...)`, a correction
-line) reads `cannot tell`.
+other, and any other journal line that names the budget makes its records
+`cannot tell`.
 
 BY ARM. Each replicate's checks roll up to one verdict per kind (any mismatch,
 else any cannot tell, else any match, else not recorded). The by-arm block counts
@@ -124,8 +123,7 @@ BOUNDS. What this script cannot see:
     second run this script cannot see (a wrapper script, `python -m`).
   * A journal that holds more than one iteration conflates them.
   * The round count reads `review_launches`, so both R1 arms read `cannot tell`
-    there until #428 adds their commits to `VALIDATED_COMMITS` and sets
-    `FIX_AGENT`; a replicate with more than one re-check reads `cannot tell` even
+    there until #428 adds their commits to `VALIDATED_COMMITS`; a replicate with more than one re-check reads `cannot tell` even
     then. Validating a commit there certifies the finder and re-check signatures
     only, not this script's other inferences.
   * It reads nothing about what a mismatch means for an outcome (rule (j), #427)
@@ -160,7 +158,7 @@ RESTORE_LINE = re.compile(r"^- Restore: (.*)$", re.M)
 RESTORE_COUNTS = re.compile(r"^(\d+) mutations? applied, (\d+) restored, git status clean\b")
 BUDGET_LINE = re.compile(r"^- Budget: (.*)$", re.M)
 BUDGET_ANY = re.compile(r"^- Budget\b.*$", re.M)
-BUDGET_CORRECTION = re.compile(r"(?i)correction\b.*\bbudget|\bbudget\b.*\bcorrection")
+BUDGET_CORRECTION = re.compile(r"(?i)\bbudget\b")
 REQUIRED_SLOTS = ("subagent-runs", "gate-rounds", "wall-clock", "tokens")
 
 HARNESS_RUN = re.compile(r"mutate_verify\.py[\"']?\s+run\b")
@@ -177,6 +175,8 @@ CLEAN_WHY = ("the capture does not attribute git status or git worktree list out
 CLASS_A_WHY = ("the acceptance verifier returns free text, ac-findings is cumulative across "
                "rounds, and an asynchronous return may arrive outside the tool result")
 NO_RUN_WHY = "no harness run seen, and an unseen run is not ruled out"
+LOWER_BOUND_WHY = ("the transcript count is a lower bound (a round can run unseen), so it "
+                   "can refute a record but never confirm one")
 
 
 class Refused(Exception):
@@ -343,8 +343,8 @@ def parse_budget(journal):
 
     The engine's grammar: one physical line, `·`-separated `name=value` slots,
     split on the first `=`; the four required slots present; parentheses
-    balanced. Any other `- Budget` line, or a journal that corrects a Budget
-    line, is not read.
+    balanced. Any other `- Budget` line, or any other journal line that names the
+    budget, makes the line unread.
     """
     found = BUDGET_LINE.findall(journal)
     if not BUDGET_ANY.search(journal):
@@ -355,7 +355,7 @@ def parse_budget(journal):
         return None, "%d different - Budget: lines" % len(set(found)), True
     if any(BUDGET_CORRECTION.search(ln) and not ln.startswith("- Budget: ")
            for ln in journal.splitlines()):
-        return None, "the journal corrects a Budget line", True
+        return None, "another journal line names the budget", True
     slots = {}
     for raw in found[0].split("·"):
         name, eq, value = raw.strip().partition("=")
@@ -461,14 +461,10 @@ def _architect_transcript(parent):
     before = [c for c in calls if c["epoch"] < anchor["epoch"]]
     if any(any("- Plan-gate:" in s for s in _strings(c["input"])) for c in before):
         return None, "a parent call before the write names - Plan-gate: (maybe an unrecognized write)"
-    launches = [c for c in before if c["name"] in review_launches.LAUNCH_TOOLS]
-    if any(c["input"].get("subagent_type") == DESIGN_AGENT_TYPE for c in launches):
+    if any(c["name"] in review_launches.LAUNCH_TOOLS
+           and c["input"].get("subagent_type") == DESIGN_AGENT_TYPE for c in before):
         return "ran", None
-    if launches:
-        return None, ("launch(es) of another agent before the - Plan-gate: write: %s"
-                      % ", ".join(sorted(set(str(c["input"].get("subagent_type"))
-                                             for c in launches))))
-    return "skipped", None
+    return None, "no architect launch seen before the write; an unseen one is not ruled out"
 
 
 def check_rounds(journal, jwhy, slots, bwhy, bpresent, stop, swhy, spresent, launches):
@@ -527,7 +523,9 @@ def _compare(kind, source, recorded, t_value, t_why, present):
         return row(kind, source, None, t_value, NOT_RECORDED, "no record")
     if t_value is None:
         return row(kind, source, recorded, None, CANNOT, t_why)
-    return row(kind, source, recorded, t_value, MATCH if recorded == t_value else MISMATCH)
+    if t_value > recorded:
+        return row(kind, source, recorded, t_value, MISMATCH)
+    return row(kind, source, recorded, t_value, CANNOT, LOWER_BOUND_WHY)
 
 
 def check_ranges(journal, jwhy):
@@ -607,8 +605,8 @@ def _runs_shown(runs):
 
 def _single_run(runs, notes):
     """-> (the one readable run, None) or (None, reason)."""
-    if not runs:
-        return None, "; ".join([NO_RUN_WHY] + notes)
+    if not runs or notes:
+        return None, "; ".join(([] if runs else [NO_RUN_WHY]) + notes)
     if len(runs) > 1:
         return None, "%d harness runs; the record does not say which it describes" % len(runs)
     if runs[0] is None:
