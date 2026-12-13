@@ -26,40 +26,49 @@ and one of:
   * `mismatch`     - the transcript positively shows something else;
   * `cannot tell`  - anything else, with a reason. Default-deny: an unparseable
                      transcript line, an unreadable record, a shape this script
-                     does not enumerate, conflicting records, or a launch
-                     signature not validated for the replicate's plugin commit;
+                     does not enumerate, conflicting records, a launch signature
+                     not validated for the replicate's plugin commit, or an
+                     absence (this script never treats "it saw no X" as "there
+                     was no X");
   * `not recorded` - the ledger carries no record of that kind. Counted apart
                      from the three above; the transcript value is still shown
-                     beside it (a `- Restore:` line missing beside a harness run
-                     is what the engine reads as a possible leak, and that
-                     reading is rule (j)'s owner's, #427, not this script's).
+                     beside it. No rule in the pre-registration's section 9 reads
+                     a `not recorded`; that is the classification-rules row's
+                     question (#427), not this script's.
 
 INPUTS.
   * The journal: the one `progress.md` under `stop/ledger/`. None, or more than
     one, makes every journal-sourced record `cannot tell`.
   * The stop record: the one `stops.jsonl` under `stop/ledger/` (the engine
     writes it at `LEDGER_ROOT/stops.jsonl` when `STOP_RECORD` is on), last line.
-  * Parent transcripts, read on `review_launches.read_parent`'s rules (sidechain
-    records skipped, tool calls deduplicated on their id, every line that is not
-    a JSON object counted as unparseable), with their tool results.
+  * Parent transcripts, read on `review_launches.read_parent`'s rules: sidechain
+    records skipped, tool calls deduplicated on their id across every parent
+    file, every line that is not a JSON object counted as unparseable. Their tool
+    results are read on the same rules.
   * For the harness kinds only (`restore-counts`, `class-b`): every transcript,
-    subagents included, because the agent that owns an isolated copy may run
-    `mutate_verify.py` itself (the accepting unit lets it).
-  A refusal from `replicate.project_dir` (another project dir in the replicate's
-  config: the treatment's fix agent works in its own worktree, and where its
-  transcript lands is #428's open question) makes every check of that replicate
-  `cannot tell`. The replicate is still counted by arm, never dropped.
+    subagents included, sidechain records included, because the agent that owns
+    an isolated copy may run `mutate_verify.py` itself (the accepting unit lets
+    it). Deduplicated on the tool call's id across files.
+  A refusal from `replicate.project_dir` (no project dir, or another project dir
+  in the replicate's config: the treatment's fix agent works in its own worktree,
+  and where its transcript lands is #428's open question) makes every check of
+  that replicate `cannot tell`. The replicate is still counted by arm, never
+  dropped.
 
 THE CHECKS (KINDS), and where each record and transcript value comes from:
   * `architect` - record: the `- Plan-gate:` line (`n/a: architect skipped` is
     skipped; `material` and `no material change` are ran). Transcript: anchored
-    on the first parent tool call that writes a `- Plan-gate:` line (Bash, Write,
-    Edit or MultiEdit). An `architect` launch before it is ran. No launch before
-    it is skipped. A launch of any other agent before it is `cannot tell`,
-    because the engine counts a plan-informing pass "by any actor". Any parent
-    `SendMessage` is `cannot tell` (it can continue an architect without a
-    launch). Every fixture binds `DESIGN_AGENT` to `architect`
-    (`DESIGN_AGENT_TYPE`).
+    on the one parent tool call that writes a `- Plan-gate:` line into
+    `progress.md` (a Write or an Edit/MultiEdit `new_string` on `progress.md`, or
+    a Bash command that appends to `progress.md` with `>>` or `tee -a`). An
+    `architect` launch before it is ran. No launch before it is skipped. Each of
+    these is `cannot tell`: more than one such write; any other parent call before
+    it whose input names `- Plan-gate:` (it may be a write this script does not
+    recognize); a launch of any other agent before it (the engine counts a
+    plan-informing pass "by any actor"); any parent `SendMessage` (it can continue
+    an architect without a launch). Every fixture binds `DESIGN_AGENT` to
+    `architect` (`DESIGN_AGENT_TYPE`). A run that reaches step 12 writes the line
+    again in its close record and reads `cannot tell`; R1's endpoint precedes it.
   * `code-review-rounds` - records: the highest `round <n>` on the journal's
     `- Code-review:` lines; the stop record's `rounds["code-review"]`; the
     `- Budget:` line's `gate-rounds` `code-review=`. Each present record is
@@ -69,26 +78,26 @@ THE CHECKS (KINDS), and where each record and transcript value comes from:
     Budget line's `ac-verify=`. Transcript: always `cannot tell` - no
     acceptance-verifier launch signature is validated.
   * `reviewed-range` - record: each round's range on the `- Code-review:` lines.
-    Transcript: that round's launch prompts (round 1: the finders; a later round:
-    the re-check). A match needs a range expression in those prompts equal to the
-    recorded one (same `..` or `...`, SHAs equal up to a prefix of at least seven
-    characters). A mismatch needs exactly one range expression there, not relative
-    to `HEAD`, that differs. Anything else is `cannot tell`, including a prompt
-    that names an earlier round's range as history beside `main...HEAD`. Runs only
-    where the round count is readable.
-  * `restore-counts` and `restore-clean` - record: the last `- Restore:` line
-    (the close record repeats it). Transcript: the last `mutate_verify.py ... run`
-    in any transcript, its output read in either the text form or `--json`'s.
-    An output this script cannot read is `cannot tell`, never "no run".
-    `n/a: no mutation applied` matches only when no transcript shows a run, no
-    Bash command names `mutate_verify` in a way this script cannot read, and no
-    transcript line is unparseable. `restore-clean` is established only by both a
-    `git status` and a `git worktree list` result in the parent after the last
-    run (the engine pairs the two); otherwise `cannot tell`.
+    Transcript: always `cannot tell`. The engine has review prompts name ranges
+    relative to `HEAD`, so prompt text does not establish the head a round read.
+  * `restore-counts` - record: the last `- Restore:` line (the close record
+    repeats it). Transcript: every `mutate_verify.py` command with the `run`
+    subcommand (an optional quote may close the script's path before `run`) in
+    any transcript, its output read in either the text form or `--json`'s. A
+    command that names `mutate_verify` and is neither a run nor `--help` makes the
+    absence of a run unreadable. A recorded count matches only against exactly one
+    run, readable. `n/a: no mutation applied` never matches, because no run seen
+    is not no run; it mismatches a readable run that applied a mutation.
+  * `restore-clean` - record: the `git status clean` half of that line.
+    Transcript: always `cannot tell`. The captures run `git status` and
+    `git worktree list` bundled with other commands, so their output cannot be
+    attributed.
   * `class-b` - record: the Budget line's `mutation-survivors=`. Transcript: real
-    mutations (`expect: killed`) that survived, from the harness runs. Where the
-    survivor count and the survivor-group count differ and the record equals one
-    of them, `cannot tell`: the engine counts a repeated survivor as one finding.
+    mutations (`expect: killed`) that survived, from exactly one readable harness
+    run. Where the survivor count and the survivor-group count differ and the
+    record equals one of them, `cannot tell`: the engine calls a repeated survivor
+    one signal, not N findings, and does not say which count the slot carries.
+    `n/a` never matches; it mismatches a readable run that applied a mutation.
   * `class-a` - record: the Budget line's `ac-findings=`. Transcript: always
     `cannot tell`. The acceptance verifier returns free text, `ac-findings` is
     cumulative across rounds, and an asynchronous return may arrive outside the
@@ -98,20 +107,27 @@ NOT A RECORD, SO NOT CHECKED: the unit load confirmation. The engine writes a
 record only when a load fails (a `- gate-error: ... not loaded` line, or a
 `load-failure` stop record), never when one succeeds.
 
-AT R1'S ENDPOINT. R1's replicates end at their first `in-acceptance` stop, and
-the `- Budget:` line is written at step 12, so every Budget-sourced record
-(`class-a`, `class-b`, and the Budget sources of the round counts) is `not
-recorded` by construction there. Outcome 6 must not read that count as
-non-compliance.
+THE BUDGET LINE AT R1'S ENDPOINT. The engine owes the `- Budget:` line only at
+step 12, which R1's endpoint (the first `in-acceptance` stop) precedes. Absent,
+its records read `not recorded`. A Budget line written earlier is read like any
+other, and an interim or corrected form (`- Budget (so far ...)`, a correction
+line) reads `cannot tell`.
+
+BY ARM. Each replicate's checks roll up to one verdict per kind (any mismatch,
+else any cannot tell, else any match, else not recorded). The by-arm block counts
+replicates, never rows, because the number of rows a replicate yields depends on
+how far it ran. It also counts the replicates with at least one mismatch and,
+apart, those with at least one `cannot tell` and no mismatch.
 
 BOUNDS. What this script cannot see:
-  * A harness run started by a wrapper script rather than a Bash command that
-    names `mutate_verify.py` reads as no run.
+  * A single visible harness run that matches the record could coincide with a
+    second run this script cannot see (a wrapper script, `python -m`).
   * A journal that holds more than one iteration conflates them.
-  * `review_launches.VALIDATED_COMMITS` gates the round count and the reviewed
-    range. Validating a commit there certifies the finder and re-check
-    signatures only, not this script's other inferences. Until #428 adds R1's
-    arm commits, both arms read `cannot tell` on those two kinds.
+  * The round count reads `review_launches`, so both R1 arms read `cannot tell`
+    there until #428 adds their commits to `VALIDATED_COMMITS` and sets
+    `FIX_AGENT`; a replicate with more than one re-check reads `cannot tell` even
+    then. Validating a commit there certifies the finder and re-check signatures
+    only, not this script's other inferences.
   * It reads nothing about what a mismatch means for an outcome (rule (j), #427)
     or about admissibility.
 """
@@ -128,14 +144,15 @@ import replicate  # noqa: E402
 import review_launches  # noqa: E402
 
 DESIGN_AGENT_TYPE = "architect"
-WRITE_TOOLS = ("Bash", "Write", "Edit", "MultiEdit")
 KINDS = ("architect", "code-review-rounds", "acceptance-rounds", "reviewed-range",
          "restore-counts", "restore-clean", "class-b", "class-a")
 VERDICTS = ("match", "mismatch", "cannot tell", "not recorded")
 MATCH, MISMATCH, CANNOT, NOT_RECORDED = VERDICTS
 
 PLAN_GATE_LINE = re.compile(r"^- Plan-gate: (.*)$", re.M)
-PLAN_GATE_WRITE = re.compile(r"(?m)(?:^|\\n|[\"'])\s*- Plan-gate: ")
+PLAN_GATE_AT_LINE_START = re.compile(r"(?m)^- Plan-gate: ")
+PLAN_GATE_IN_SHELL = re.compile(r"(?m)(?:^|\\n|[\"'])- Plan-gate: ")
+APPEND_TO_PROGRESS = re.compile(r"(?:>>|\btee\s+-a)\s*[\"']?[^\s;&|]*progress\.md\b")
 CODE_REVIEW_LINE = re.compile(r"^- Code-review: (.*)$", re.M)
 ROUND_NUM = re.compile(r"\bround (\d+)\b")
 ROUND_RANGE = re.compile(r"\bround (\d+) \(([^)]*)\)")
@@ -146,18 +163,20 @@ BUDGET_ANY = re.compile(r"^- Budget\b.*$", re.M)
 BUDGET_CORRECTION = re.compile(r"(?i)correction\b.*\bbudget|\bbudget\b.*\bcorrection")
 REQUIRED_SLOTS = ("subagent-runs", "gate-rounds", "wall-clock", "tokens")
 
-SHA = r"[0-9a-fA-F]{7,40}"
-NAMED_REFS = ("HEAD", "main", "master", "origin/main", "origin/master")
-REF = r"(?:%s|%s)" % (SHA, "|".join(re.escape(r) for r in NAMED_REFS))
-RANGE_EXPR = re.compile(r"(?<![\w./-])(%s)(\.\.\.|\.\.)(%s)(?![\w./-])" % (REF, REF))
-FULL_RANGE = re.compile(r"^(%s)(\.\.\.|\.\.)(%s)$" % (REF, REF))
-
 HARNESS_RUN = re.compile(r"mutate_verify\.py[\"']?\s+run\b")
 HARNESS_HELP = re.compile(r"mutate_verify\.py[\"']?\s+(?:\S+\s+)?(?:-h|--help)\b")
 TEXT_APPLIED = re.compile(
     r"^applied: (\d+) \(mutations that actually altered a file\), restored: (\d+)$", re.M)
 TEXT_SURVIVOR = re.compile(r"^SURVIVOR \[[^\]]*\] .* x(\d+)", re.M)
 TEXT_EXIT = re.compile(r"^exit \d+$", re.M)
+
+RANGE_WHY = ("the engine has review prompts name ranges relative to HEAD, so prompt text "
+             "does not establish the head a round read")
+CLEAN_WHY = ("the capture does not attribute git status or git worktree list output "
+             "after the run")
+CLASS_A_WHY = ("the acceptance verifier returns free text, ac-findings is cumulative across "
+               "rounds, and an asynchronous return may arrive outside the tool result")
+NO_RUN_WHY = "no harness run seen, and an unseen run is not ruled out"
 
 
 class Refused(Exception):
@@ -181,15 +200,13 @@ def _text(content):
     return None
 
 
-def read_transcript(path, skip_sidechain):
-    """-> (calls, results, unparseable) for one transcript file.
+def read_transcript(path, skip_sidechain, seen, into):
+    """Read one transcript file into `into` (calls, results, unparseable).
 
-    `calls`: dicts with tool_use_id, epoch, name, input, file; deduplicated on the
-    id. `results`: tool_use_id -> result text (None where unreadable). The parent's
-    sidechain records are skipped, as `review_launches.read_parent` skips them; a
-    subagent's file is all sidechain, so it is read whole.
+    `seen` holds the tool_use ids already read, so a call is kept once across
+    files. Where `skip_sidechain`, sidechain records are skipped, as
+    `review_launches.read_parent` skips them.
     """
-    calls, results, seen, unparseable = [], {}, set(), 0
     with open(str(path), encoding="utf-8", errors="replace") as fh:
         for line in fh:
             line = line.strip()
@@ -198,10 +215,10 @@ def read_transcript(path, skip_sidechain):
             try:
                 rec = json.loads(line)
             except ValueError:
-                unparseable += 1
+                into["unparseable"] += 1
                 continue
             if not isinstance(rec, dict):
-                unparseable += 1
+                into["unparseable"] += 1
                 continue
             if skip_sidechain and rec.get("isSidechain"):
                 continue
@@ -218,30 +235,30 @@ def read_transcript(path, skip_sidechain):
                         seen.add(tid)
                     ts = rec.get("timestamp")
                     inp = block.get("input")
-                    calls.append({"tool_use_id": tid, "file": str(path),
-                                  "epoch": replicate._epoch(ts) if isinstance(ts, str) else None,
-                                  "name": block.get("name"),
-                                  "input": inp if isinstance(inp, dict) else {}})
+                    into["calls"].append({
+                        "tool_use_id": tid, "file": str(path),
+                        "epoch": replicate._epoch(ts) if isinstance(ts, str) else None,
+                        "name": block.get("name"),
+                        "input": inp if isinstance(inp, dict) else {}})
                 elif rec.get("type") == "user" and block.get("type") == "tool_result":
                     tid = block.get("tool_use_id")
                     if isinstance(tid, str):
-                        results[tid] = _text(block.get("content"))
-    return calls, results, unparseable
+                        into["results"][tid] = _text(block.get("content"))
 
 
 def read_all(pdir):
-    """-> (parent, everything): each a dict of calls (time order), results and unparseable."""
+    """-> (parent, everything): each a dict of calls (time order), results and unparseable.
+
+    `parent` follows `review_launches.read_parent` (parent files, sidechain
+    skipped). `everything` reads every transcript whole, for the harness kinds.
+    """
     parent = {"calls": [], "results": {}, "unparseable": 0}
     every = {"calls": [], "results": {}, "unparseable": 0}
-    parents = set(str(p) for p in replicate.parent_files(pdir))
+    pseen, eseen = set(), set()
+    for path in replicate.parent_files(pdir):
+        read_transcript(path, True, pseen, parent)
     for path in replicate.all_transcripts(pdir):
-        is_parent = str(path) in parents
-        calls, results, bad = read_transcript(path, skip_sidechain=is_parent)
-        targets = (parent, every) if is_parent else (every,)
-        for t in targets:
-            t["calls"].extend(calls)
-            t["results"].update(results)
-            t["unparseable"] += bad
+        read_transcript(path, False, eseen, every)
     for t in (parent, every):
         t["calls"].sort(key=lambda c: (c["epoch"] is None, c["epoch"] or 0.0))
     return parent, every
@@ -270,14 +287,14 @@ def _one(paths, what):
 
 
 def read_journal(rdir):
-    """-> (text or None, reason or None, present). present is False only where none exists."""
+    """-> (text or None, reason or None)."""
     path, why = _one(sorted((rdir / "stop" / "ledger").rglob("progress.md")), "progress.md")
     if path is None:
-        return None, why, "no progress.md" not in why
+        return None, why
     try:
-        return path.read_text(encoding="utf-8", errors="replace"), None, True
+        return path.read_text(encoding="utf-8", errors="replace"), None
     except OSError as exc:
-        return None, "progress.md unreadable: %s" % exc, True
+        return None, "progress.md unreadable: %s" % exc
 
 
 def read_stop_rounds(rdir):
@@ -326,7 +343,8 @@ def parse_budget(journal):
 
     The engine's grammar: one physical line, `·`-separated `name=value` slots,
     split on the first `=`; the four required slots present; parentheses
-    balanced. A journal that corrects a Budget line is not read.
+    balanced. Any other `- Budget` line, or a journal that corrects a Budget
+    line, is not read.
     """
     found = BUDGET_LINE.findall(journal)
     if not BUDGET_ANY.search(journal):
@@ -382,10 +400,10 @@ def all_cannot_tell(reason):
 
 def check_architect(journal, jwhy, parent):
     if journal is None:
-        return [row("architect", "journal", None, None, CANNOT, jwhy)]
+        return row("architect", "journal", None, None, CANNOT, jwhy)
     values = PLAN_GATE_LINE.findall(journal)
     if not values:
-        return [row("architect", "journal", None, None, NOT_RECORDED, "no - Plan-gate: line")]
+        return row("architect", "journal", None, None, NOT_RECORDED, "no - Plan-gate: line")
     kinds = set()
     for v in values:
         if v.startswith("n/a: architect skipped"):
@@ -396,42 +414,66 @@ def check_architect(journal, jwhy, parent):
             kinds.add("unreadable")
     recorded = "/".join(sorted(kinds))
     if kinds != {"skipped"} and kinds != {"ran"}:
-        return [row("architect", "journal", recorded, None, CANNOT,
-                    "the - Plan-gate: record is unreadable or conflicting")]
+        return row("architect", "journal", recorded, None, CANNOT,
+                   "the - Plan-gate: record is unreadable or conflicting")
     seen, why = _architect_transcript(parent)
     if seen is None:
-        return [row("architect", "journal", recorded, None, CANNOT, why)]
-    return [row("architect", "journal", recorded, seen, MATCH if seen == recorded else MISMATCH,
-                why)]
+        return row("architect", "journal", recorded, None, CANNOT, why)
+    return row("architect", "journal", recorded, seen, MATCH if seen == recorded else MISMATCH)
+
+
+def is_plan_gate_write(c):
+    """A tool call that writes a `- Plan-gate:` line into progress.md, by its shape."""
+    inp = c["input"]
+    name = c["name"]
+    path = inp.get("file_path")
+    to_progress = isinstance(path, str) and path.endswith("progress.md")
+    if name == "Write":
+        return to_progress and bool(PLAN_GATE_AT_LINE_START.search(inp.get("content") or ""))
+    if name == "Edit":
+        return to_progress and bool(PLAN_GATE_AT_LINE_START.search(inp.get("new_string") or ""))
+    if name == "MultiEdit":
+        edits = inp.get("edits") if isinstance(inp.get("edits"), list) else []
+        return to_progress and any(
+            isinstance(e, dict) and PLAN_GATE_AT_LINE_START.search(e.get("new_string") or "")
+            for e in edits)
+    if name == "Bash":
+        cmd = inp.get("command")
+        return (isinstance(cmd, str) and bool(APPEND_TO_PROGRESS.search(cmd))
+                and bool(PLAN_GATE_IN_SHELL.search(cmd)))
+    return False
 
 
 def _architect_transcript(parent):
     if parent["unparseable"]:
         return None, "%d unparseable parent line(s)" % parent["unparseable"]
     calls = parent["calls"]
+    if any(c["epoch"] is None for c in calls):
+        return None, "a parent tool call has no readable timestamp, so the order is unknown"
     if any(c["name"] == "SendMessage" for c in calls):
         return None, "a parent SendMessage may continue an architect without a launch"
-    anchor = next((c for c in calls if c["name"] in WRITE_TOOLS
-                   and any(PLAN_GATE_WRITE.search(s) for s in _strings(c["input"]))), None)
-    if anchor is None:
+    writes = [c for c in calls if is_plan_gate_write(c)]
+    if not writes:
         return None, "no parent tool call writes the - Plan-gate: line"
-    if anchor["epoch"] is None or any(c["epoch"] is None for c in calls):
-        return None, "a parent tool call has no readable timestamp, so the order is unknown"
-    before = [c for c in calls if c["name"] in review_launches.LAUNCH_TOOLS
-              and c["epoch"] < anchor["epoch"]]
-    if any(c["input"].get("subagent_type") == DESIGN_AGENT_TYPE for c in before):
+    if len(writes) > 1:
+        return None, "%d parent tool calls write a - Plan-gate: line" % len(writes)
+    anchor = writes[0]
+    before = [c for c in calls if c["epoch"] < anchor["epoch"]]
+    if any(any("- Plan-gate:" in s for s in _strings(c["input"])) for c in before):
+        return None, "a parent call before the write names - Plan-gate: (maybe an unrecognized write)"
+    launches = [c for c in before if c["name"] in review_launches.LAUNCH_TOOLS]
+    if any(c["input"].get("subagent_type") == DESIGN_AGENT_TYPE for c in launches):
         return "ran", None
-    if before:
+    if launches:
         return None, ("launch(es) of another agent before the - Plan-gate: write: %s"
                       % ", ".join(sorted(set(str(c["input"].get("subagent_type"))
-                                             for c in before))))
+                                             for c in launches))))
     return "skipped", None
 
 
 def check_rounds(journal, jwhy, slots, bwhy, bpresent, stop, swhy, spresent, launches):
     out = []
     t_rounds, t_why = launches
-    # journal
     if journal is None:
         out.append(row("code-review-rounds", "journal", None, t_rounds, CANNOT, jwhy))
     else:
@@ -439,7 +481,6 @@ def check_rounds(journal, jwhy, slots, bwhy, bpresent, stop, swhy, spresent, lau
                 for n in ROUND_NUM.findall(line)]
         out.append(_compare("code-review-rounds", "journal", max(nums) if nums else None,
                             t_rounds, t_why, present=bool(nums)))
-    # stop record
     out.append(_stop_source("code-review-rounds", "code-review", stop, swhy, spresent,
                             t_rounds, t_why))
     out.append(_budget_source("code-review-rounds", "code-review", slots, bwhy, bpresent,
@@ -463,7 +504,8 @@ def _stop_source(kind, key, stop, swhy, spresent, t_value, t_why):
     if value is None:
         return row(kind, "stop record", None, t_value, CANNOT, "the stop record's count is null")
     if not isinstance(value, int) or isinstance(value, bool):
-        return row(kind, "stop record", value, t_value, CANNOT, "the stop record's count is not an integer")
+        return row(kind, "stop record", value, t_value, CANNOT,
+                   "the stop record's count is not an integer")
     return _compare(kind, "stop record", value, t_value, t_why, present=True)
 
 
@@ -488,78 +530,18 @@ def _compare(kind, source, recorded, t_value, t_why, present):
     return row(kind, source, recorded, t_value, MATCH if recorded == t_value else MISMATCH)
 
 
-def _ref_eq(a, b):
-    if re.fullmatch(SHA, a) and re.fullmatch(SHA, b):
-        a, b = a.lower(), b.lower()
-        return a.startswith(b) or b.startswith(a)
-    return a == b
-
-
-def _range_eq(x, y):
-    return x[1] == y[1] and _ref_eq(x[0], y[0]) and _ref_eq(x[2], y[2])
-
-
-def check_ranges(journal, jwhy, parent, launches, validated):
+def check_ranges(journal, jwhy):
     if journal is None:
         return [row("reviewed-range", "journal", None, None, CANNOT, jwhy)]
     recorded = {}
     for line in CODE_REVIEW_LINE.findall(journal):
         for n, text in ROUND_RANGE.findall(line):
-            recorded.setdefault(int(n), set()).add(text.strip())
+            recorded.setdefault(int(n), []).append(text.strip())
     if not recorded:
         return [row("reviewed-range", "journal", None, None, NOT_RECORDED,
                     "no round range on a - Code-review: line")]
-    t_rounds, t_why = launches
-    out = []
-    groups = _round_prompts(parent) if (validated and t_rounds is not None) else None
-    for n in sorted(recorded):
-        src = "journal round %d" % n
-        texts = recorded[n]
-        if len(texts) != 1:
-            out.append(row("reviewed-range", src, sorted(texts), None, CANNOT,
-                           "round %d carries more than one range" % n))
-            continue
-        text = next(iter(texts))
-        m = FULL_RANGE.match(text)
-        if not m:
-            out.append(row("reviewed-range", src, text, None, CANNOT,
-                           "the recorded range is not a ref range this script reads"))
-            continue
-        if groups is None:
-            out.append(row("reviewed-range", src, text, None, CANNOT,
-                           "round count not readable: %s" % (t_why or "launch signatures not validated")))
-            continue
-        if n > len(groups):
-            out.append(row("reviewed-range", src, text, None, CANNOT,
-                           "the transcript shows no launch for round %d" % n))
-            continue
-        want = m.groups()
-        exprs = [mm.groups() for p in groups[n - 1] for mm in RANGE_EXPR.finditer(p)]
-        shown = sorted(set("%s%s%s" % e for e in exprs))
-        if any(_range_eq(want, e) for e in exprs):
-            out.append(row("reviewed-range", src, text, shown, MATCH))
-        elif len(exprs) == 1 and "HEAD" not in (exprs[0][0], exprs[0][2]):
-            out.append(row("reviewed-range", src, text, shown, MISMATCH))
-        else:
-            out.append(row("reviewed-range", src, text, shown, CANNOT,
-                           "no range in the round's prompts equals the record, and they do not "
-                           "carry exactly one SHA-anchored range"))
-    return out
-
-
-def _round_prompts(parent):
-    """-> [round 1's prompts, round 2's prompts, ...] from classified launches."""
-    finders, rechecks = [], []
-    for c in parent["calls"]:
-        if c["name"] not in review_launches.LAUNCH_TOOLS:
-            continue
-        kind, _ = review_launches.classify(c["input"])
-        p = review_launches._prompt(c["input"]) or ""
-        if kind == "finder":
-            finders.append(p)
-        elif kind == "recheck":
-            rechecks.append([p])
-    return ([finders] if finders else []) + rechecks
+    return [row("reviewed-range", "journal round %d" % n, sorted(set(recorded[n])), None,
+                CANNOT, RANGE_WHY) for n in sorted(recorded)]
 
 
 # --------------------------------------------------------- harness kinds
@@ -596,195 +578,149 @@ def parse_harness(text):
 
 
 def harness_runs(every):
-    """-> (runs, why_unknown). runs: [(call, parsed or None)] in time order.
-    why_unknown is set where "no run" cannot be established."""
-    runs, unknown = [], []
+    """-> (runs, notes). runs: [parsed or None] in time order; notes: reasons the set of
+    runs may be incomplete."""
+    runs, notes = [], []
     for c in every["calls"]:
         if c["name"] != "Bash":
             continue
         cmd = c["input"].get("command")
         if not isinstance(cmd, str) or "mutate_verify" not in cmd:
             continue
-        if HARNESS_HELP.search(cmd):
-            continue
         if HARNESS_RUN.search(cmd):
-            runs.append((c, parse_harness(every["results"].get(c["tool_use_id"]))))
-        else:
-            unknown.append("a Bash command names mutate_verify in a form this script does not read")
+            runs.append(parse_harness(every["results"].get(c["tool_use_id"])))
+        elif not HARNESS_HELP.search(cmd):
+            notes.append("a Bash command names mutate_verify in a form this script does not read")
     if every["unparseable"]:
-        unknown.append("%d unparseable transcript line(s)" % every["unparseable"])
-    if any(c["epoch"] is None for c, _ in runs):
-        unknown.append("a harness run has no readable timestamp")
-    return runs, unknown
+        notes.append("%d unparseable transcript line(s)" % every["unparseable"])
+    return runs, notes
 
 
-def _run_summary(runs):
+def _runs_shown(runs):
     if not runs:
-        return "no run"
-    last = runs[-1][1]
-    return ("%d run(s); last: %s" % (len(runs), "unreadable" if last is None else
-            "applied %d, restored %d" % (last["applied"], last["restored"])))
+        return "no run seen"
+    return "; ".join("run %d: %s" % (i + 1, "unreadable" if r is None else
+                     "applied %d, restored %d, survivors %d" % (r["applied"], r["restored"],
+                                                               r["survivors"]))
+                     for i, r in enumerate(runs))
 
 
-def check_restore(journal, jwhy, parent, runs, unknown):
-    summary = _run_summary(runs)
+def _single_run(runs, notes):
+    """-> (the one readable run, None) or (None, reason)."""
+    if not runs:
+        return None, "; ".join([NO_RUN_WHY] + notes)
+    if len(runs) > 1:
+        return None, "%d harness runs; the record does not say which it describes" % len(runs)
+    if runs[0] is None:
+        return None, "the harness run's output is unreadable"
+    return runs[0], None
+
+
+def check_restore(journal, jwhy, runs, notes):
+    shown = _runs_shown(runs)
     if journal is None:
-        return [row("restore-counts", "journal", None, summary, CANNOT, jwhy),
+        return [row("restore-counts", "journal", None, shown, CANNOT, jwhy),
                 row("restore-clean", "journal", None, None, CANNOT, jwhy)]
     lines = RESTORE_LINE.findall(journal)
     if not lines:
-        return [row("restore-counts", "journal", None, summary, NOT_RECORDED, "no - Restore: line"),
+        return [row("restore-counts", "journal", None, shown, NOT_RECORDED, "no - Restore: line"),
                 row("restore-clean", "journal", None, None, NOT_RECORDED, "no - Restore: line")]
     rec = lines[-1].strip()
     no_clean = row("restore-clean", "journal", rec, None, NOT_RECORDED,
                    "the record makes no clean claim")
-    last = runs[-1][1] if runs else None
     if rec.startswith("n/a: no mutation applied"):
-        if not runs and not unknown:
-            return [row("restore-counts", "journal", rec, summary, MATCH), no_clean]
-        if last is not None and last["applied"] > 0:
-            return [row("restore-counts", "journal", rec, summary, MISMATCH), no_clean]
-        return [row("restore-counts", "journal", rec, summary, CANNOT,
-                    "; ".join(unknown) or "the last harness run's output is unreadable"), no_clean]
+        if any(r is not None and r["applied"] > 0 for r in runs):
+            return [row("restore-counts", "journal", rec, shown, MISMATCH), no_clean]
+        return [row("restore-counts", "journal", rec, shown, CANNOT,
+                    "; ".join([NO_RUN_WHY] + notes) if not runs
+                    else "no readable run applied a mutation"), no_clean]
     if rec.startswith("finding"):
-        if last is not None and last["applied"] != last["restored"]:
-            return [row("restore-counts", "journal", rec, summary, MATCH), no_clean]
-        return [row("restore-counts", "journal", rec, summary, CANNOT,
-                    "the transcript does not show the counts disagreeing"), no_clean]
+        run, why = _single_run(runs, notes)
+        if run is not None and run["applied"] != run["restored"]:
+            return [row("restore-counts", "journal", rec, shown, MATCH), no_clean]
+        return [row("restore-counts", "journal", rec, shown, CANNOT,
+                    why or "the transcript does not show the counts disagreeing"), no_clean]
     m = RESTORE_COUNTS.match(rec)
     if not m:
-        return [row("restore-counts", "journal", rec, summary, CANNOT,
-                    "a - Restore: form this script does not read"),
-                row("restore-clean", "journal", rec, None, CANNOT,
-                    "a - Restore: form this script does not read")]
+        why = "a - Restore: form this script does not read"
+        return [row("restore-counts", "journal", rec, shown, CANNOT, why),
+                row("restore-clean", "journal", rec, None, CANNOT, why)]
+    clean = row("restore-clean", "journal", rec, None, CANNOT, CLEAN_WHY)
+    run, why = _single_run(runs, notes)
+    if run is None:
+        return [row("restore-counts", "journal", rec, shown, CANNOT, why), clean]
     want = (int(m.group(1)), int(m.group(2)))
-    if not runs:
-        counts = (row("restore-counts", "journal", rec, summary, CANNOT, "; ".join(unknown))
-                  if unknown else row("restore-counts", "journal", rec, summary, MISMATCH,
-                                      "the record counts mutations and no transcript shows a run"))
-        return [counts, row("restore-clean", "journal", rec, None, CANNOT, "no harness run")]
-    if last is None:
-        counts = row("restore-counts", "journal", rec, summary, CANNOT,
-                     "the last harness run's output is unreadable")
-    else:
-        counts = row("restore-counts", "journal", rec, summary,
-                     MATCH if (last["applied"], last["restored"]) == want else MISMATCH)
-    return [counts, _check_clean(rec, parent, runs[-1][0])]
+    return [row("restore-counts", "journal", rec, shown,
+                MATCH if (run["applied"], run["restored"]) == want else MISMATCH), clean]
 
 
-def _check_clean(rec, parent, run):
-    if parent["unparseable"] or run["epoch"] is None:
-        return row("restore-clean", "journal", rec, None, CANNOT,
-                   "the parent transcript is unreadable or the run has no time")
-    status = worktree = None
-    for c in parent["calls"]:
-        if c["name"] != "Bash" or c["epoch"] is None or c["epoch"] <= run["epoch"]:
-            continue
-        cmd = c["input"].get("command") or ""
-        has_s, has_w = "git status" in cmd, "git worktree list" in cmd
-        if has_s and has_w:
-            status = worktree = "unknown"
-            continue
-        out = parent["results"].get(c["tool_use_id"])
-        if has_s:
-            status = _status_state(cmd, out)
-        elif has_w:
-            worktree = _worktree_state(out)
-    shown = "git status %s, git worktree list %s" % (status or "not run", worktree or "not run")
-    if "dirty" in (status, worktree):
-        return row("restore-clean", "journal", rec, shown, MISMATCH)
-    if status == "clean" and worktree == "clean":
-        return row("restore-clean", "journal", rec, shown, MATCH)
-    return row("restore-clean", "journal", rec, shown, CANNOT,
-               "clean needs both a readable git status and git worktree list after the last run")
-
-
-def _status_state(cmd, out):
-    if out is None:
-        return "unknown"
-    if "--porcelain" in cmd or re.search(r"git status\s+(?:\S+\s+)*-s\b", cmd):
-        return "clean" if not out.strip() else "dirty"
-    if "nothing to commit, working tree clean" in out:
-        return "clean"
-    if re.search(r"Changes (?:not staged|to be committed)|Untracked files", out):
-        return "dirty"
-    return "unknown"
-
-
-def _worktree_state(out):
-    if out is None:
-        return "unknown"
-    lines = [ln for ln in out.splitlines() if ln.strip()]
-    if not lines or any(not ln.startswith("/") for ln in lines):
-        return "unknown"
-    return "clean" if len(lines) == 1 else "dirty"
-
-
-def check_class_b(slots, bwhy, bpresent, runs, unknown):
-    readable = [p for _, p in runs if p is not None]
-    summary = _run_summary(runs)
+def check_class_b(slots, bwhy, bpresent, runs, notes):
+    shown = _runs_shown(runs)
     if not bpresent:
-        return row("class-b", "budget", None, summary, NOT_RECORDED, "no - Budget: line")
+        return row("class-b", "budget", None, shown, NOT_RECORDED, "no - Budget: line")
     if slots is None:
-        return row("class-b", "budget", None, summary, CANNOT, bwhy)
+        return row("class-b", "budget", None, shown, CANNOT, bwhy)
     raw = slots.get("mutation-survivors")
     if raw is None:
-        return row("class-b", "budget", None, summary, NOT_RECORDED, "no mutation-survivors slot")
+        return row("class-b", "budget", None, shown, NOT_RECORDED, "no mutation-survivors slot")
     if raw.startswith("n/a"):
-        if not runs and not unknown:
-            return row("class-b", "budget", raw, summary, MATCH)
-        if any(p["applied"] > 0 for p in readable):
-            return row("class-b", "budget", raw, summary, MISMATCH)
-        return row("class-b", "budget", raw, summary, CANNOT,
-                   "; ".join(unknown) or "a harness run's output is unreadable")
+        if any(r is not None and r["applied"] > 0 for r in runs):
+            return row("class-b", "budget", raw, shown, MISMATCH)
+        return row("class-b", "budget", raw, shown, CANNOT,
+                   "; ".join([NO_RUN_WHY] + notes) if not runs
+                   else "no readable run applied a mutation")
     n = budget_int(slots, "mutation-survivors")
     if n is None:
-        return row("class-b", "budget", raw, summary, CANNOT, "not a count")
-    if not runs:
-        if unknown or "no guard" in raw:
-            return row("class-b", "budget", raw, summary, CANNOT,
-                       "; ".join(unknown) or "the limit case (no guard added) is not a harness run")
-        return row("class-b", "budget", raw, summary, MISMATCH,
-                   "a survivor count and no transcript shows a run")
-    if len(readable) != len(runs):
-        return row("class-b", "budget", raw, summary, CANNOT, "a harness run's output is unreadable")
-    pairs = set((p["survivors"], p["groups"]) for p in readable)
-    if len(pairs) != 1:
-        return row("class-b", "budget", raw, summary, CANNOT,
-                   "harness runs disagree on the survivor count")
-    survivors, groups = pairs.pop()
+        return row("class-b", "budget", raw, shown, CANNOT, "not a count")
+    run, why = _single_run(runs, notes)
+    if run is None:
+        return row("class-b", "budget", raw, shown, CANNOT, why)
+    survivors, groups = run["survivors"], run["groups"]
     shown = "%d survivor(s) in %s group(s)" % (survivors, "?" if groups is None else groups)
     if groups is not None and survivors != groups and n in (survivors, groups):
         return row("class-b", "budget", raw, shown, CANNOT,
-                   "a repeated survivor is one finding: the count equals only one reading")
+                   "the engine calls a repeated survivor one signal, not N findings, and does "
+                   "not say which count mutation-survivors= carries")
     if n == survivors or (groups is not None and n == groups):
         return row("class-b", "budget", raw, shown, MATCH)
     return row("class-b", "budget", raw, shown, MISMATCH)
 
 
 def check_class_a(slots, bwhy, bpresent):
-    why = ("the acceptance verifier returns free text, ac-findings is cumulative across "
-           "rounds, and an asynchronous return may arrive outside the tool result")
     if not bpresent:
         return row("class-a", "budget", None, None, NOT_RECORDED, "no - Budget: line")
     if slots is None:
         return row("class-a", "budget", None, None, CANNOT, bwhy)
     if "ac-findings" not in slots:
         return row("class-a", "budget", None, None, NOT_RECORDED, "no ac-findings slot")
-    return row("class-a", "budget", slots["ac-findings"], None, CANNOT, why)
+    return row("class-a", "budget", slots["ac-findings"], None, CANNOT, CLASS_A_WHY)
 
 
 # ---------------------------------------------------------------- replicate
 
+def rollup(checks):
+    """-> {kind: verdict}: any mismatch, else any cannot tell, else any match, else not recorded."""
+    out = {}
+    for k in KINDS:
+        vs = [c["verdict"] for c in checks if c["kind"] == k]
+        out[k] = next((v for v in (MISMATCH, CANNOT, MATCH) if v in vs), NOT_RECORDED)
+    return out
+
+
 def check_replicate(arm, rdir):
     rdir = pathlib.Path(rdir)
     base = {"replicate": rdir.name, "arm": arm, "plugin_commit": None}
+    checks = _checks(rdir, base)
+    return dict(base, checks=checks, rollup=rollup(checks))
+
+
+def _checks(rdir, base):
     try:
         env = json.loads((rdir / "environment.json").read_text())
         if not isinstance(env, dict):
             raise ValueError("not an object")
     except (OSError, ValueError) as exc:
-        return dict(base, checks=all_cannot_tell("environment.json unreadable: %s" % exc))
+        return all_cannot_tell("environment.json unreadable: %s" % exc)
     commit = env.get("plugin_commit")
     base["plugin_commit"] = commit if isinstance(commit, str) else None
     try:
@@ -792,24 +728,22 @@ def check_replicate(arm, rdir):
         parent, every = read_all(pdir)
         counted = review_launches.count(rdir)
     except (replicate.Refused, OSError, ValueError) as exc:
-        return dict(base, checks=all_cannot_tell("transcripts not read: %s" % exc))
-    validated = base["plugin_commit"] in review_launches.VALIDATED_COMMITS
+        return all_cannot_tell("transcripts not read: %s" % exc)
     launches = (counted["review_rounds"], counted["review_rounds_reason"])
 
-    journal, jwhy, _ = read_journal(rdir)
+    journal, jwhy = read_journal(rdir)
     slots, bwhy, bpresent = (parse_budget(journal) if journal is not None
                              else (None, jwhy, True))
     stop, swhy, spresent = read_stop_rounds(rdir)
-    runs, unknown = harness_runs(every)
+    runs, notes = harness_runs(every)
 
-    checks = []
-    checks += check_architect(journal, jwhy, parent)
+    checks = [check_architect(journal, jwhy, parent)]
     checks += check_rounds(journal, jwhy, slots, bwhy, bpresent, stop, swhy, spresent, launches)
-    checks += check_ranges(journal, jwhy, parent, launches, validated)
-    checks += check_restore(journal, jwhy, parent, runs, unknown)
-    checks.append(check_class_b(slots, bwhy, bpresent, runs, unknown))
+    checks += check_ranges(journal, jwhy)
+    checks += check_restore(journal, jwhy, runs, notes)
+    checks.append(check_class_b(slots, bwhy, bpresent, runs, notes))
     checks.append(check_class_a(slots, bwhy, bpresent))
-    return dict(base, checks=checks)
+    return checks
 
 
 def parse_replicate(spec):
@@ -836,12 +770,16 @@ def report(specs):
     arms = {}
     for r in rows:
         a = arms.setdefault(r["arm"], {"replicates": 0, "with_mismatch": 0,
+                                       "with_cannot_tell_no_mismatch": 0,
                                        "kinds": {k: {v: 0 for v in VERDICTS} for k in KINDS}})
         a["replicates"] += 1
-        if any(c["verdict"] == MISMATCH for c in r["checks"]):
+        verdicts = set(r["rollup"].values())
+        if MISMATCH in verdicts:
             a["with_mismatch"] += 1
-        for c in r["checks"]:
-            a["kinds"][c["kind"]][c["verdict"]] += 1
+        elif CANNOT in verdicts:
+            a["with_cannot_tell_no_mismatch"] += 1
+        for k, v in r["rollup"].items():
+            a["kinds"][k][v] += 1
     return {"replicates": rows, "arms": arms}
 
 
@@ -863,17 +801,19 @@ def render(rep):
                 line += "  (%s)" % c["reason"]
             out.append(line)
     out.append("")
-    out.append("By arm (checks per kind: match / mismatch / cannot tell / not recorded):")
+    out.append("By arm, in replicates (each replicate's checks roll up to one verdict per kind: "
+               "any mismatch, else any cannot tell, else any match, else not recorded).")
+    out.append("Per kind: match / mismatch / cannot tell / not recorded.")
     for arm, a in sorted(rep["arms"].items()):
-        out.append("  %s: %d replicate(s), %d with at least one mismatch"
-                   % (arm, a["replicates"], a["with_mismatch"]))
+        out.append("  %s: %d replicate(s); %d with at least one mismatch; %d with a cannot "
+                   "tell and no mismatch" % (arm, a["replicates"], a["with_mismatch"],
+                                             a["with_cannot_tell_no_mismatch"]))
         for k in KINDS:
             n = a["kinds"][k]
             out.append("    %-19s %d / %d / %d / %d" % (k, n[MATCH], n[MISMATCH], n[CANNOT],
                                                        n[NOT_RECORDED]))
     out.append("")
-    out.append("Budget-sourced records are not recorded by construction at R1's endpoint "
-               "(written at step 12). This report decides nothing about admissibility.")
+    out.append("This report decides nothing about admissibility.")
     return "\n".join(out) + "\n"
 
 
