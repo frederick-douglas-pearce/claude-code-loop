@@ -134,9 +134,9 @@ delegated fixes: a delegated fix whose prompt does not carry the mandate, as in
 the control arm or at 0.6.0, is never counted here, and a brief that carries
 the mandate and also matches `FINDER` or `RECHECK` is listed as `unclassified`
 and not counted. So a `0` never means that no fix was delegated. It is `null`
-for a commit outside `VALIDATED_COMMITS`. If the hook is unset (`FIX_AGENT = None`), it is
-`null` with the label "not established", never `0`, because zero matches
-against an unset signature is not a count.
+for a commit outside `VALIDATED_COMMITS`. If the hook is unset
+(`FIX_AGENT = None`), it is `null` with the label "not established", never `0`,
+because zero matches against an unset signature is not a count.
 
 What this script does not do
 ----------------------------
