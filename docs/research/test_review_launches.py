@@ -271,9 +271,15 @@ class FixAgent(Fixture):
                 self.assertEqual(RL.classify({"prompt": p}), ("unclassified", []))
 
     def test_no_string_prompt_is_not_a_fix_agent(self):
-        for inp in ({}, {"prompt": None}, {"prompt": 5}, "x"):
+        for inp in ({}, {"prompt": None}, {"prompt": 5}, "x",
+                    {"prompt": list(RL.MANDATE_LITERALS)}):
             with self.subTest(inp=inp):
                 self.assertFalse(RL.is_fix_agent(inp))
+
+    def test_the_match_is_case_sensitive(self):
+        p = FIX_AGENT_P.replace("Spawn nothing.", "spawn nothing.")
+        self.assertNotIn("Spawn nothing.", p)
+        self.assertFalse(RL.is_fix_agent({"prompt": p}))
 
     def test_mandate_in_a_finder_prompt_is_named_not_counted(self):
         self.assertEqual(RL.classify({"prompt": FINDER_P + " " + MANDATE}),
