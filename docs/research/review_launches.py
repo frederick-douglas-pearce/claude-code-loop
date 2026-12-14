@@ -70,9 +70,7 @@ role (`:1121`), and no sentence there fixes what that prompt carries. A control
 delegated fix can therefore be counted as `finder`, `recheck` or `unclassified`,
 whatever it is. A compliant treatment fix-agent brief carries the finder's own
 words, so it can also match `FINDER` or `RECHECK` and be listed as
-`unclassified` with its matches named. Both cases are read by hand, under
-`r1-preregistration.md` section 9, rule (l): a control replicate with any
-re-check, and a treatment replicate whose unclassified list names matches.
+`unclassified` with its matches named.
 
 The signatures were checked at plan time against all 25 launches of the six
 re-pilot replicates (3 of 3 re-checks and 12 of 12 finders matched, and no other
@@ -107,8 +105,7 @@ when any of these holds:
   than `Read`, `Grep` or `Glob` (a fix landed, so the later finders may be a
   second round);
 * a re-check preceded, after the last finder, by a launch that is neither a
-  finder nor a fix agent: a downstream re-arm, or a delegated fix whose prompt
-  does not carry the treatment's mandate. A delegated fix the signatures count
+  finder nor a fix agent. A delegated fix the signatures count
   as a finder or a re-check does not reach this rule (see *Fix delegation*
   above).
 
@@ -131,12 +128,13 @@ rule (`r1-preregistration.md` section 9, *Classification rules*):
   family, and one engine commit. `FIX_AGENT` is validated on none: it is stated
   from the treatment's text, and no replicate has run that text yet.
 
-`fix_agent` counts the spawns carrying the treatment's mandate, under the label
-"spawns carrying the cdc942d mandate". It is not a count of delegated fixes: a
-delegated fix whose prompt does not carry the mandate, as in the control arm or
-at 0.6.0, is never counted here, so a `0` never means that no fix was
-delegated. It is `null` for a commit
-outside `VALIDATED_COMMITS`. If the hook is unset (`FIX_AGENT = None`), it is
+`fix_agent` counts the launches that match `FIX_AGENT` and no other signature,
+under the label "spawns matching only the cdc942d mandate". It is not a count of
+delegated fixes: a delegated fix whose prompt does not carry the mandate, as in
+the control arm or at 0.6.0, is never counted here, and a brief that carries
+the mandate and also matches `FINDER` or `RECHECK` is listed as `unclassified`
+and not counted. So a `0` never means that no fix was delegated. It is `null`
+for a commit outside `VALIDATED_COMMITS`. If the hook is unset (`FIX_AGENT = None`), it is
 `null` with the label "not established", never `0`, because zero matches
 against an unset signature is not a count.
 
@@ -178,7 +176,7 @@ VALIDATED_COMMITS = {
         "hand-counted three of them",
 }
 
-FIX_LABEL = "spawns carrying the cdc942d mandate"
+FIX_LABEL = "spawns matching only the cdc942d mandate"
 
 # Two literals from the fix agent's mandate, which its brief carries verbatim
 # (cdc942d, phases/reviewing.md:317-328). Neither occurs under plugins/ at

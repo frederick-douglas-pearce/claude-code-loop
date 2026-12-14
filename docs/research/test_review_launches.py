@@ -301,7 +301,7 @@ class FixAgent(Fixture):
         self.write(self.control())
         r = self.report()
         self.assertEqual((r["fix_agent"], r["review_rounds"]), (0, 2))
-        self.assertEqual(r["fix_agent_label"], "spawns carrying the cdc942d mandate")
+        self.assertEqual(r["fix_agent_label"], "spawns matching only the cdc942d mandate")
 
     def test_control_shaped_delegated_fix_nulls_rounds(self):
         self.write([rec(1, launch("f1", FINDER_P)), rec(10, launch("x1", FIX_P)),
@@ -336,7 +336,7 @@ class FixAgent(Fixture):
         with contextlib.redirect_stdout(out):
             RL.main([str(self.rdir)])
         (line,) = [l for l in out.getvalue().splitlines() if "fix-agent" in l]
-        self.assertEqual(line.strip(), "fix-agent spawns: 0 (spawns carrying the cdc942d mandate)")
+        self.assertEqual(line.strip(), "fix-agent spawns: 0 (spawns matching only the cdc942d mandate)")
 
     def test_text_never_prints_zero_for_an_unset_hook(self):
         self.write(self.control())
