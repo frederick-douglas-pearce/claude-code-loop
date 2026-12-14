@@ -72,18 +72,18 @@ whatever it is. A compliant treatment fix-agent brief carries the finder's own
 words, so it can also match `FINDER` or `RECHECK` and be listed as
 `unclassified` with its matches named.
 
-The signatures were checked at plan time against all 25 launches of the six
-re-pilot replicates (3 of 3 re-checks and 12 of 12 finders matched, and no other
-launch did). They were hand-counted on `rp2-h1`, `rp-m1` and `rp-h1` (#393's
-PR). `VALIDATED_COMMITS` names the engine commit they hold for. A replicate whose
-`environment.json` records any other `plugin_commit`, or none, gets `null` for
-`finder`, `recheck`, `fix_agent` and `review_rounds`, and its launches are still
-listed with the kind each signature gave. Add a commit only after a hand count
-on a replicate that ran it. Both of R1's arm commits fail closed until then. A
-hand count on a control replicate validates `RECHECK` and `FINDER` only: the
-control carries no mandate, so only a treatment replicate's hand count can
-validate `FIX_AGENT`, and that count has to confirm the orchestrator quoted the
-mandate verbatim.
+`RECHECK` and `FINDER` were checked at plan time against all 25 launches of the
+six re-pilot replicates (3 of 3 re-checks and 12 of 12 finders matched, and no
+other launch did). They were hand-counted on `rp2-h1`, `rp-m1` and `rp-h1`
+(#393's PR). `VALIDATED_COMMITS` names the engine commit they hold for. A
+replicate whose `environment.json` records any other `plugin_commit`, or none,
+gets `null` for `finder`, `recheck`, `fix_agent` and `review_rounds`, and its
+launches are still listed with the kind each signature gave. Add a commit only
+after a hand count on a replicate that ran it. Both of R1's arm commits fail
+closed until then. A hand count on a control replicate validates `RECHECK` and
+`FINDER` only: the control carries no mandate, so only a treatment replicate's
+hand count can validate `FIX_AGENT`, and that count has to confirm the
+orchestrator quoted the mandate verbatim.
 
 Rounds
 ------
@@ -104,10 +104,9 @@ when any of these holds:
 * between the first and last finder launch, the parent called any tool other
   than `Read`, `Grep` or `Glob` (a fix landed, so the later finders may be a
   second round);
-* a re-check preceded, after the last finder, by a launch that is neither a
-  finder nor a fix agent. A delegated fix the signatures count
-  as a finder or a re-check does not reach this rule (see *Fix delegation*
-  above).
+* a re-check preceded, after the last finder, by a launch classified as neither
+  a finder nor a fix agent. A delegated fix the signatures count as a finder or
+  a re-check does not reach this rule (see *Fix delegation* above).
 
 Limits. These shapes are not detected. How they are read is a classification
 rule (`r1-preregistration.md` section 9, *Classification rules*):
@@ -299,8 +298,8 @@ def review_rounds(timeline, commit, unparseable=0, sends=0):
             return None, "a finder launch after a re-check (a replayed round 1)"
         between = kinds[before[-1] + 1:r]
         if any(k not in ("finder", "fix_agent") for k in between):
-            return None, ("a re-check preceded, after the last finder, by a launch that is "
-                          "neither a finder nor a fix agent")
+            return None, ("a re-check preceded, after the last finder, by a launch "
+                          "classified as neither a finder nor a fix agent")
     if finders and finders[-1] - finders[0] + 1 != len(finders):
         return None, "finder launches are split by another launch"
     fpos = [i for i, k in enumerate(allk) if k == "finder"]
