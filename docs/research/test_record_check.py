@@ -724,7 +724,7 @@ class AcceptanceGuards(Base):
 
     def test_text_output_without_its_exit_line_is_unreadable(self):
         self.journal(REC)
-        cut = TEXT_REPORT[:TEXT_REPORT.index("exit")]
+        cut = TEXT_REPORT[:TEXT_REPORT.rindex("exit")]
         self.parent(*harness(10, "h1", out=cut))
         c = self.one("restore-counts")
         self.assertEqual(c["verdict"], "cannot tell")
