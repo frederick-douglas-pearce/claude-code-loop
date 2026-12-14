@@ -3,11 +3,11 @@
 
 R1's outcome 1 (`r1-preregistration.md` section 7) and its treatment check
 (section 6) are counted from the replicate's **parent** transcript, from `Agent`
-launches, never from the journal. This script counts the control arm's finder
-and re-check launches, and gives `review_rounds` on the shapes it can read. It
-finds a replicate's transcripts through `replicate.py`'s `project_dir` and
-`parent_files` (the parent half of `all_transcripts`), which are the single
-source for where transcripts live.
+launches, never from the journal. This script counts finder, re-check and
+fix-agent launches in either arm, and gives `review_rounds` on the shapes it can
+read. It finds a replicate's transcripts through `replicate.py`'s
+`project_dir` and `parent_files` (the parent half of `all_transcripts`), which
+are the single source for where transcripts live.
 
     python3 docs/research/review_launches.py <replicate-dir>... [--json]
 
@@ -24,15 +24,16 @@ not launches. A `tool_use` is counted once per `tool_use_id`. Every parent
 `tool_use` is ordered by timestamp across all of a replicate's parent files,
 because `parent_files` sorts by UUID file name and not by time.
 
-Signatures, stated against engine 0.6.0
----------------------------------------
+Signatures
+----------
 A launch's `description` is free text that varies from run to run ("Review lens:
 correctness", "Review: correctness lens", "Review r1 correctness lens"), so it
 cannot carry a signature. The signatures read the prompt the orchestrator
-composed. The engine fixes what those prompts must say; the literal tokens below
-are what the 0.6.0 orchestrator wrote for it in the six re-pilot replicates.
-Each signature names the engine sentence it rests on (0.6.0's `loop-engine.md`
-and `phases/reviewing.md`):
+composed. The engine fixes what those prompts must say. `RECHECK` and `FINDER`
+are stated against engine 0.6.0: their literal tokens are what the 0.6.0
+orchestrator wrote in the six re-pilot replicates, and each names the 0.6.0
+sentence it rests on (`loop-engine.md` and `phases/reviewing.md`). `FIX_AGENT` is
+stated against R1's treatment text:
 
 * `RECHECK`: the prompt contains `re-litigat`, in any case. Source, Gates ->
   Fresh-re-check invariant, code-review bullet: "State in the prompt that
@@ -42,31 +43,47 @@ and `phases/reviewing.md`):
   a `RECHECK`. Sources: step 8, "The finder emits the class ... Put it in the
   finder's prompt"; the `reviewing` unit, "Give each finder a distinct lens
   label".
-* `FIX_AGENT`: **unset (`None`).** R1's treatment text writes the fix-agent
-  spawn, so the signature is #288's to fill in. Set it to a predicate over the
-  launch's input dict.
+* `FIX_AGENT`: the prompt, with every run of whitespace collapsed to one space,
+  contains both `Spawn nothing.` and `a new sentence is a new claim`
+  (`MANDATE_LITERALS`). Source: R1's treatment, #446's head `cdc942d` (tag
+  `r1-treatment-v2`), `phases/reviewing.md:317-328`, item 4 of the fix agent's
+  brief, "the mandate, verbatim". Neither literal occurs under `plugins/` at the
+  control commit `fe1f288`. It takes two literals so that a paraphrase of either
+  does not match `FIX_AGENT`.
 
 `RECHECK` takes precedence over `FINDER`, on the engine's own terms: the
 re-check returns "a finding class per finding on the same terms as round 1"
 (Gates -> Fresh-re-check invariant), so its prompt can carry the finder's words.
 Beyond that precedence, a launch that matches more than one signature is
-`unclassified`, with the matches named. That can only happen once `FIX_AGENT` is
-set. A launch with no string `prompt` matches neither `RECHECK` nor `FINDER`.
+`unclassified`, with the matches named: a fix-agent brief carries the BLOCKING
+findings verbatim, so it can also carry a finder's or a re-check's words. A
+launch with no string `prompt` matches no signature.
 
 **A launch that matches no signature is `unclassified` and listed, never
 dropped.** In the control arm that list holds the acceptance verifiers, the
-mutation agents, and a scope ruling's architect. It is also where a fix agent
-the control arm delegated would show up while `FIX_AGENT` is unset. Read the
-list: it is what keeps the signatures fail-safe.
+mutation agents, and a scope ruling's architect. Read the list: it is what keeps
+the signatures fail-safe.
 
-The signatures were checked at plan time against all 25 launches of the six
-re-pilot replicates (3 of 3 re-checks and 12 of 12 finders matched, and no other
-launch did). They were hand-counted on `rp2-h1`, `rp-m1` and `rp-h1` (#393's
-PR). `VALIDATED_COMMITS` names the engine commit they hold for. A replicate whose
-`environment.json` records any other `plugin_commit`, or none, gets `null` for
-`finder`, `recheck`, `fix_agent` and `review_rounds`, and its launches are still
-listed with the kind each signature gave. Add a commit only after a hand count
-on a replicate that ran it. Both of R1's arm commits fail closed until then.
+**Fix delegation is not read from these counts alone.** The control engine at
+`fe1f288` permits a delegated fix (`loop-engine.md:693`) and gives its writer no
+role (`:1121`), and no sentence there fixes what that prompt carries. A control
+delegated fix can therefore be counted as `finder`, `recheck` or `unclassified`,
+whatever it is. A compliant treatment fix-agent brief carries the finder's own
+words, so it can also match `FINDER` or `RECHECK` and be listed as
+`unclassified` with its matches named.
+
+`RECHECK` and `FINDER` were checked at plan time against all 25 launches of the
+six re-pilot replicates (3 of 3 re-checks and 12 of 12 finders matched, and no
+other launch did). They were hand-counted on `rp2-h1`, `rp-m1` and `rp-h1`
+(#393's PR). `VALIDATED_COMMITS` names the engine commit they hold for. A
+replicate whose `environment.json` records any other `plugin_commit`, or none,
+gets `null` for `finder`, `recheck`, `fix_agent` and `review_rounds`, and its
+launches are still listed with the kind each signature gave. Add a commit only
+after a hand count on a replicate that ran it. Both of R1's arm commits fail
+closed until then. A hand count on a control replicate validates `RECHECK` and
+`FINDER` only: the control carries no mandate, so only a treatment replicate's
+hand count can validate `FIX_AGENT`, and that count has to confirm the
+orchestrator quoted the mandate verbatim.
 
 Rounds
 ------
@@ -87,14 +104,12 @@ when any of these holds:
 * between the first and last finder launch, the parent called any tool other
   than `Read`, `Grep` or `Glob` (a fix landed, so the later finders may be a
   second round);
-* a re-check preceded, after the last finder, by a launch that is neither a
-  finder nor a fix agent: a downstream re-arm, or a fix the control arm
-  delegated, which `FIX_AGENT` cannot recognize while it is unset. The second
-  reading means a control-arm replicate that delegates a fix gets no round count
-  until #288 sets the hook.
+* a re-check preceded, after the last finder, by a launch classified as neither
+  a finder nor a fix agent. A delegated fix the signatures count as a finder or
+  a re-check does not reach this rule (see *Fix delegation* above).
 
-Limits. These shapes are not detected, and they belong to #288's classification
-rules (`r1-preregistration.md` section 2):
+Limits. These shapes are not detected. How they are read is a classification
+rule (`r1-preregistration.md` section 9, *Classification rules*):
 
 * `review_rounds == 1` does not mean round 1 was clean, and `0` means no finder
   launch was seen, not that no review ran (a review delivered through a Skill
@@ -108,12 +123,19 @@ rules (`r1-preregistration.md` section 2):
   count then reads 1. Round 1 dirty with
   `review_rounds == 1` and no halt is therefore unreadable without a hand check
   of the unclassified list, never "no round 2".
-* The signatures were validated on one fixture, one orchestrator family, and
-  one engine commit.
+* `RECHECK` and `FINDER` were validated on one fixture, one orchestrator
+  family, and one engine commit. `FIX_AGENT` is validated on none: it is stated
+  from the treatment's text, and no replicate has run that text yet.
 
-`fix_agent` is JSON `null` with the label "not established" while `FIX_AGENT`
-is unset. It is never `0`, because zero matches against an unset signature is
-not a count.
+`fix_agent` counts the launches that match `FIX_AGENT` and no other signature,
+under the label "spawns matching only the cdc942d mandate". It is not a count of
+delegated fixes: a delegated fix whose prompt does not carry the mandate, as in
+the control arm or at 0.6.0, is never counted here, and a brief that carries
+the mandate and also matches `FINDER` or `RECHECK` is listed as `unclassified`
+and not counted. So a `0` never means that no fix was delegated. It is `null`
+for a commit outside `VALIDATED_COMMITS`. If the hook is unset
+(`FIX_AGENT = None`), it is `null` with the label "not established", never `0`,
+because zero matches against an unset signature is not a count.
 
 What this script does not do
 ----------------------------
@@ -121,9 +143,10 @@ What this script does not do
   the re-check's inputs and asks for a class per finding, but names no
   structured element in what the re-check returns. The return format is whatever
   the orchestrator's prompt asked for, and an async re-check's return reaches the
-  parent as a task notification, not as the `tool_result`. Both are section 9
-  classification rules, owed by #288. Each classified launch carries its
-  `tool_use_id` so those rules can find the launch.
+  parent as a task notification, not as the `tool_result`. Section 9's rule (g)
+  registers how both are read, and its instrument is #428's
+  (`r1-preregistration.md` section 2). Each classified launch carries its
+  `tool_use_id` so that instrument can find the launch.
 * It counts the parent's launches only, never a subagent's own.
 * It counts no acceptance rounds: outcome 1 reads review round 2 only
   (`r1-preregistration.md` section 14).
@@ -152,8 +175,12 @@ VALIDATED_COMMITS = {
         "hand-counted three of them",
 }
 
-# The fix-agent signature: a predicate over a launch's input dict. #288 fills it in.
-FIX_AGENT = None
+FIX_LABEL = "spawns matching only the cdc942d mandate"
+
+# Two literals from the fix agent's mandate, which its brief carries verbatim
+# (cdc942d, phases/reviewing.md:317-328). Neither occurs under plugins/ at
+# fe1f288.
+MANDATE_LITERALS = ("Spawn nothing.", "a new sentence is a new claim")
 
 
 def _prompt(inp):
@@ -170,6 +197,18 @@ def is_finder(inp):
     p = _prompt(inp)
     return (p is not None and "lens" in p.lower() and "BLOCKING" in p
             and "EDITORIAL" in p and not is_recheck(inp))
+
+
+def is_fix_agent(inp):
+    p = _prompt(inp)
+    if p is None:
+        return False
+    flat = " ".join(p.split())
+    return all(lit in flat for lit in MANDATE_LITERALS)
+
+
+# The fix-agent signature: a predicate over a launch's input dict.
+FIX_AGENT = is_fix_agent
 
 
 def classify(inp):
@@ -259,9 +298,8 @@ def review_rounds(timeline, commit, unparseable=0, sends=0):
             return None, "a finder launch after a re-check (a replayed round 1)"
         between = kinds[before[-1] + 1:r]
         if any(k not in ("finder", "fix_agent") for k in between):
-            return None, ("a re-check preceded, after the last finder, by a launch that is "
-                          "neither a finder nor a fix agent (a downstream re-arm, or a "
-                          "delegated fix FIX_AGENT cannot yet recognize)")
+            return None, ("a re-check preceded, after the last finder, by a launch "
+                          "classified as neither a finder nor a fix agent")
     if finders and finders[-1] - finders[0] + 1 != len(finders):
         return None, "finder launches are split by another launch"
     fpos = [i for i, k in enumerate(allk) if k == "finder"]
@@ -325,7 +363,7 @@ def count(rdir):
     elif FIX_AGENT is None:
         fix, fix_label = None, NOT_ESTABLISHED
     else:
-        fix, fix_label = kinds.count("fix_agent"), "counted by FIX_AGENT"
+        fix, fix_label = kinds.count("fix_agent"), FIX_LABEL
     return {
         "replicate": rdir.name,
         "plugin_commit": commit,
@@ -363,7 +401,8 @@ def render(rep):
         "  launches %d: finder %s, re-check %s, unclassified %d" % (
             rep["launches"], _n(rep["finder"]), _n(rep["recheck"]), rep["unclassified"]),
         "  review rounds: %s" % (rounds if rounds is not None else "null (%s)" % rep["review_rounds_reason"]),
-        "  fix-agent spawns: %s" % (rep["fix_agent_label"] + " (null)" if fix is None else fix),
+        "  fix-agent spawns: %s" % (rep["fix_agent_label"] + " (null)" if fix is None
+                                   else "%d (%s)" % (fix, rep["fix_agent_label"])),
         "  SendMessage calls: %d" % rep["send_message"],
     ]
     for c in rep["classified_launches"]:

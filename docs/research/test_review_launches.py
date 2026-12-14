@@ -9,10 +9,13 @@ Every transcript here is written by the test; nothing reads a real replicate. Th
 cases pin the mechanism: what a launch is (assistant records only, against
 replays and other record types; sidechain records skipped; one per
 `tool_use_id`, within and across files; ordered by time across parent files),
-each term of the two signatures and the re-check's precedence over the finder,
-that an unmatched launch is listed and never dropped, that the fix-agent count
-is `null` and "not established" while the hook is unset and never `0`, and that
-each shape the docstring lists as unreadable gives `null` with a reason.
+each term of the finder and re-check signatures and the re-check's precedence
+over the finder, the real fix-agent signature (both mandate literals, each
+needed, matched across a line break inside it, and named alongside a finder or
+re-check match rather than counted), that an unmatched launch is listed and
+never dropped, that the fix-agent count is `null` and "not established" if the
+hook is unset and never `0`, and that each shape the docstring lists as
+unreadable gives `null` with a reason.
 
     python3 docs/research/test_review_launches.py
 """
@@ -43,6 +46,24 @@ RECHECK_P = ("You are a fresh READ-ONLY re-checker (finding-id lens label: `rech
              "Classify each finding BLOCKING or EDITORIAL.")
 AC_P = "You are a fresh, read-only acceptance verifier. State met/not-met per criterion."
 FIX_P = "Apply these review fixes in your own worktree copy and report the diff."
+# Item 4 of the treatment's fix-agent brief, as cdc942d's phases/reviewing.md:317-328
+# wraps it (the mandate the brief carries verbatim).
+MANDATE = """*A finding that turns on a claim \u2014 false, stale, unresolvable,
+   self-contradictory, or misdescribing what it sits on \u2014 is fixed by deleting the smallest clause
+   that carries the claim, by substituting a value you reproduced in this tree, or by a mechanical
+   re-wrap; if you cannot tell whether a finding turns on a claim, it does. Compose no new
+   sentence: a new sentence is a new claim and enters review unverified. A claim you cannot verify
+   in the tree is deleted, not reworded; a hedge is not a defect, and is never resolved into an
+   assertion. Fix a stale term at every site repo-wide \u2014 enumerate them first \u2014 not at the one site
+   a finding names. Where a claim is load-bearing and cannot be deleted, or the finding is wrong
+   because the claim is true, DECLINE and say what you reproduced; if you cannot tell whether a
+   claim is load-bearing, it is. A behavior defect is fixed in code, with no new prose claim beside
+   it and never by weakening a test. Grep for inbound references before deleting. Touch nothing no
+   finding reaches. Commit nothing. Spawn nothing.*"""
+FIX_AGENT_P = ("You are the fix agent for review round 1. First check out 0123abc detached "
+               "and print `git rev-parse HEAD`.\nFindings (verbatim):\n"
+               "- r1.correctness.1 (BLOCKING) README.md:12: the claim is stale.\n"
+               "Mandate: " + MANDATE)
 
 
 def ts(sec):
@@ -129,7 +150,7 @@ class Counting(Fixture):
         self.assertEqual(u["prompt_head"], "x" * 100 + "0123456789abcdefghij")
 
     def test_two_signatures_is_unclassified(self):
-        # The realistic #288 shape: a fix-agent signature that also matches a
+        # The realistic shape: a fix-agent signature that also matches a
         # finder prompt. Neither count may take it.
         with mock.patch.object(RL, "FIX_AGENT", lambda inp: "BLOCKING" in (inp.get("prompt") or "")):
             self.write([rec(1, launch("f1", FINDER_P))])
@@ -225,47 +246,111 @@ class Counting(Fixture):
 
 
 class FixAgent(Fixture):
-    def test_unset_hook_is_null_never_zero(self):
-        for records in ([], self.control()):
-            with self.subTest(launches=len(records)):
-                self.write(records)
-                r = self.report()
-                self.assertIsNone(r["fix_agent"])
-                self.assertNotEqual(r["fix_agent"], 0)
-                self.assertEqual(r["fix_agent_label"], "not established")
+    def test_the_hook_is_the_mandate_signature(self):
+        self.assertIs(RL.FIX_AGENT, RL.is_fix_agent)
+        self.assertEqual(RL.classify({"prompt": FIX_AGENT_P}), ("fix_agent", ["fix_agent"]))
 
-    def test_json_carries_null_and_the_label(self):
+    def test_a_line_break_inside_each_literal_still_matches(self):
+        p = (FIX_AGENT_P.replace("a new sentence is a new claim", "a new sentence is a new\n   claim")
+             .replace("Spawn nothing.", "Spawn\n   nothing."))
+        for lit in RL.MANDATE_LITERALS:
+            self.assertNotIn(lit, p)  # only a whitespace collapse can find it
+        self.assertEqual(RL.classify({"prompt": p}), ("fix_agent", ["fix_agent"]))
+
+    def test_the_mandates_closing_asterisk_is_kept(self):
+        self.assertTrue(FIX_AGENT_P.endswith("Spawn nothing.*"))
+        self.assertTrue(RL.is_fix_agent({"prompt": FIX_AGENT_P}))
+
+    def test_each_literal_is_needed(self):
+        for lit, para in (("Spawn nothing.", "Spawn no agents."),
+                          ("a new sentence is a new claim", "new sentences are new claims")):
+            with self.subTest(dropped=lit):
+                p = FIX_AGENT_P.replace(lit, para)
+                self.assertNotIn(lit, p)
+                self.assertFalse(RL.is_fix_agent({"prompt": p}))
+                self.assertEqual(RL.classify({"prompt": p}), ("unclassified", []))
+
+    def test_no_string_prompt_is_not_a_fix_agent(self):
+        for inp in ({}, {"prompt": None}, {"prompt": 5}, "x",
+                    {"prompt": list(RL.MANDATE_LITERALS)}):
+            with self.subTest(inp=inp):
+                self.assertFalse(RL.is_fix_agent(inp))
+
+    def test_the_match_is_case_sensitive(self):
+        p = FIX_AGENT_P.replace("Spawn nothing.", "spawn nothing.")
+        self.assertNotIn("Spawn nothing.", p)
+        self.assertFalse(RL.is_fix_agent({"prompt": p}))
+
+    def test_mandate_in_a_finder_prompt_is_named_not_counted(self):
+        self.assertEqual(RL.classify({"prompt": FINDER_P + " " + MANDATE}),
+                         ("unclassified", ["finder", "fix_agent"]))
+
+    def test_mandate_in_a_recheck_prompt_is_named_not_counted(self):
+        self.write([rec(1, launch("f1", FINDER_P)),
+                    rec(30, launch("r1", RECHECK_P + " " + MANDATE))])
+        r = self.report()
+        self.assertEqual((r["recheck"], r["fix_agent"], r["unclassified"]), (0, 0, 1))
+        self.assertEqual(r["unclassified_launches"][0]["matches"], ["recheck", "fix_agent"])
+
+    def test_dirty_round_with_a_fix_agent_spawn(self):
+        self.write([rec(1, launch("f1", FINDER_P), launch("f2", FINDER_P)),
+                    rec(10, launch("x1", FIX_AGENT_P, "Fix agent round 1")),
+                    rec(30, launch("r1", RECHECK_P))])
+        r = self.report()
+        self.assertEqual((r["finder"], r["fix_agent"], r["recheck"], r["unclassified"]), (2, 1, 1, 0))
+        self.assertEqual(r["review_rounds"], 2)
+        self.assertEqual(r["fix_agent_label"], RL.FIX_LABEL)
+        self.assertEqual([c["kind"] for c in r["classified_launches"]],
+                         ["finder", "finder", "fix_agent", "recheck"])
+
+    def test_dirty_round_without_a_fix_agent_spawn(self):
+        self.write(self.control())
+        r = self.report()
+        self.assertEqual((r["fix_agent"], r["review_rounds"]), (0, 2))
+        self.assertEqual(r["fix_agent_label"], "spawns matching only the cdc942d mandate")
+
+    def test_control_shaped_delegated_fix_nulls_rounds(self):
+        self.write([rec(1, launch("f1", FINDER_P)), rec(10, launch("x1", FIX_P)),
+                    rec(30, launch("r1", RECHECK_P))])
+        r = self.report()
+        self.assertEqual((r["fix_agent"], r["unclassified"]), (0, 1))
+        self.assertIsNone(r["review_rounds"])
+        self.assertIn("neither a finder nor a fix agent", r["review_rounds_reason"])
+
+    def test_unset_hook_is_null_never_zero(self):
+        with mock.patch.object(RL, "FIX_AGENT", None):
+            for records in ([], self.control()):
+                with self.subTest(launches=len(records)):
+                    self.write(records)
+                    r = self.report()
+                    self.assertIsNone(r["fix_agent"])
+                    self.assertNotEqual(r["fix_agent"], 0)
+                    self.assertEqual(r["fix_agent_label"], "not established")
+
+    def test_json_carries_the_count_and_the_label(self):
         self.write(self.control())
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(RL.main([str(self.rdir), "--json"]), 0)
         (rep,) = json.loads(out.getvalue())
-        self.assertIn("fix_agent", rep)
-        self.assertIsNone(rep["fix_agent"])
-        self.assertEqual(rep["fix_agent_label"], "not established")
+        self.assertEqual(rep["fix_agent"], 0)
+        self.assertEqual(rep["fix_agent_label"], RL.FIX_LABEL)
 
-    def test_text_never_prints_zero(self):
+    def test_text_prints_the_label_beside_the_count(self):
         self.write(self.control())
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             RL.main([str(self.rdir)])
         (line,) = [l for l in out.getvalue().splitlines() if "fix-agent" in l]
+        self.assertEqual(line.strip(), "fix-agent spawns: 0 (spawns matching only the cdc942d mandate)")
+
+    def test_text_never_prints_zero_for_an_unset_hook(self):
+        self.write(self.control())
+        out = io.StringIO()
+        with mock.patch.object(RL, "FIX_AGENT", None), contextlib.redirect_stdout(out):
+            RL.main([str(self.rdir)])
+        (line,) = [l for l in out.getvalue().splitlines() if "fix-agent" in l]
         self.assertEqual(line.strip(), "fix-agent spawns: not established (null)")
-
-    def test_set_hook_reports_a_true_zero(self):
-        with mock.patch.object(RL, "FIX_AGENT", lambda inp: False):
-            self.write(self.control())
-            r = self.report()
-        self.assertEqual(r["fix_agent"], 0)
-        self.assertEqual(r["fix_agent_label"], "counted by FIX_AGENT")
-
-    def test_set_hook_counts_and_may_sit_between_rounds(self):
-        with mock.patch.object(RL, "FIX_AGENT", lambda inp: "review fixes" in (inp.get("prompt") or "")):
-            self.write([rec(1, launch("f1", FINDER_P)), rec(10, launch("x1", FIX_P)),
-                        rec(30, launch("r1", RECHECK_P))])
-            r = self.report()
-        self.assertEqual((r["fix_agent"], r["review_rounds"], r["unclassified"]), (1, 2, 0))
-        self.assertNotEqual(r["fix_agent_label"], "not established")
 
 
 class NullRounds(Fixture):
@@ -300,10 +385,9 @@ class NullRounds(Fixture):
 
     def test_unvalidated_commit_nulls_fix_agent_even_with_the_hook_set(self):
         self.env("0" * 40)
-        with mock.patch.object(RL, "FIX_AGENT", lambda inp: "review fixes" in (inp.get("prompt") or "")):
-            self.write([rec(1, launch("f1", FINDER_P)), rec(10, launch("x1", FIX_P)),
-                        rec(30, launch("r1", RECHECK_P))])
-            r = self.report()
+        self.write([rec(1, launch("f1", FINDER_P)), rec(10, launch("x1", FIX_AGENT_P)),
+                    rec(30, launch("r1", RECHECK_P))])
+        r = self.report()
         self.assertIsNone(r["fix_agent"])
         self.assertEqual(r["fix_agent_label"], "not validated for this plugin_commit")
         self.assertEqual([c["kind"] for c in r["classified_launches"]],
@@ -366,7 +450,7 @@ class NullRounds(Fixture):
 
     def test_downstream_rearm_or_delegated_fix(self):
         self.assertNull([rec(1, launch("f1", FINDER_P)), rec(20, launch("a1", AC_P)),
-                         rec(30, launch("r1", RECHECK_P))], "a downstream re-arm, or a delegated fix")
+                         rec(30, launch("r1", RECHECK_P))], "neither a finder nor a fix agent")
 
     def test_split_finders(self):
         self.assertNull([rec(1, launch("f1", FINDER_P)), rec(20, launch("a1", AC_P)),
