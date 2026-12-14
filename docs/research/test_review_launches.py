@@ -150,7 +150,7 @@ class Counting(Fixture):
         self.assertEqual(u["prompt_head"], "x" * 100 + "0123456789abcdefghij")
 
     def test_two_signatures_is_unclassified(self):
-        # The realistic #288 shape: a fix-agent signature that also matches a
+        # The realistic shape: a fix-agent signature that also matches a
         # finder prompt. Neither count may take it.
         with mock.patch.object(RL, "FIX_AGENT", lambda inp: "BLOCKING" in (inp.get("prompt") or "")):
             self.write([rec(1, launch("f1", FINDER_P))])
@@ -304,13 +304,12 @@ class FixAgent(Fixture):
         self.assertEqual(r["fix_agent_label"], "spawns carrying the cdc942d mandate")
 
     def test_control_shaped_delegated_fix_nulls_rounds(self):
-        # A regression pin, not a test of the hook: it passed with the hook unset too.
         self.write([rec(1, launch("f1", FINDER_P)), rec(10, launch("x1", FIX_P)),
                     rec(30, launch("r1", RECHECK_P))])
         r = self.report()
         self.assertEqual((r["fix_agent"], r["unclassified"]), (0, 1))
         self.assertIsNone(r["review_rounds"])
-        self.assertIn("without the treatment's mandate", r["review_rounds_reason"])
+        self.assertIn("neither a finder nor a fix agent", r["review_rounds_reason"])
 
     def test_unset_hook_is_null_never_zero(self):
         with mock.patch.object(RL, "FIX_AGENT", None):
@@ -330,6 +329,14 @@ class FixAgent(Fixture):
         (rep,) = json.loads(out.getvalue())
         self.assertEqual(rep["fix_agent"], 0)
         self.assertEqual(rep["fix_agent_label"], RL.FIX_LABEL)
+
+    def test_text_prints_the_label_beside_the_count(self):
+        self.write(self.control())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            RL.main([str(self.rdir)])
+        (line,) = [l for l in out.getvalue().splitlines() if "fix-agent" in l]
+        self.assertEqual(line.strip(), "fix-agent spawns: 0 (spawns carrying the cdc942d mandate)")
 
     def test_text_never_prints_zero_for_an_unset_hook(self):
         self.write(self.control())
@@ -437,7 +444,7 @@ class NullRounds(Fixture):
 
     def test_downstream_rearm_or_delegated_fix(self):
         self.assertNull([rec(1, launch("f1", FINDER_P)), rec(20, launch("a1", AC_P)),
-                         rec(30, launch("r1", RECHECK_P))], "a downstream re-arm, or a delegated fix")
+                         rec(30, launch("r1", RECHECK_P))], "neither a finder nor a fix agent")
 
     def test_split_finders(self):
         self.assertNull([rec(1, launch("f1", FINDER_P)), rec(20, launch("a1", AC_P)),
