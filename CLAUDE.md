@@ -75,6 +75,22 @@ finding a leftover coverage claim in a sentence *adjacent* to the one just fixed
 authoring discipline, not a missing gate — the round caps forced escalation every time and worked,
 and none of this belongs in `loop-engine.md`, which consumers execute.
 
+## Vocabulary and plain language
+
+- **`docs/glossary.md` is the project glossary**: what each term means and how it reads to someone
+  who is not an engineer. It starts with the cost and model-selection research (replicates, arms,
+  strata, the R1 experiment), whose terms will one day have to reach the plugin's users. The `ba`
+  agent maintains it; the owner settles anything marked `proposed`. General dev-loop terms for PR
+  briefs live in `incubator/pr-brief/glossary.md`, and this file wins for any term both define.
+- **Every dev-loop plan opens with a plain value line from `ba`**, and so does its PR: one sentence
+  on who benefits and what they can now do, or no longer have to do, in glossary terms. A plan
+  that introduces or changes a term also carries `ba`'s glossary delta, applied in the same PR.
+  The loop's rules are `.claude/loop.config.md` §6 (adopted 2026-12-14).
+- **Not yet bound:** `ba` label specs and wording review, which claude-hook-validator and the vote
+  repo run. This repo has no reader-facing labels; port them when the cost and model-selection
+  work gains a surface for users (#410).
+- **Posts and announcements stay with `marketer`.** `ba` checks their terms against the glossary.
+
 ## Architecture — the three-layer split
 
 The load-bearing design is a strict separation between **generic engine**, **per-project bindings**,

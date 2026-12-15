@@ -2,9 +2,9 @@
 
 Per-project bindings for the supervised dev loop. `loop-engine.md` (the generic engine, bundled in
 the plugin) references every value below **by parameter name**; this file is the only surface a
-porting project edits. A non-matching (non-Python / non-`src/` / non-GitHub) project revises **all
-four sections** (parameters, architect triggers, source layout, security routing) — never the
-engine.
+porting project edits. A non-matching (non-Python / non-`src/` / non-GitHub) project revises **every
+section** (parameters, architect triggers, source layout, security routing, the Class B disposition,
+and the `ba` rules in §6, which name this repo's glossary) — never the engine.
 
 See `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/loop-engine.md` for the operating procedure and semantics.
 
@@ -223,7 +223,84 @@ config workaround.
 
 ---
 
-## 6. Findings — moved to the index
+## 6. Plain-language value line and glossary: the `ba` agent
+
+**Root `CLAUDE.md` → "Vocabulary and plain language" is the single source** for what the glossary
+is and who maintains it. This section binds the loop to it. The engine has no wording gate, so these
+rules ride on steps it already runs: the plan, the human plan gate, implementation, and the merge
+gate. Ported 2026-12-14 from claude-hook-validator's §6, cut to two of its pieces: the value line
+and the glossary delta. **Its label spec, code-review wording finder and Key-index check are not
+bound here**: this repo has no reader-facing labels yet. Port them when the cost and
+model-selection work gains a surface for users (#410, or a README section), by a human config PR.
+
+**Cost stratum (owner decision, 2026-12-14).** From this date every iteration's plan step makes one
+`ba` call, on the model its definition names (`~/.claude/agents/ba.md`), which `MODEL_TIERS` does
+not govern. That changes this repo's per-iteration cost and its agent roster, so compare this
+repo's iterations only within one side of 2026-12-14 (`docs/research/README.md` → strata).
+
+- **When it's due: every iteration that writes a plan**, on every route. A row resumed past the plan
+  step does not call `ba` again; its plan already carries the line.
+- **At the plan step, `ba` returns text only.** Invoke the `ba` agent with the issue, its comments
+  (`gh issue view --comments`), the planned `## Approach`, and `docs/glossary.md`. It returns:
+  1. **The value line:** one plain sentence on who benefits and what they can now do, or no
+     longer have to do, in glossary terms. Written for a reader who is not an engineer: the owner
+     tracking what each issue delivers, and later the users of the cost and model-selection work.
+     For a research row, say what the reader will be able to decide or trust once it lands.
+  2. **The glossary delta:** the entries to add or change in `docs/glossary.md` for any term the
+     plan, the issue or the planned output introduces, renames or uses in a new sense, or "none".
+     `ba` decides whether one is due; the orchestrator never drafts a glossary entry itself.
+
+  The value line goes first in the plan's `## Value framing`, above the orchestrator's own framing,
+  and the glossary delta goes under a `## Glossary delta` heading after `## Approach`. If the
+  architect's review changes what the issue delivers, ask `ba` again before the plan-gate stop.
+- **Check that `ba` wrote nothing in this repo.** Telling it to return text is only an instruction:
+  its write guard (`~/.claude/agents/ba/guard-writes.sh`) lets it write any file named
+  `glossary.md` outside `~/.claude/`, and its own memory directory. So the prompt says "return the
+  value line and the glossary delta as text; edit no file", and around each call the orchestrator
+  runs two checks from the repo root:
+  - `git status --porcelain --untracked-files=all`, before and after. The tree is clean at the plan
+    step (the ledger is gitignored), so both runs must print nothing.
+  - `touch` a marker file in the scratchpad just before the call, and after it run
+    `find . -name node_modules -prune -o -name glossary.md -newer <marker> -print`, which must print
+    nothing. This one sees gitignored paths too (`.claude/loop/`, the replicate fixtures' trees),
+    which `git status` doesn't.
+
+  Anything either prints is a finding: restore each path (`git restore <path>` for a tracked file,
+  delete a file `ba` created), keep only the text `ba` returned, and record it on the
+  `- Value-line:` line. **The checks don't reach outside the repo**: a `glossary.md` elsewhere or
+  `ba`'s memory directory goes unseen. If the tree isn't clean before the call, don't call `ba`:
+  journal `- gate-error: value-line — git status — tree not clean before ba` and stop for the human.
+- **If `ba` can't be invoked or returns no value line**, journal
+  `- gate-error: value-line — ba — <reason>` and stop for the human. The orchestrator never writes
+  a value line of its own in its place.
+- **Implementation applies the glossary delta on the branch**, to `docs/glossary.md`, so it lands
+  in the same PR as the work. `ba` doesn't edit the working tree itself, which keeps the engine's
+  rule that a writing agent's changes come back to the parent to apply. A term that turns up during
+  implementation or review and needs an entry goes back to `ba`, never into the glossary in the
+  orchestrator's own words; list each such entry in the PR body under **Glossary changes not yet
+  approved**.
+- **The PR body opens with the value line**, as its first line, above the Summary, verbatim from
+  the plan. The owner reads it at the merge gate and when looking back over merged work.
+- **The merge gate names the unapproved glossary changes.** The merge-gate stop lists every entry
+  under **Glossary changes not yet approved**, or says "Glossary changes not yet approved: none". A
+  PR with any such entry is never auto-merge-eligible, whatever `mode:` says. If you cannot tell
+  whether one exists, treat it as existing.
+- **Every iteration records the step.** The plan step's journal block carries exactly one of these,
+  and the close record repeats it:
+  - `- Value-line: ba; glossary delta <n> entries`: `ba` returned the line and `<n>` entries.
+  - `- Value-line: ba; glossary delta none`: `ba` returned the line and no entries.
+  - no `- Value-line:` line: a `- gate-error: value-line — …` line stands in for it and the
+    iteration stopped.
+
+  The close record adds `; <m> glossary entries added after the plan gate` when `ba` added entries
+  later, and `; ba wrote <path> at the plan step, restored` when the check above found a write.
+
+**Not here:** posts and announcements stay with `marketer`, outside the loop; `ba` may check their
+terms against the glossary on request.
+
+---
+
+## 7. Findings — moved to the index
 
 This file also held a findings journal: eight dogfood entries this repo surfaced. **They live on
 [#1](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/1), which is the only
