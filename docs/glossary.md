@@ -92,7 +92,7 @@ the `ba` agent's and awaits the owner.
 - **Shown as:** not shown; the inputs are `environment.json` and `audit.json` fields.
 - **Source:** `docs/research/preregistration-template.md` sections 8 and 9; `docs/research/r1-preregistration.md` section 8.
 - **Not:** Not `audit.json`'s `pass`, which also requires `unattended` and so fails every halted run. Not an *admissible session* in `engine_cost.py`, a separate test on past sessions: every engine file the session read must clear a load floor (`docs/research/README.md`, Scripts). Not the opposite of censored: a censored run can be admissible.
-- **Status:** settled; wording pending (say "admissible replicate" or "admissible session" wherever both could be meant)
+- **Status:** settled (owner, 2026-12-14: say "admissible replicate" for this sense, and "admissible session" for `engine_cost.py`'s)
 
 ### Arm
 - **Plain:** One of the versions an experiment compares; every test run belongs to exactly one arm.
@@ -164,7 +164,7 @@ the `ba` agent's and awaits the owner.
 - **Shown as:** `replicate.ROUND_CEILING`; `outcome_kind` `round_ceiling`.
 - **Source:** `docs/research/replicate.py` (`ROUND_CEILING`, `decide()`); `docs/research/README.md`, `replicate.py` row (*The round ceiling*); `docs/research/preregistration-template.md` section 14 ("the harness's round limit").
 - **Not:** Not R1's round ceiling, which is engine text in R1's treatment arm only. Not the engine's round cap of two rounds per gate (pr-brief glossary).
-- **Status:** settled; wording pending (the sources call it both "the round ceiling" and "the harness's round limit"; proposed: "harness round limit", keeping "round ceiling" for R1's)
+- **Status:** settled (owner, 2026-12-14: "harness round limit"; "round ceiling" means R1's only)
 
 ### Lever
 - **Plain:** A change to the loop's instructions or settings that might lower what a run costs.
@@ -244,7 +244,7 @@ the `ba` agent's and awaits the owner.
 - **Shown as:** not shown.
 - **Source:** `docs/research/README.md`, Scripts, `replicate.py` row.
 - **Not:** Not Claude Code itself, which the root `CLAUDE.md` also calls "the harness" (it fires hooks). Not the mutation harness, `plugins/dev-loop/tools/mutate_verify.py`, which ships.
-- **Status:** settled; wording pending (write "replicate harness" in reader text, never the bare word)
+- **Status:** settled (owner, 2026-12-14: write "replicate harness" in reader text, never the bare word)
 
 ### Reply policy
 - **Plain:** The rule the test tool follows when the loop pauses for a person: which pauses it answers, with what answer, and where it ends the run.
@@ -260,7 +260,7 @@ the `ba` agent's and awaits the owner.
 - **Shown as:** stop kind `round-ceiling` (treatment arm only); `replicate.CEILING_KIND`.
 - **Source:** #288; `docs/research/r1-preregistration.md` section 1 and section 7, outcome 5.
 - **Not:** Not the harness round limit. Not the engine's round cap of two rounds per gate (pr-brief glossary).
-- **Status:** settled; wording pending (qualify as "R1's round ceiling"; see *Harness round limit*)
+- **Status:** settled (owner, 2026-12-14: qualify as "R1's round ceiling"; see *Harness round limit*)
 
 ### Run-to-run spread
 - **Plain:** How much a result changes when the same work is run again with nothing changed; a difference between two versions means something only if it is larger than this.
@@ -392,8 +392,5 @@ Words that reach readers too often without help, and what to say instead.
 Terms whose meaning no source settles yet, and settled terms whose reader wording still awaits the
 owner. Each line names the decision and who makes it.
 
-- Admissible: adopt "admissible replicate" vs "admissible session" (`engine_cost.py`) as the qualified names (owner).
-- Harness round limit and Round ceiling (R1's): adopt "harness round limit" for the test tool's cap and keep "round ceiling" for R1's engine rule (owner).
-- Replicate harness: require "replicate harness" in reader text instead of the bare "harness" (owner).
 - Operating point: choose the reader word for product users (proposed "model and effort setting") and a name for #410's "whole tree" setting that does not collide with whole-tree cost; candidates "whole-session setting" vs "per-role setting", or "one model for every agent" (owner).
 - Wording rules 4 and 5 (proposed): approve or amend (owner).
