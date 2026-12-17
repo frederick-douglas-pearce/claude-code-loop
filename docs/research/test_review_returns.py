@@ -22,8 +22,10 @@ import os
 import pathlib
 import sys
 import random
+import re
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import review_launches as RL  # noqa: E402
@@ -186,6 +188,28 @@ class LocatorTests(Fixture):
                                                  [launch_rec(0, "t1", FINDER_P), result_rec(1, "t1", STUB),
                                                   note_rec(2, "t1", result)]))[1]
                 self.assertIsNone(its[0]["text"])
+                self.assertIn("<result>", its[0]["not_recovered"])
+
+    def test_doubled_status_is_not_recovered(self):
+        rec = note_rec(2, "t1", "x")
+        rec["message"]["content"] = rec["message"]["content"].replace(
+            "<status>completed</status>", "<status>completed</status>\n<status>killed</status>")
+        its = self.items([launch_rec(0, "t1", FINDER_P), result_rec(1, "t1", STUB), rec])
+        self.assertIsNone(its[0]["text"])
+        self.assertIn("unreadable", its[0]["not_recovered"])
+
+    def test_two_sync_tool_results_are_not_recovered(self):
+        its = self.items([launch_rec(0, "t1", FINDER_P),
+                          result_rec(1, "t1", "one", is_async=False),
+                          result_rec(2, "t1", "two", is_async=False)])
+        self.assertIsNone(its[0]["text"])
+        self.assertIn("2 tool_result records", its[0]["not_recovered"])
+
+    def test_blank_sync_tool_result_is_not_recovered(self):
+        its = self.items([launch_rec(0, "t1", FINDER_P),
+                          result_rec(1, "t1", "   ", is_async=False)])
+        self.assertIsNone(its[0]["text"])
+        self.assertIn("not readable text", its[0]["not_recovered"])
 
     def test_identical_duplicates_read_once_differing_are_not_recovered(self):
         same = async_review(0, "t1", FINDER_P, "same") + [note_rec(9, "t1", "same")]
@@ -285,6 +309,55 @@ class BlindingTests(Fixture):
         self.extract([rdir])
         self.assertEqual(RR.PROTOCOL_SHA256, hashlib.sha256(
             (self.root / "out" / "protocol.md").read_bytes()).hexdigest())
+
+    def test_branch_without_a_slash_is_redacted(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "on issue7fix now"),
+                        branch="issue7fix")
+        self.extract([rdir])
+        self.assertNotIn("issue7fix", (self.root / "out" / "returns.jsonl").read_text())
+
+    def test_blind_counts_every_hit_including_the_lever_stop(self):
+        text, hits = RR.blind("cdc942d and Spawn nothing. then a round ceiling",
+                              ["cdc942d"], re.compile("(?i)\\bround[- ]ceiling\\b"))
+        self.assertEqual(hits, 3)
+        for leak in ("cdc942d", "Spawn nothing.", "round ceiling"):
+            self.assertNotIn(leak, text)
+
+    def test_existing_seal_is_refused_and_kept(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
+        (self.root / "seal.json").write_text("prior seal")
+        with self.assertRaisesRegex(RR.Refused, "already exists"):
+            self.extract([rdir])
+        self.assertEqual((self.root / "seal.json").read_text(), "prior seal")
+
+    def test_non_empty_out_is_refused(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
+        (self.root / "out").mkdir()
+        (self.root / "out" / "prior.txt").write_text("x")
+        with self.assertRaisesRegex(RR.Refused, "not empty"):
+            self.extract([rdir])
+        self.assertFalse((self.root / "seal.json").exists())
+
+    def test_replicate_named_twice_is_refused(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
+        with self.assertRaisesRegex(RR.Refused, "named twice"):
+            self.extract([rdir, rdir])
+
+    def test_seal_is_written_before_the_reader_files(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
+        seal = (self.root / "seal.json").resolve()
+        real = RR.blind_eval.write_json
+
+        def failing(path, obj):
+            if pathlib.Path(path).resolve() == seal:
+                raise OSError("seal write failed")
+            return real(path, obj)
+
+        with mock.patch.object(RR.blind_eval, "write_json", side_effect=failing):
+            with self.assertRaises(OSError):
+                self.extract([rdir])
+        self.assertFalse((self.root / "out" / "returns.jsonl").exists())
+        self.assertFalse((self.root / "out" / "labels.json").exists())
 
     def test_seal_inside_out_is_refused(self):
         rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
