@@ -145,8 +145,8 @@ What this script does not do
   the orchestrator's prompt asked for, and an async re-check's return reaches the
   parent as a task notification, not as the `tool_result`. Section 9's rule (g)
   registers how both are read, and its instrument is #428's
-  (`r1-preregistration.md` section 2). Each classified launch carries its
-  `tool_use_id` so that instrument can find the launch.
+  `review_returns.py` (`r1-preregistration.md` section 2). Each classified
+  launch carries its `tool_use_id` so that instrument can find the launch.
 * It counts the parent's launches only, never a subagent's own.
 * It counts no acceptance rounds: outcome 1 reads review round 2 only
   (`r1-preregistration.md` section 14).

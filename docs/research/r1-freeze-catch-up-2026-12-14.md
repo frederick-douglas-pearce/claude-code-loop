@@ -76,7 +76,7 @@ Three of the four (#476, #479 and #480) are on the label but are **not yet rows 
 - **Why R1 needs it:** without it, R1's main result can't be read. Nor can its treatment check, which proves the treatment actually happened in a run.
 - **Done:** slice 9a (PR #482).
 - **Still open:**
-  - **9b:** the script that decides, run by run, whether round 1 found problems and whether round 2 was clean ("rule (g)"). This is R1's main result reader, and it is next.
+  - **9b:** the script that applies "rule (g)", run by run, to a person's blind labels of the reviewers' replies: whether round 1 found problems and whether round 2 was clean. This is R1's main result reader, and it is next.
   - **9c:** recognize acceptance rounds, count rounds started per kind of review, and add file-size rows for the two versions. It lands before #480.
   - **9d (needs your runs):** check the scripts against real runs of each version by hand count, then mark both versions as validated. It also covers the peak-context checks and token-load rows.
   - **A registration slice:** writes your hand-read rulings of 2026-12-13 and 2026-12-14 into the plan.
