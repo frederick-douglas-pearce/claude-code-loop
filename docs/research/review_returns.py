@@ -96,8 +96,7 @@ reader's files, a JSON object with these keys:
 * `plugin_commits`: how many replicates carry each `plugin_commit` value
   (`unrecorded` for none);
 * `replicates`: per replicate, its `plugin_commit`, `review_rounds`,
-  `review_rounds_reason` and `not_recovered` (each with `tool_use_id`, `kind`
-  and the reason);
+  `review_rounds_reason` and `not_recovered`;
 * `items`: per opaque id, its `replicate`, `tool_use_id`, `kind` and
   `leak_hits`.
 
