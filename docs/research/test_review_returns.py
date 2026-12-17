@@ -6,22 +6,22 @@ NOT part of the shipped suite -- lives under `docs/research/`, not `tests/`, so
 half runs it, and CI does not (#286).
 
 Every transcript here is written by the test; nothing reads a real replicate.
-The cases pin: where a return is found (a task notification matched by
+The cases cover where a return is found (a task notification matched by
 `<tool-use-id>`, the synchronous `tool_result` only on `isAsync: false`, never
-the async stub, never a replayed copy), each shape that leaves a return not
-recovered, what is extracted, the blinding (terms, replicate id, mandate
-literals across line breaks, the lever-stop pattern), the seal's placement and
-the files' agreement, every refusal of `read`, and each branch of rule (g),
-pending included.
+the async stub, never a replayed copy), shapes that leave a return not
+recovered, what is extracted, the blinding and the shuffle, the seal's
+placement, refusals of `read`, and the branches of rule (g).
 
     python3 docs/research/test_review_returns.py
 """
 import contextlib
 import io
+import hashlib
 import json
 import os
 import pathlib
 import sys
+import random
 import tempfile
 import unittest
 
@@ -93,16 +93,19 @@ class Fixture(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def rep(self, name, records, commit=COMMIT, raw_lines=()):
-        rdir = self.root / "reps" / name
+    def rep(self, name, records, commit=COMMIT, raw_lines=(), dirname=None, branch=None):
+        rdir = self.root / "reps" / (dirname or name)
         pdir = rdir / "home" / ".claude" / "projects" / SLUG
         pdir.mkdir(parents=True)
-        env = {"project_slug": SLUG}
+        env = {"project_slug": SLUG, "replicate": name}
         if commit is not None:
             env["plugin_commit"] = commit
         (rdir / "environment.json").write_text(json.dumps(env))
         lines = [json.dumps(r) for r in records] + list(raw_lines)
         (pdir / "aaaa.jsonl").write_text("\n".join(lines) + "\n")
+        if branch is not None:
+            (rdir / "stop").mkdir()
+            (rdir / "stop" / "branch.txt").write_text(branch + "\n")
         return rdir
 
     def items(self, records, **kw):
@@ -167,7 +170,9 @@ class LocatorTests(Fixture):
                 note_rec(3, "t1", "queue copy", rtype="queue-operation"),
                 note_rec(4, "t1", "sidechain copy", sidechain=True),
                 note_rec(5, "t1", "wrong origin", kind="other")]
-        self.assertIsNone(self.items(recs)[0]["text"])
+        its = self.items(recs)
+        self.assertIsNone(its[0]["text"])
+        self.assertIn("no task notification", its[0]["not_recovered"])
 
     def test_non_completed_status_is_not_recovered(self):
         recs = [launch_rec(0, "t1", FINDER_P), result_rec(1, "t1", STUB),
@@ -195,13 +200,16 @@ class LocatorTests(Fixture):
 
 
 class ExtractionSetTests(Fixture):
-    def test_finders_rechecks_and_unclassified_after_first_finder(self):
+    def test_every_finder_recheck_and_unclassified_launch_is_extracted(self):
+        # Unclassified launches before the first finder and after the re-check too
+        # (owner, 2026-12-16).
         recs = (async_review(0, "ac0", AC_P, "early") + async_review(10, "f1", FINDER_P, "a")
-                + async_review(20, "f2", FINDER_P, "b") + async_review(30, "ac1", AC_P, "late")
-                + async_review(40, "r1", RECHECK_P, "c"))
+                + async_review(20, "f2", FINDER_P, "b") + async_review(30, "ac1", AC_P, "mid")
+                + async_review(40, "r1", RECHECK_P, "c") + async_review(50, "ac2", AC_P, "late"))
         kinds = [(i["tool_use_id"], i["kind"]) for i in self.items(recs)]
-        self.assertEqual(kinds, [("f1", "finder"), ("f2", "finder"),
-                                 ("ac1", "unclassified"), ("r1", "recheck")])
+        self.assertEqual(kinds, [("ac0", "unclassified"), ("f1", "finder"), ("f2", "finder"),
+                                 ("ac1", "unclassified"), ("r1", "recheck"),
+                                 ("ac2", "unclassified")])
 
     def test_fix_agent_launch_is_not_extracted(self):
         fix = "Fix these. a new sentence is a new claim. Spawn nothing."
@@ -223,6 +231,60 @@ class BlindingTests(Fixture):
             self.assertNotIn(leak, body)
         seal = json.loads((self.root / "seal.json").read_text())
         self.assertGreaterEqual(next(iter(seal["items"].values()))["leak_hits"], 4)
+
+    def test_recorded_id_and_branch_are_redacted_after_a_rename(self):
+        text = "see work/rp-orig and branch r1/issue-7-fix, then issue-7-fix again"
+        rdir = self.rep("rp-orig", async_review(0, "f1", FINDER_P, text),
+                        dirname="renamed", branch="r1/issue-7-fix")
+        self.extract([rdir])
+        body = (self.root / "out" / "returns.jsonl").read_text()
+        for leak in ("rp-orig", "issue-7-fix", "r1/issue-7-fix"):
+            self.assertNotIn(leak, body)
+
+    def test_environment_without_replicate_id_is_refused(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
+        env = json.loads((rdir / "environment.json").read_text())
+        del env["replicate"]
+        (rdir / "environment.json").write_text(json.dumps(env))
+        with self.assertRaisesRegex(RR.Refused, "names no replicate id"):
+            self.extract([rdir])
+
+    def test_seal_containing_out_is_refused_and_nothing_written(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
+        with self.assertRaises(RR.Refused):
+            self.extract([rdir], out="s/o", seal="s")
+        self.assertFalse((self.root / "s").exists())
+
+    def test_out_that_is_a_file_is_refused(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
+        (self.root / "out").write_text("not a dir")
+        with self.assertRaisesRegex(RR.Refused, "not a directory"):
+            self.extract([rdir])
+
+    def test_shuffle_reorders_and_seed_stays_in_the_seal(self):
+        n = 6
+        seed = next(s for s in range(100)
+                    if (lambda l: (random.Random(s).shuffle(l), l)[1])(list(range(n))) != list(range(n)))
+        recs = [r for i in range(n) for r in async_review(i * 10, "f%d" % i, FINDER_P, "text %d" % i)]
+        rdir = self.rep("rp-a", recs)
+        self.extract([rdir], seed=seed)
+        texts = [r["text"] for r in self.returns()]
+        self.assertEqual(sorted(texts), ["text %d" % i for i in range(n)])
+        self.assertNotEqual(texts, ["text %d" % i for i in range(n)])
+        for name in ("labels.json", "returns.jsonl", "protocol.md"):
+            self.assertNotIn('"seed"', (self.root / "out" / name).read_text())
+        self.assertEqual(json.loads((self.root / "seal.json").read_text())["seed"], seed)
+
+    def test_default_seed_is_drawn_and_recorded(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
+        RR.extract([str(rdir)], self.leak, self.root / "out", self.root / "seal.json", single_arm=True)
+        self.assertIsInstance(json.loads((self.root / "seal.json").read_text())["seed"], int)
+
+    def test_protocol_sha_is_the_written_protocol(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
+        self.extract([rdir])
+        self.assertEqual(RR.PROTOCOL_SHA256, hashlib.sha256(
+            (self.root / "out" / "protocol.md").read_bytes()).hexdigest())
 
     def test_seal_inside_out_is_refused(self):
         rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "x"))
@@ -314,6 +376,15 @@ class ReadRefusalTests(Fixture):
         with self.assertRaisesRegex(RR.Refused, "protocol"):
             RR.read(self.seal, self.labels)
 
+    def test_protocol_changed_since_extract_is_refused(self):
+        self.label(lambda t: "blocking")
+        self.edit(lambda lab: lab.__setitem__("protocol_sha256", "f" * 64))
+        seal = json.loads(self.seal.read_text())
+        seal["protocol_sha256"] = "f" * 64
+        self.seal.write_text(json.dumps(seal))
+        with self.assertRaisesRegex(RR.Refused, "protocol"):
+            RR.read(self.seal, self.labels)
+
     def test_cli_refusal_exits_non_zero_and_prints_no_reading(self):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -339,11 +410,14 @@ class RuleGTests(unittest.TestCase):
                                 it("recheck", "not-blocking")])
         self.assertEqual((r["round1"], r["round2"], r["at_risk"]), ("dirty", "clean", True))
 
-    def test_cannot_tell_or_not_recovered_finder_is_cannot_tell(self):
+    def test_cannot_tell_round_1_makes_round_2_cannot_tell_whatever_the_recheck(self):
         for lab in ("cannot-tell", None):
-            r = RR.rule_g(meta(2), [it("finder", "not-blocking"), it("finder", lab),
-                                    it("recheck", "blocking")])
-            self.assertEqual((r["round1"], r["round2"], r["at_risk"]), ("cannot tell", "not clean", True))
+            for rlab in ("blocking", "not-blocking", "cannot-tell", None):
+                with self.subTest(finder=lab, recheck=rlab):
+                    r = RR.rule_g(meta(2), [it("finder", "not-blocking"), it("finder", lab),
+                                            it("recheck", rlab)])
+                    self.assertEqual((r["round1"], r["round2"], r["at_risk"]),
+                                     ("cannot tell", "cannot tell", True))
 
     def test_not_dirty_round_1_has_round_2_na_and_is_not_at_risk(self):
         r = RR.rule_g(meta(1), [it("finder", "not-blocking"), it("finder", "not-blocking")])
@@ -374,8 +448,11 @@ class RuleGTests(unittest.TestCase):
 
     def test_review_kind_labeled_not_a_review_return_is_pending(self):
         for kind in ("finder", "recheck"):
-            r = RR.rule_g(meta(2), [it("finder", "blocking"), it(kind, "not-a-review-return")])
-            self.assertEqual(r["state"], "pending")
+            with self.subTest(kind=kind):
+                r = RR.rule_g(meta(2), [it("finder", "blocking"), it(kind, "not-a-review-return"),
+                                        it("recheck", "not-blocking")])
+                self.assertEqual(r["state"], "pending")
+                self.assertIn("not-a-review-return", r["reason"])
 
     def test_unclassified_not_a_review_return_changes_nothing(self):
         base = [it("finder", "blocking"), it("recheck", "not-blocking")]
@@ -391,6 +468,16 @@ class RuleGTests(unittest.TestCase):
 
 
 class EndToEndTests(Fixture):
+    def test_a_lost_finder_reaches_read_as_cannot_tell(self):
+        rdir = self.rep("rp-a", async_review(0, "f1", FINDER_P, "A: 0 findings")
+                        + [launch_rec(10, "f2", FINDER_P), result_rec(11, "f2", STUB)]
+                        + async_review(20, "r1", RECHECK_P, "A: 0 new findings"))
+        self.extract([rdir])
+        labels = self.label(lambda t: "not-blocking")
+        row = RR.read(self.root / "seal.json", labels)["replicates"][0]
+        self.assertEqual((row["state"], row["round1"], row["round2"]),
+                         ("read", "cannot tell", "cannot tell"))
+
     def test_extract_label_read(self):
         dirty = self.rep("rp-a", async_review(0, "f1", FINDER_P, "A: item 1 BLOCKING")
                          + async_review(10, "r1", RECHECK_P, "A: discharged, 0 new findings"))

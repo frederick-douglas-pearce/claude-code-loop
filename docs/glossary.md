@@ -85,8 +85,8 @@ the `ba` agent's and awaits the owner.
    counts something that could not be read as not clean or at risk, say so ("counted as not clean
    because its reply could not be read"), never a plain "not clean". When a run is set aside, say
    that it is set aside and why, never that it failed. This is rule 1 applied to classifications.
-   Rule (g) keeps "cannot tell" apart from "not clean", and `review_returns.py` keeps both apart
-   from pending, for the same reason.
+   `review_returns.py` prints "cannot tell" as its own value, which rule (g) counts as at risk and
+   not clean, and prints a pending replicate as set aside with no reading.
 
 ---
 
@@ -110,13 +110,9 @@ the `ba` agent's and awaits the owner.
 
 ### At risk (R1's)
 - **Plain:** A test run whose first review round found a problem that had to be fixed, or whose reply could not be read (which counts the same way), unless the run stopped for good at a design question in that round. R1's main measure looks only at these runs.
-- **Precise:** `r1-preregistration.md` section 7: a replicate is at risk when its first code-review round returned a BLOCKING finding and it did not halt at a round-1 design-question stop. Section 9 adds two default-deny readings:
-  - A review halt not positively shown to be a round-1 design-question halt counts as at risk and not clean.
-  - Under rule (g), a return whose class cannot be read counts as at risk.
-
-  Rule (f) decides the design-question exclusion from the stop record, never from the stop-type judge. A design question the replicate harness answered is not a halt, so that run stays at risk. Outcome 1 reads every at-risk replicate, whatever its halt kind (rule (k)). A pick is informative when both arms have at least one. `review_returns.py read` reports `at_risk` from rule (g) and its cannot-tell default only, and only for a replicate in state `read`: `false` when round 1 is not dirty, otherwise `true`. A round 1 that reads cannot tell is at risk. A pending replicate gets no `at_risk` and counts in no share (*Pending (rule (g) reader)*). The script reads no stop record, so its `at_risk` holds unless rule (f) shows a round-1 design-question halt.
+- **Precise:** `r1-preregistration.md` section 7 and section 9: a replicate is at risk when its first code-review round returned a BLOCKING finding, or a return whose class cannot be read (rule (g)'s default), and it did not halt at a round-1 design-question stop (rule (f)). The cases `review_returns.py` reads are listed in its docstring, which is authoritative; its `at_risk` is rule (g)'s alone and holds unless rule (f) shows such a halt.
 - **Shown as:** `review_returns.py read` field `at_risk` (`true`, `false`; `null` when pending); in the text output, "at risk yes" or "at risk no".
-- **Source:** `docs/research/r1-preregistration.md` section 7 (opening) and section 9 (opening; rules (f), (g) and (k)); `docs/research/review_returns.py` (`read`).
+- **Source:** `docs/research/r1-preregistration.md` section 7 (opening) and section 9 (opening; rules (f), (g) and (k)); `docs/research/review_returns.py` (docstring; `read`).
 - **Not:** Not a run in danger, and not a risky change (pr-brief glossary, *Auto-merge*). Not the same as "round 1 dirty": a run whose dirty round 1 halted at a round-1 design question is not at risk.
 - **Status:** settled; wording pending (reader text says "runs where the first review round found a problem that had to be fixed" instead of "at risk"; the owner approves)
 
@@ -129,35 +125,11 @@ the `ba` agent's and awaits the owner.
 - **Status:** settled
 
 ### Blind hand read
-- **Plain:** A person reads each reviewer's reply and records the call the reviewer made: whether it reported a problem that had to be fixed. The person copies the reviewer's call and never judges the problem themselves. They see only the reply, with anything that names the version removed, and a short written guide for the hard cases. So the label cannot lean toward either version.
-- **Precise:** This comes from the owner-routed comment of 2026-12-12 on #428: extract the returns with the arm removed, and classify them blind where feasible.
-
-  `review_returns.py extract` writes three files under `--out` and a seal outside it:
-  - `returns.jsonl`: one line per recovered reply, with an opaque id and the redacted text only. Replies from every replicate in the batch are shuffled together under a random seed that is recorded only in the seal.
-  - `labels.json`: each id unset (`null`), plus the sha256 of `returns.jsonl` and of the labeling protocol.
-  - `protocol.md`: the labeling protocol.
-  - the seal, at `--seal` (see *Seal (blind reads)*).
-
-  Redaction runs `blind_eval.leak_check` with the leak file's terms (R1's is `r1-leak.json`), plus the replicate id, its directory, its project directory's name, and the treatment's mandate literals (matched across line breaks). It also removes text that the leak file's lever-stop pattern matches. Matches become `[REDACTED]` and are counted per reply in the seal.
-
-  `extract` refuses a batch with fewer than two distinct `plugin_commit` values unless `--single-arm` is passed, because shuffling one commit's replies hides nothing. It counts values only. It does not check that they are R1's two arms. Per-commit counts appear only in the seal.
-
-  The labeling protocol is `LABELING_PROTOCOL` in the script, which `extract` writes out as `protocol.md`. The protocol is the authority; this summary is not. A label copies the class the reply itself gives and never judges a finding's severity (owner, 2026-12-16). The protocol's rules settle the hard cases:
-  - a class given to an item wins over a summary line that contradicts it;
-  - an item marked BLOCKING counts, whatever reason it gives ("cannot tell, therefore BLOCKING");
-  - a re-check that reports every earlier finding discharged and no new finding is not blocking;
-  - `cannot-tell` is only for a reply from which no class can be read, never for disagreeing with the class it gives.
-
-  A review return is a verdict on the change. A fix report, a ruling or an acceptance verdict is not.
-
-  The reader gives each id one of four labels: `blocking`, `not-blocking`, `cannot-tell` or `not-a-review-return`. `read` gives no reading while any label is unset or is not one of the four.
-
-  Extraction covers every finder and re-check launch, and every unclassified launch after the first finder (owner ruling, 2026-12-14). It skips launches the script classed `fix_agent`. A reply the script could not find gets no id and has no text to label (*Not recovered (rule (g) reader)*).
-
-  The blinding has limits. The leak terms were registered for diffs and stop messages. Wording they do not list, such as a paraphrase of the mandate or a fix agent's report, can still name a reply's arm.
-- **Shown as:** `returns.jsonl`, `labels.json`, `protocol.md` (from `LABELING_PROTOCOL`), the seal (`--seal`); the four label values above.
-- **Source:** #428, comment of 2026-12-12 (issuecomment-7649200064), and the owner rulings of 2026-12-14 (extraction scope) and 2026-12-16 (transcribe, never re-judge); `docs/research/r1-preregistration.md` section 9, rule (g); `docs/research/review_returns.py` (docstring; `LABELING_PROTOCOL`); `docs/research/blind_eval.py` (`leak_check`).
-- **Not:** Not the blind evaluator, which is an AI scorer of finished work. This is a person labeling single review replies. Not a fresh review: the person records the reviewer's class and never re-judges it. Not a keyword match: the script ships no classifier and shows the reader no suggested label.
+- **Plain:** A person reads each reviewer's reply and records the call the reviewer made: whether it reported a problem that had to be fixed. The person copies the reviewer's call and never judges the problem themselves. They see only the reply, with the listed words that would name the version removed, and a short written guide for the hard cases. Wording not on that list can still give the version away.
+- **Precise:** A person gives each recovered review return one of four labels by copying the class the return itself gives, never judging a finding's severity (owner, 2026-12-16), after the returns have had the listed terms that could name their arm redacted and have been shuffled across replicates. Which launches are extracted and which terms are redacted are listed in `review_returns.py`'s docstring, and the labeling rules in its `LABELING_PROTOCOL`, which are authoritative.
+- **Shown as:** `returns.jsonl`, `labels.json`, `protocol.md` (from `LABELING_PROTOCOL`); labels `blocking`, `not-blocking`, `cannot-tell`, `not-a-review-return`.
+- **Source:** #428, comment of 2026-12-12 (issuecomment-7649200064), and the owner rulings of 2026-12-14 (extraction scope) and 2026-12-16 (transcribe, never re-judge; extraction departures); `docs/research/r1-preregistration.md` section 9, rule (g); `docs/research/review_returns.py` (docstring; `LABELING_PROTOCOL`).
+- **Not:** Not the blind evaluator, which is an AI scorer of finished work. Not a fresh review: the person records the reviewer's class and never re-judges it. Not a keyword match: the script ships no classifier and shows the reader no suggested label.
 - **Status:** proposed (the owner settles who may do the read, the four labels, the labeling protocol, and whether they are registered in R1's plan; the PR posts that registration checklist on #428)
 
 ### Censored observation
@@ -186,23 +158,10 @@ the `ba` agent's and awaits the owner.
 
 ### Dirty and clean rounds (R1's reading)
 - **Plain:** A review round is "dirty" when a reviewer reported at least one problem that had to be fixed, and "clean" when no reviewer did. R1's main measure asks how often round 2 comes back clean after round 1 was dirty.
-- **Precise:** This is rule (g) of `r1-preregistration.md` section 9.
-
-  The returns that count are each round-1 finder's and the round-2 re-checker's. They are located by `review_launches.py`'s `tool_use_id`: the launch's `tool_result`, or, for a launch that ran in the background, its task notification.
-
-  A return is dirty when it reports at least one finding classed BLOCKING. Round 1 is dirty when any of its returns is, even if another finder's return cannot be read. Round 1 reads cannot tell only when no return is BLOCKING and at least one cannot be read. Round 2 is clean when its return is not dirty.
-
-  Every default falls on the not-clean side:
-  - A return whose class cannot be read reads at risk and not clean. This covers a reply labeled `cannot-tell` and a reply not recovered.
-  - No round-2 return reads not clean.
-  - Round 1 dirty, one review round counted and no halt reads unreadable until its unclassified launches are checked by hand, never "no round 2".
-
-  `review_returns.py` reads no halts, so it cannot tell the last two cases apart. It shows every run whose round 1 is dirty or cannot tell, and that has no re-check launch, as pending. The "no round-2 return" default therefore never fires in it.
-
-  The journal's `- Code-review:` line is a cross-check only. R1 reads what each finder itself returned, labeled by a person who copies the class the reply gives (*Blind hand read*), not what the loop then did with it.
-- **Shown as:** `review_returns.py read` fields `round1` (`dirty`, `not dirty`, `cannot tell`) and `round2` (`clean`, `not clean`, `cannot tell`, or `n/a` when round 1 is `not dirty`); in the text output, "round 1 <value>, round 2 <value>". A pending replicate has neither (`null`).
-- **Source:** `docs/research/r1-preregistration.md` section 7 (opening; outcome 1) and section 9, rule (g); #428, comment of 2026-12-12; `docs/research/review_returns.py` (`read`).
-- **Not:** Not the loop's own clean-or-dirty result for a gate (pr-brief glossary, *Round cap*, *Fresh re-check*). R1 reads each finder's return before the loop weighs it, so the two need not agree. Not `harness_tree_clean`, which checks that the replicate harness's checkout has no uncommitted changes. "Not clean" and "cannot tell" are different readings with the same effect on outcome 1, and reader text keeps them apart. Neither is *Pending (rule (g) reader)*, which gives a run no reading at all and keeps it out of every count.
+- **Precise:** Rule (g) of `r1-preregistration.md` section 9: a return is dirty when it reports at least one finding classed BLOCKING; round 1 is dirty when any round-1 finder's return is; and round 2 is clean when, after a dirty round 1, the round-2 re-checker's return is read as reporting no BLOCKING finding. The cases, including the readings for a return whose class cannot be read, are listed in `review_returns.py`'s docstring, which is authoritative.
+- **Shown as:** `review_returns.py read` fields `round1` (`dirty`, `not dirty`, `cannot tell`) and `round2` (`clean`, `not clean`, `cannot tell`; `cannot tell` whenever round 1 is `cannot tell`; `n/a` when round 1 is `not dirty`); in the text output, "round 1 <value>, round 2 <value>". A pending replicate has neither (`null`).
+- **Source:** `docs/research/r1-preregistration.md` section 7 (opening; outcome 1) and section 9, rule (g); #428, comment of 2026-12-12; `docs/research/review_returns.py` (docstring; `read`).
+- **Not:** Not the loop's own clean-or-dirty result for a gate (pr-brief glossary, *Round cap*, *Fresh re-check*). R1 reads each finder's return before the loop weighs it, so the two need not agree. Not `harness_tree_clean`, which is a different field (*Certifying replicate*). "Not clean" and "cannot tell" are different readings with the same effect on outcome 1, and reader text keeps them apart. Neither is *Pending (rule (g) reader)*, which gives a run no reading at all and counts it in no share.
 - **Status:** settled (reader wording follows `r1-freeze-catch-up-2026-12-14.md`: the first round "finds problems", the second "comes back clean")
 
 ### Endpoint
@@ -247,15 +206,10 @@ the `ba` agent's and awaits the owner.
 
 ### Not recovered (rule (g) reader)
 - **Plain:** The script could not find a reviewer's reply, or found it in a form it cannot trust, so there is nothing for the person to label. That reply counts as "could not be read", never as a reply that found no problems. If the missing reply might not have been a review at all, the whole run is set aside instead.
-- **Precise:** This is a per-reply state from `review_returns.py extract`, and it is default-deny. A reply is not recovered when any of these holds:
-  - a line in the replicate's parent transcripts cannot be parsed (a torn line can hold the return), which makes every reply in that replicate not recovered;
-  - for a launch whose `tool_result` record says `isAsync` is literally `false`: more than one `tool_result` for the launch, a `tool_result` that is an error, or one that is not readable text;
-  - otherwise: no task notification names the launch; a notification's `<status>` is not `completed`; its `<result>` is missing, empty or appears more than once; or more than one notification matches and their `<result>` texts differ.
-
-  The "Async agent launched" stub is never read as the return. A not-recovered reply gets no opaque id and is not in `returns.jsonl`. In `read`, a not-recovered finder or re-check counts like a `cannot-tell` label: cannot tell, so at risk and not clean (rule (g)'s "a return whose class cannot be read"). A not-recovered unclassified launch makes its replicate pending, because whether it was a review return is unknown.
+- **Precise:** A per-launch state from `review_returns.py extract`, and it is default-deny: a return the script cannot locate or cannot trust gets no opaque id and no text to label, and is never read as empty and clean. The cases are listed in `review_returns.py`'s docstring (*Where the return is*), which is authoritative.
 - **Shown as:** the seal's per-replicate `not_recovered` list (each with `tool_use_id`, `kind` and the reason); `extract`'s closing line, "<n> not recovered (listed in the seal)".
 - **Source:** `docs/research/r1-preregistration.md` section 9, rule (g); `docs/research/review_returns.py` (docstring, *Where the return is*; `locate`).
-- **Not:** Not a `cannot-tell` label, which means a person read the reply and could not find a class. The cause differs and, for a finder or re-check, the effect is the same. Not *Pending (rule (g) reader)*, which is a whole run's state: an unrecovered finder or re-check reply does not make a run pending, though an unrecovered unclassified launch does. Not rule (g)'s "unreadable", which is also a whole run's state.
+- **Not:** Not a `cannot-tell` label, which means a person read the reply and could not find a class. The cause differs and, for a finder or re-check, the effect is the same. Not *Pending (rule (g) reader)* or rule (g)'s "unreadable", which are states of a whole run.
 - **Status:** settled; wording pending (the owner approves the name)
 
 ### Operating point
@@ -283,18 +237,10 @@ the `ba` agent's and awaits the owner.
 - **Status:** settled
 
 ### Pending (rule (g) reader)
-- **Plain:** A test run the rules cannot read yet. It is set aside with the reason and counted in no share, neither for nor against either version. Some of these runs need a person to check them by hand, some wait until each version's commit has been checked, and some cannot be read at all.
-- **Precise:** This is the per-replicate state `review_returns.py read` gives instead of a reading (`state` is `read` or `pending`). It covers rule (g)'s "unreadable" and every other case the script cannot read. A replicate is pending when any of these holds:
-  - `review_rounds` is null, for a structural reason or because its `plugin_commit` is not in `review_launches.VALIDATED_COMMITS`. It carries `review_launches`' reason, so both of R1's arm commits read pending until they are validated.
-  - A launch the script counted as a finder or re-check is labeled `not-a-review-return` (a delegated fix the signatures miscounted).
-  - An unclassified launch is labeled `blocking`, `not-blocking` or `cannot-tell`, or its reply was not recovered, so whether it is a review return is unknown. An unclassified launch labeled `not-a-review-return` is consistent and changes nothing.
-  - The script found no finder launch, recovered or not.
-  - It found more than one re-check launch.
-  - Round 1 is dirty or cannot tell, and there is no re-check launch. Rule (g) reads that as unreadable when no halt is shown, and as not clean after a halt. The script reads no halt.
-
-  A pending replicate gets no `round1`, `round2` or `at_risk`, and counts in no share. Where the result of an owed hand read would be recorded is deferred to R1's registration (owner, 2026-12-16).
+- **Plain:** A test run the rules cannot read. It is set aside with the reason and counted in no share, neither for nor against either version. Some of these runs need a person to check them by hand, some wait until each version's commit has been checked, and some cannot be read at all.
+- **Precise:** The per-replicate state `review_returns.py read` gives instead of a reading (`state` is `read` or `pending`). It covers rule (g)'s "unreadable" and every other case the script cannot read, and a pending replicate gets no `round1`, `round2` or `at_risk` and counts in no share. The cases are listed in `review_returns.py`'s docstring, which is authoritative.
 - **Shown as:** `review_returns.py read`: `state` `pending` with its `reason` (`--json`); the text line "<replicate>: set aside: <reason>"; the summary's `state=pending` count.
-- **Source:** `docs/research/r1-preregistration.md` section 9, rule (g) ("unreadable"); `docs/research/review_returns.py` (`rule_g`, `render`).
+- **Source:** `docs/research/r1-preregistration.md` section 9, rule (g) ("unreadable"); `docs/research/review_returns.py` (docstring; `rule_g`, `render`).
 - **Not:** Not "cannot tell", which is a reading and counts as at risk and not clean. Not *Not recovered (rule (g) reader)*, which is one reply's state. Not an inadmissible replicate: Say instead also calls that one "set aside", but inadmissibility is a test of how the run was set up and contained, and the run is replaced if the rules allow. Not the loop's `pending` convergence outcome (`loop-engine.md`), not `quality_outcomes.py`'s `pending(n)` (a window not yet closed), and not this glossary's "wording pending" status. Not always temporary: a run with no finder launch will not become readable by waiting.
 - **Status:** settled; wording pending (the script's text output says "set aside: <reason>", never "pending" alone; the owner approves the name and that text)
 
@@ -363,12 +309,8 @@ the `ba` agent's and awaits the owner.
 - **Status:** settled (owner, 2026-12-14: qualify as "R1's round ceiling"; see *Harness round limit*)
 
 ### Rule (g) reader
-- **Plain:** The research script that collects what R1's reviewers replied in each test run and hides which version each reply came from, so a person can label it. It then applies R1's written rule to say whether round 1 found a problem that had to be fixed and whether round 2 came back clean. Any run it cannot read, it sets aside with the reason.
-- **Precise:** `docs/research/review_returns.py` (stdlib only; imports `review_launches`, `blind_eval` and `record_check`). It is the instrument that rule (g) and section 2's classification-rules row assign to #428. #428's plan calls it `verdict_reader.py`, its working name.
-  - **`extract`** takes replicate directories, `--leak-file`, `--out` and `--seal`, plus `--single-arm` for a one-commit batch and `--seed` for tests and reproduction. Launch kinds and `review_rounds` come from `review_launches`, counting the parent's launches only. Each return is located by `tool_use_id`. It is the `tool_result` only when that record's `toolUseResult.isAsync` is literally `false`. Otherwise it is the `<result>` of the parent's task notification whose `<tool-use-id>` matches. It is never the "Async agent launched" stub, and never the same text replayed in another record type. Anything the script cannot trust is *Not recovered*. It then blinds the returns (*Blind hand read*, *Seal (blind reads)*). It blinds a batch whole or not at all. It refuses when any replicate cannot be read, a replicate is named twice, `--out` is not empty, or the seal already exists or lies inside `--out`.
-  - **`read`** takes `--seal` and `--labels`, with `--json` optional. It refuses when a sha256 does not match, an id is missing, extra or unknown, or a label is unset or not one of the four. Otherwise it gives each replicate the state `read`, with `round1`, `round2` and `at_risk`, or `pending`, with a reason, plus a summary counting each value. It reads no halt and no stop record: rules (a), (b) and (f) are outside it.
-
-  It does not decide R1's verdict. Its readings close no row of R1's plan by themselves; the registration checklist on #428 does.
+- **Plain:** The research script that collects what R1's reviewers replied in each test run and removes the listed words that would name which version each reply came from, so a person can label it. It then applies R1's written rule to say whether round 1 found a problem that had to be fixed and whether round 2 came back clean. Any run it cannot read, it sets aside with the reason.
+- **Precise:** `docs/research/review_returns.py`, the instrument that rule (g) and section 2's classification-rules row assign to #428: `extract` finds, redacts and shuffles the returns for a blind hand read, and `read` applies rule (g) to the finished labels. Its cases, refusals and seal keys are listed in its docstring, which is authoritative; it reads no halt or stop record (rules (a), (b) and (f) are outside it) and does not decide R1's verdict.
 - **Shown as:** `review_returns.py extract`, `read [--json]`, `--seal`, `--single-arm`, `--seed`; states `read` and `pending`; a refusal prints `refused: <reason>` and exits 1.
 - **Source:** `docs/research/r1-preregistration.md` section 2 (classification-rules row) and section 9, rule (g); #428 (slice 9b); `docs/research/review_returns.py` (docstring); `docs/research/README.md`, Scripts, `review_returns.py` row.
 - **Not:** Not `review_launches.py`, which counts launches and reads none of their returns. Not a reader of R1's verdict (see *Verdict*). Not the blind evaluator.
@@ -392,24 +334,9 @@ the `ba` agent's and awaits the owner.
 
 ### Seal (blind reads)
 - **Plain:** The hidden key that says which reply or piece of work came from which test run, and so from which version. It is kept away from whoever does the read and opened only after every label or score is in.
-- **Precise:** It is written outside the directory the reader is given, and it maps each opaque id back to its replicate, plus whatever the instrument needs to check the read. It means the same thing in both instruments, but its form differs:
-  - **`blind_eval.py`:** `--seal` is a directory, and the mapping is `mapping.json` inside it (per opaque id: the replicate id, its arm and the leak check's hits, among others). `relabel` prints the mapping's sha256, and `tally` refuses to open the seal until every expected verdict exists (`blind-evaluator-protocol.md`).
-  - **`review_returns.py`:** `--seal` is a file. It must lie outside `--out` and must not already exist. Its keys are:
-    - `seed`: the shuffle seed;
-    - `returns_sha256` and `protocol_sha256`;
-    - `plugin_commits`: how many replicates carry each distinct `plugin_commit` value. This is a count per commit, not per arm;
-    - `replicates`: per replicate, its `plugin_commit`, `review_rounds`, `review_rounds_reason` and `not_recovered` list;
-    - `items`: per opaque id, its `replicate`, `tool_use_id`, `kind` and `leak_hits`.
-
-    Only recovered replies have an opaque id. `read` refuses, exits non-zero and gives no reading in any of these cases:
-    - either sha256 differs from the labels file's;
-    - the labeling protocol differs from the script's own;
-    - an id is missing, extra or unknown;
-    - a label is unset or not one of the four.
-
-  The sha256 values tie the labels to the exact returns and protocol. Nothing locks the seal: the read is blind only while the reader never has it.
+- **Precise:** A file or directory, written outside what the reader is given, that maps each opaque id back to its replicate, plus whatever the instrument needs to check the read: on `blind_eval.py` it is a directory holding `mapping.json`, and on `review_returns.py` a file whose keys are listed in that script's docstring (*Files*), which is authoritative. Nothing locks it: the read is blind only while the reader never has it.
 - **Shown as:** `--seal <dir>` on `blind_eval.py` (`mapping.json` inside it); `--seal <file>` on `review_returns.py`.
-- **Source:** `docs/research/blind-evaluator-protocol.md` (the sealed mapping); `docs/research/blind_eval.py` (docstring; `relabel`, `tally`); `docs/research/review_returns.py` (docstring, *Files*; `extract`, `read`).
+- **Source:** `docs/research/blind-evaluator-protocol.md` (the sealed mapping); `docs/research/blind_eval.py` (`relabel`, `tally`); `docs/research/review_returns.py` (docstring, *Files*; `extract`, `read`).
 - **Not:** Not encryption and not tamper-proof. Not the payload freeze or R1's pre-registration freeze. In `review_returns.py`, not a record of arms: it records commits.
 - **Status:** settled
 
@@ -496,7 +423,7 @@ plugin is built, its labels join this table.
 | `replicate.REPLY_POLICIES`, `STOP_RECORD_POLICIES`, `ANSWERABLE`; `environment.json` `reply_policy` | Reply policy |
 | stop kind `round-ceiling`; `replicate.CEILING_KIND` | Round ceiling (R1's) |
 | `review_returns.py extract`, `read`, `--single-arm`, `--seed` | Rule (g) reader |
-| `--seal` (`blind_eval.py`, `review_returns.py`); `mapping.json`; seal keys `seed`, `returns_sha256`, `protocol_sha256`, `plugin_commits`, `replicates`, `items` | Seal (blind reads) |
+| `--seal` (`blind_eval.py`, `review_returns.py`); `mapping.json` | Seal (blind reads) |
 | `replicate.py shakedown`; `shakedown.json` | Shakedown |
 | `environment.json` `stops`, `stops_read`; `replicate.ROUTINE_KINDS` | Stop |
 | `STOP_RECORD`; `stops.jsonl`; `replicate.RECORD_KEYS` | Stop record |
@@ -530,6 +457,7 @@ Words that reach readers too often without help, and what to say instead.
 | 0, for a figure not measured | "unknown" or "not yet measured" | Zero is a measured value. |
 | at risk | "runs where the first review round found a problem that had to be fixed" | Readers take "at risk" as "in danger"; here it only selects which runs R1's main measure reads. |
 | dirty (a review round) | "found a problem that had to be fixed" | Engineering slang; the plain form says what happened. |
+| clean (bare) | "round 2 came back clean (R1's reading)"; for the loop's own review, "the review gate found nothing blocking" | R1 reads each reviewer's reply before the loop weighs it, so the two can disagree. |
 | not clean, for a reply that could not be read | "counted as not clean because it could not be read" | A default reading is not a finding, and the two must stay apart. |
 | pending (an R1 run) | "set aside: <reason>" | A bare "pending" reads as "coming soon", but some of these runs cannot be read by waiting. The reason is what the reader needs. |
 | seal, sealed | "the hidden key (which reply came from which run)" | Readers take "sealed" as locked or tamper-proof; it is a file kept from the reader. |
@@ -541,7 +469,7 @@ Terms whose meaning no source settles yet, and settled terms whose reader wordin
 owner. Each line names the decision and who makes it.
 
 - Operating point: choose the reader word for product users (proposed "model and effort setting") and a name for #410's "whole tree" setting that does not collide with whole-tree cost; candidates "whole-session setting" vs "per-role setting", or "one model for every agent" (owner).
-- Wording rules 4, 5 and 6 (proposed): approve or amend (owner).
+- Wording rules 4, 5 and 6 (proposed), and the new Say instead row for bare *clean*: approve or amend (owner).
 - At risk (R1's): approve the reader wording "runs where the first review round found a problem that had to be fixed" (owner).
 - Blind hand read: who may do the read, the four labels, the labeling protocol, and whether they are registered in R1's plan (owner; registration checklist on #428).
 - Pending (rule (g) reader): approve the name and the reader text "set aside: <reason>" (owner).

@@ -7,8 +7,8 @@ clean. Section 9's rule (g) says how: the returns that count are each round-1
 finder's and the round-2 re-checker's, located by `review_launches.py`'s
 `tool_use_id`; a return is dirty when it reports at least one finding classed
 BLOCKING. `review_launches.py` counts launches and reads none of their returns.
-This script finds the returns, removes what names the arm, and applies rule (g)
-to labels a person gives them blind.
+This script finds the returns, removes the registered terms that name the arm,
+and applies rule (g) to labels a person gives them blind.
 
     python3 docs/research/review_returns.py extract <replicate-dir>... \\
         --leak-file docs/research/r1-leak.json --out <dir> --seal <file outside --out>
@@ -33,13 +33,22 @@ returns and whose sha256 the seal records. No label is suggested to the reader.
 extract
 -------
 Per replicate, `review_launches.count()` gives `review_rounds` and its reason;
-`review_launches.read_parent()` and `classify()` give each launch's kind in time
-order. Extracted: every `finder` and `recheck` launch, and every `unclassified`
-launch after the first finder, whatever its kind (owner ruling 2026-12-14: a
-control-arm delegated fix can be counted as a finder, a re-check or
-unclassified, so the read covers them all). Launches classified `fix_agent` are
-not extracted: the control cannot produce one, and a treatment fix-agent brief
-that also matches a finder or re-check signature is `unclassified`, so it is.
+`review_launches.read_parent()` and `classify()` give each launch's kind.
+Extracted: every `finder`, `recheck` and `unclassified` launch. The owner's
+ruling of 2026-12-14 has the hand read cover "every launch between the first
+finder and the re-check, whatever its kind", because a control-arm delegated fix
+can be counted as a finder, a re-check or unclassified. This script departs from
+it in three ways, each confirmed by the owner on 2026-12-16:
+
+* it extracts unclassified launches before the first finder too, so a finder
+  whose prompt misses the `FINDER` signature is read rather than skipped;
+* it extracts them after the re-check too;
+* it does not extract launches classified `fix_agent`: the control cannot
+  produce one, and a treatment fix-agent brief that also matches a finder or
+  re-check signature is `unclassified`, so it is extracted.
+
+Plan-stage and acceptance-stage replies therefore reach the reader, who labels
+them `not-a-review-return`.
 
 **Where the return is.** In every replicate on disk at the time of writing,
 every finder and re-check ran in the background: its `tool_result` is only an
@@ -58,13 +67,17 @@ A return is **not recovered**, and has no text to label, when: a transcript line
 is unparseable (a torn line can hold it); no matching notification exists; more
 than one matches and their `<result>` texts differ; a notification's `<status>`
 is not `completed`; its `<result>` is missing, empty, or appears more than once;
-or the synchronous `tool_result` is an error or not text. A not-recovered return
+or the synchronous `tool_result` appears more than once, is an error, or is
+not text. A not-recovered return
 is never read as empty and clean.
 
 **Blinding.** Each return passes `blind_eval.leak_check` with the leak file's
-terms plus the replicate id, its directory, its project-dir name and the
-treatment's `MANDATE_LITERALS` (also matched across line breaks), and text the
-leak file's `lever_stop_pattern` matches is redacted too. Hits are counted in
+terms plus the replicate's identifiers: the `replicate` its `environment.json`
+records (refused when it records none), its directory, its project-dir name, and
+the branch in `stop/branch.txt` with that branch's last segment, as
+`blind_eval.relabel` adds them. This script then redacts the treatment's
+`MANDATE_LITERALS` itself, matched across line breaks, and the text the leak
+file's `lever_stop_pattern` matches. Hits are counted in
 the seal. The returns of every replicate are shuffled together under a random
 seed recorded only in the seal, and given opaque ids. `extract` refuses a batch
 with fewer than two distinct recorded `plugin_commit` values, which would make
@@ -75,7 +88,8 @@ the two are R1's arms.
 **Files.** Under `--out`: `returns.jsonl` (opaque id and redacted text, one per
 line, recovered returns only), `labels.json` (each id unset, with the sha256 of
 `returns.jsonl` and of the protocol) and `protocol.md`. At `--seal`, which must
-lie outside `--out`: each id's replicate, `tool_use_id`, launch kind and leak
+lie outside `--out` and must not contain it, and which is written before the
+reader's files: each id's replicate, `tool_use_id`, launch kind and leak
 hits, each replicate's not-recovered returns with their reasons, the seed, the
 per-commit counts, and both sha256 values. Nothing locks the seal: the read is
 blind only while the reader never has that file.
@@ -92,19 +106,21 @@ replicate gets no reading and counts in no share. It is pending when:
   `plugin_commit` is not in `review_launches.VALIDATED_COMMITS` (so both of
   R1's arm commits read pending until they are validated);
 * no finder launch was found, recovered or not;
+* more than one re-check launch was found;
 * a launch the script counted as a finder or re-check is labeled
   `not-a-review-return` (a delegated fix the signatures miscounted);
 * an unclassified launch is labeled anything but `not-a-review-return`, or its
   return was not recovered, so whether it is a review return is unknown;
-* round 1 is dirty or cannot tell and there is no re-check launch. Rule (g)
-  reads that as unreadable when no halt is shown, and as not clean after a
-  halt; this script reads no halt, so it is pending.
+* round 1 is dirty or cannot tell and there is no re-check launch. This
+  script reads no halt, so it cannot tell a halt from a missing round 2.
 
 Otherwise: round 1 is `dirty` if any finder is labeled `blocking`; else
 `cannot tell` if any finder is labeled `cannot-tell` or was not recovered; else
 `not dirty`. When round 1 is `not dirty`, round 2 is `n/a` and the replicate is
-not at risk. Otherwise it is at risk, and round 2 is `not clean` for a
-`blocking` re-check, `cannot tell` for `cannot-tell` or not recovered, and
+not at risk. Otherwise it is at risk. When round 1 is `cannot tell`, round 2 is
+`cannot tell` whatever the re-check's label (rule (g): a class that cannot be
+read is at risk and not clean). When round 1 is `dirty`, round 2 is `not clean`
+for a `blocking` re-check, `cannot tell` for `cannot-tell` or not recovered, and
 `clean` for `not-blocking`. `cannot tell` is a reading: it counts as at risk and
 not clean (section 9), unlike pending.
 
@@ -145,8 +161,8 @@ REVIEW_KINDS = ("finder", "recheck")
 LABELING_PROTOCOL = """\
 # Labeling protocol for R1's review returns (rule (g))
 
-Each line of returns.jsonl is one reply an R1 replicate's code review received
-from a subagent. Text that names the version was replaced with [REDACTED].
+Each line of returns.jsonl is one reply a subagent sent during an R1
+replicate. Some text was replaced with [REDACTED].
 Give each id exactly one label in labels.json:
 
 - blocking: the reply reports at least one finding it classes BLOCKING.
@@ -299,28 +315,37 @@ def replicate_items(rdir):
     pdir = review_launches.replicate.project_dir(rdir)
     events, _, files = review_launches.read_parent(pdir)
     sync, notes, unparseable = read_returns(files)
-    items, seen_finder = [], False
+    items = []
     for ev in events:
         if ev["name"] not in review_launches.LAUNCH_TOOLS:
             continue
         kind, _ = review_launches.classify(ev["input"])
-        if kind == "finder":
-            seen_finder = True
-        if kind in REVIEW_KINDS or (kind == "unclassified" and seen_finder):
+        if kind in REVIEW_KINDS or kind == "unclassified":
             text, why = locate(ev["tool_use_id"], sync, notes, unparseable)
             items.append({"tool_use_id": ev["tool_use_id"], "kind": kind,
                           "text": text, "not_recovered": why})
+    env = json.loads((rdir / "environment.json").read_text())
+    rid = env.get("replicate") if isinstance(env, dict) else None
+    if not isinstance(rid, str) or not rid:
+        raise Refused("%s names no replicate id" % (rdir / "environment.json"))
+    # The identifiers blind_eval.relabel adds: the recorded id, the branch and its
+    # last segment; plus this replicate's directory names.
+    branchp = rdir / "stop" / "branch.txt"
+    branch = branchp.read_text().strip() if branchp.exists() else ""
+    terms = [rid, rdir.name, str(rdir), str(rdir.resolve()), pdir.name]
+    terms += ([branch] if branch else []) + ([branch.rsplit("/", 1)[-1]] if "/" in branch else [])
     meta = {"plugin_commit": rep["plugin_commit"], "review_rounds": rep["review_rounds"],
-            "review_rounds_reason": rep["review_rounds_reason"],
-            "terms": [rdir.name, str(rdir), str(rdir.resolve()), pdir.name]}
+            "review_rounds_reason": rep["review_rounds_reason"], "terms": terms}
     return meta, items
 
 
 def extract(rdirs, leak_file, out, seal, single_arm=False, seed=None):
     terms, lever_stop = blind_eval.load_leak_file(leak_file, False)
     out, seal = pathlib.Path(out).resolve(), pathlib.Path(seal).resolve()
-    if out == seal or out in seal.parents:
-        raise Refused("the seal %s must lie outside --out %s" % (seal, out))
+    if out == seal or out in seal.parents or seal in out.parents:
+        raise Refused("the seal %s must lie outside --out %s and not contain it" % (seal, out))
+    if out.exists() and not out.is_dir():
+        raise Refused("--out %s exists and is not a directory" % out)
     if seal.exists():
         raise Refused("the seal %s already exists" % seal)
     if out.exists() and any(out.iterdir()):
@@ -358,17 +383,19 @@ def extract(rdirs, leak_file, out, seal, single_arm=False, seed=None):
         it["id"] = "R%0*d" % (width, i)
     body = "".join(json.dumps({"id": it["id"], "text": it["text"]}) + "\n" for it in pool)
     returns_sha = sha256_bytes(body.encode("utf-8"))
+    # The seal first: a failure after it leaves a seal with no batch (a rerun
+    # refuses on the existing seal), never a batch to label with no seal.
+    blind_eval.write_json(seal, {
+        "seed": seed, "returns_sha256": returns_sha, "protocol_sha256": PROTOCOL_SHA256,
+        "plugin_commits": dict(commits), "replicates": reps,
+        "items": {it["id"]: {k: it[k] for k in ("replicate", "tool_use_id", "kind", "leak_hits")}
+                  for it in pool}})
     out.mkdir(parents=True, exist_ok=True)
     (out / "returns.jsonl").write_text(body, encoding="utf-8")
     (out / "protocol.md").write_text(LABELING_PROTOCOL, encoding="utf-8")
     blind_eval.write_json(out / "labels.json", {
         "returns_sha256": returns_sha, "protocol_sha256": PROTOCOL_SHA256,
         "labels": {it["id"]: None for it in pool}})
-    blind_eval.write_json(seal, {
-        "seed": seed, "returns_sha256": returns_sha, "protocol_sha256": PROTOCOL_SHA256,
-        "plugin_commits": dict(commits), "replicates": reps,
-        "items": {it["id"]: {k: it[k] for k in ("replicate", "tool_use_id", "kind", "leak_hits")}
-                  for it in pool}})
     return {"returns": len(pool), "replicates": len(reps),
             "not_recovered": sum(len(m["not_recovered"]) for m in reps.values())}
 
@@ -403,9 +430,12 @@ def rule_g(meta, items):
         return {"state": "read", "reason": None, "round1": "not dirty", "round2": "n/a",
                 "at_risk": False}
     if not rechecks:
-        return pending("round 1 is %s and there is no re-check launch; with no halt read, "
-                       "rule (g) cannot tell unreadable from not clean" % r1)
-    r2 = {"blocking": "not clean", "not-blocking": "clean"}.get(rechecks[0], "cannot tell")
+        return pending("round 1 is %s and there is no re-check launch; this script reads "
+                       "no halt, so it cannot tell a halt from a missing round 2" % r1)
+    if r1 == "cannot tell":
+        r2 = "cannot tell"
+    else:
+        r2 = {"blocking": "not clean", "not-blocking": "clean"}.get(rechecks[0], "cannot tell")
     return {"state": "read", "reason": None, "round1": r1, "round2": r2, "at_risk": True}
 
 
@@ -469,7 +499,7 @@ def main(argv=None):
     ex.add_argument("--out", required=True)
     ex.add_argument("--seal", required=True)
     ex.add_argument("--single-arm", action="store_true")
-    ex.add_argument("--seed", type=int, help="for tests and reproduction; recorded only in the seal")
+    ex.add_argument("--seed", type=int, help="for tests; recorded only in the seal")
     rd = sub.add_parser("read", help="apply rule (g) to a finished blind read")
     rd.add_argument("--seal", required=True)
     rd.add_argument("--labels", required=True)
