@@ -10,7 +10,7 @@ The cases cover where a return is found (a task notification matched by
 `<tool-use-id>`, the synchronous `tool_result` only on `isAsync: false`, never
 the async stub, never a replayed copy), shapes that leave a return not
 recovered, what is extracted, the blinding and the shuffle, the seal's
-placement, refusals of `read`, and the branches of rule (g).
+placement, and refusals of `read` and branches of rule (g), not every one.
 
     python3 docs/research/test_review_returns.py
 """
@@ -431,10 +431,20 @@ class RuleGTests(unittest.TestCase):
                 r = RR.rule_g(meta(2), [it("finder", "blocking"), it("recheck", lab)])
                 self.assertEqual(r["round2"], want)
 
-    def test_dirty_round_1_without_recheck_is_pending(self):
-        r = RR.rule_g(meta(1), [it("finder", "blocking")])
+    def test_dirty_or_cannot_tell_round_1_without_recheck_is_pending(self):
+        # Pending, never a reading: the cannot-tell override of round 2 comes after this.
+        for lab in ("blocking", "cannot-tell", None):
+            with self.subTest(finder=lab):
+                r = RR.rule_g(meta(1), [it("finder", "not-blocking"), it("finder", lab)])
+                self.assertEqual(r["state"], "pending")
+                self.assertIn("no re-check launch", r["reason"])
+                self.assertIsNone(r["round2"])
+
+    def test_more_than_one_recheck_is_pending(self):
+        r = RR.rule_g(meta(2), [it("finder", "blocking"), it("recheck", "blocking"),
+                                it("recheck", "not-blocking")])
         self.assertEqual(r["state"], "pending")
-        self.assertIsNone(r["round2"])
+        self.assertIn("2 re-check launches", r["reason"])
 
     def test_null_rounds_are_pending_with_the_reason(self):
         r = RR.rule_g(meta(None, "signatures not validated against fe1f288"),

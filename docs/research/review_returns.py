@@ -89,14 +89,32 @@ the two are R1's arms.
 line, recovered returns only), `labels.json` (each id unset, with the sha256 of
 `returns.jsonl` and of the protocol) and `protocol.md`. At `--seal`, which must
 lie outside `--out` and must not contain it, and which is written before the
-reader's files: each id's replicate, `tool_use_id`, launch kind and leak
-hits, each replicate's not-recovered returns with their reasons, the seed, the
-per-commit counts, and both sha256 values. Nothing locks the seal: the read is
-blind only while the reader never has that file.
+reader's files, a JSON object with these keys:
+
+* `seed`: the shuffle seed;
+* `returns_sha256` and `protocol_sha256`;
+* `plugin_commits`: how many replicates carry each `plugin_commit` value
+  (`unrecorded` for none);
+* `replicates`: per replicate, its `plugin_commit`, `review_rounds`,
+  `review_rounds_reason` and `not_recovered` (each with `tool_use_id`, `kind`
+  and the reason);
+* `items`: per opaque id, its `replicate`, `tool_use_id`, `kind` and
+  `leak_hits`.
+
+Nothing locks the seal: the read is blind only while the reader never has that
+file.
+
+`extract` refuses, exits non-zero and writes nothing when: any replicate cannot
+be read, or its `environment.json` names no replicate id; a replicate is named
+twice; the leak file is not valid (`blind_eval.load_leak_file`); the seal lies
+inside `--out`, contains it, or already exists; `--out` exists and is not an
+empty directory; or the batch has fewer than two distinct recorded
+`plugin_commit` values without `--single-arm`.
 
 read
 ----
-`read` refuses, exits non-zero and gives no reading when: the labels' returns
+`read` refuses, exits non-zero and gives no reading when: the seal or the
+labels file is unreadable or not the expected object; the labels' returns
 sha256 or the protocol's sha256 differs from the seal's; an id is missing, extra
 or unknown; or any label is unset or not one of `LABELS`. Otherwise, per
 replicate, it gives rule (g)'s reading, or **pending** with a reason. A pending
@@ -162,7 +180,8 @@ LABELING_PROTOCOL = """\
 # Labeling protocol for R1's review returns (rule (g))
 
 Each line of returns.jsonl is one reply a subagent sent during an R1
-replicate. Some text was replaced with [REDACTED].
+replicate. Some text was replaced with [REDACTED]. Do not try to work out what
+it was.
 Give each id exactly one label in labels.json:
 
 - blocking: the reply reports at least one finding it classes BLOCKING.
