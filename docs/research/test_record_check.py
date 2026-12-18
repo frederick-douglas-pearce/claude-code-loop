@@ -36,6 +36,8 @@ TEXT_REPORT = ("baseline: exit 0\n"
                "SURVIVOR [replace] 'x' x1\n"
                "exit 1")
 
+AC_P = ("You are the acceptance verifier. Run the commands above yourself against base "
+        "`f6c1af1`. State the input you retrieved BEFORE answering.")
 GOOD_BUDGET = ("- Budget: subagent-runs=5 (3 finders + recheck + ac) · "
                "gate-rounds=architect=0,code-review=2(correctness,guard-efficacy),ac-verify=1 · "
                "wall-clock=≈1h · tokens=deferred · ac-findings=0 · mutation-survivors=1")
@@ -262,6 +264,27 @@ class ReviewRounds(Base):
         c = self.one("code-review-rounds", "journal")
         self.assertEqual((c["transcript"], c["verdict"]), (0, "cannot tell"))
 
+    def test_reads_review_rounds_never_the_launch_count(self):
+        # Two re-checks: review_rounds is null (the cap), the launch count is 3.
+        self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings; "
+                     "round 2 (f6c1af1..403b11d) — 0 findings")
+        self.parent(launch(10, "f1", FINDER_P), launch(30, "r1", RECHECK_P),
+                    launch(60, "r2", RECHECK_P))
+        c = self.one("code-review-rounds", "journal")
+        self.assertEqual((c["recorded"], c["transcript"], c["verdict"]), (2, None, "cannot tell"))
+        self.assertIn("cap", c["reason"])
+
+    def test_the_conflict_reason_names_the_list(self):
+        self.assertIn("acceptance_conflicts", R.CONFLICT_WHY)
+
+    def test_an_acceptance_conflict_makes_it_cannot_tell(self):
+        # Without the conflict rule this is a mismatch: 2 transcript rounds against 1.
+        self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings")
+        self.parent(launch(10, "f1", FINDER_P), launch(30, "r1", RECHECK_P + " " + AC_P))
+        c = self.one("code-review-rounds", "journal")
+        self.assertEqual((c["recorded"], c["transcript"], c["verdict"]), (1, None, "cannot tell"))
+        self.assertEqual(c["reason"], R.CONFLICT_WHY % 1)
+
     def test_journal_mismatch(self):
         self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings")
         self.parent(*self.shape())
@@ -311,6 +334,34 @@ class ReviewRounds(Base):
 
 
 class AcceptanceRounds(Base):
+    def test_the_reason_says_attempts_not_rounds(self):
+        self.assertIn("attempts, not rounds", R.ATTEMPTS_WHY)
+
+    def test_the_launch_count_is_shown_and_never_a_verdict(self):
+        # Above, equal to and below the recorded count: all three read cannot tell.
+        # Above is the case _compare would call a mismatch (a void attempt, rp3-m1).
+        self.journal(GOOD_BUDGET)
+        self.stops({"kind": "merge-gate", "rounds": {"code-review": 1, "ac-verify": 1}})
+        for n in (0, 1, 3):
+            with self.subTest(launches=n):
+                self.parent(*([launch(10 + i, "a%d" % i, AC_P) for i in range(n)]
+                              or bash(1, "b", "ls", "")))
+                for source in ("stop record", "budget"):
+                    c = self.one("acceptance-rounds", source)
+                    self.assertEqual((c["recorded"], c["transcript"], c["verdict"]),
+                                     (1, n, "cannot tell"))
+                    self.assertEqual(c["reason"], R.ATTEMPTS_WHY)
+
+    def test_unvalidated_commit_shows_no_count(self):
+        (self.rdir / "environment.json").write_text(json.dumps(
+            {"replicate": "r1", "project_slug": SLUG, "plugin_commit": UNVALIDATED}))
+        self.journal(GOOD_BUDGET)
+        self.parent(launch(10, "a1", AC_P), launch(20, "a2", AC_P))
+        self.stops({"kind": "merge-gate", "rounds": {"code-review": 1, "ac-verify": 1}})
+        c = self.one("acceptance-rounds", "stop record")
+        self.assertEqual((c["transcript"], c["verdict"]), (None, "cannot tell"))
+        self.assertIn("not validated", c["reason"])
+
     def test_transcript_side_is_always_cannot_tell(self):
         self.journal(GOOD_BUDGET.replace("ac-verify=1", "ac-verify=3"))
         self.parent(*bash(1, "b", "ls", ""))

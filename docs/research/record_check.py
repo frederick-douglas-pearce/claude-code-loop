@@ -72,10 +72,17 @@ THE CHECKS (KINDS), and where each record and transcript value comes from:
     compared on its own. Transcript: `review_launches.count()`'s `review_rounds`;
     its null is `cannot tell` with its reason. The transcript count is a lower
     bound (a round can run unseen), so it can refute a record but never confirm
-    one: above the record is `mismatch`, equal or below is `cannot tell`.
+    one: above the record is `mismatch`, equal or below is `cannot tell`. It is
+    never `review_launches`' `spawned["code-review"]`, a launch count that can
+    also run high. Any launch in `review_launches`' `acceptance_conflicts` makes
+    it `cannot tell`: that launch's review classification is in doubt.
   * `acceptance-rounds` - records: the stop record's `rounds["ac-verify"]`; the
-    Budget line's `ac-verify=`. Transcript: always `cannot tell` - no
-    acceptance-verifier launch signature is validated.
+    Budget line's `ac-verify=`. Transcript: `review_launches.count()`'s
+    `spawned["ac-verify-launches"]`, shown beside the record, and always
+    `cannot tell`. Launches are attempts, not rounds: a void attempt adds one and
+    a round 2 that only re-runs the mutation pass adds none, so the count is no
+    bound in either direction. It never goes through the lower-bound comparison
+    the round count uses.
   * `reviewed-range` - record: each round's range on the `- Code-review:` lines.
     Transcript: always `cannot tell`. The engine has review prompts name ranges
     relative to `HEAD`, so prompt text does not establish the head a round read.
@@ -124,8 +131,8 @@ BOUNDS. What this script cannot see:
   * A journal that holds more than one iteration conflates them.
   * The round count reads `review_launches`, so both R1 arms read `cannot tell`
     there until #428 adds their commits to `VALIDATED_COMMITS`; a replicate with more than one re-check reads `cannot tell` even
-    then. Validating a commit there certifies the finder and re-check signatures
-    only, not this script's other inferences.
+    then. Validating a commit there certifies the finder, re-check and
+    acceptance-verifier signatures only, not this script's other inferences.
   * It reads nothing about what a mismatch means for an outcome (rule (j), #427)
     or about admissibility.
 """
@@ -175,6 +182,11 @@ CLEAN_WHY = ("the capture does not attribute git status or git worktree list out
 CLASS_A_WHY = ("the acceptance verifier returns free text, ac-findings is cumulative across "
                "rounds, and an asynchronous return may arrive outside the tool result")
 NO_RUN_WHY = "no harness run seen, and an unseen run is not ruled out"
+CONFLICT_WHY = ("%d launch(es) carry the acceptance-verifier literal and a review "
+                "signature (acceptance_conflicts), so the review count is in doubt")
+ATTEMPTS_WHY = ("the transcript counts acceptance-verifier launches, which are attempts, "
+                "not rounds: a void attempt adds one and a Class B-only round adds none, so "
+                "the count neither confirms nor refutes a record")
 LOWER_BOUND_WHY = ("the transcript count is a lower bound (a round can run unseen), so it "
                    "can refute a record but never confirm one")
 
@@ -467,7 +479,8 @@ def _architect_transcript(parent):
     return None, "no architect launch seen before the write; an unseen one is not ruled out"
 
 
-def check_rounds(journal, jwhy, slots, bwhy, bpresent, stop, swhy, spresent, launches):
+def check_rounds(journal, jwhy, slots, bwhy, bpresent, stop, swhy, spresent, launches,
+                 acceptance=(None, "acceptance launches not read")):
     out = []
     t_rounds, t_why = launches
     if journal is None:
@@ -481,14 +494,15 @@ def check_rounds(journal, jwhy, slots, bwhy, bpresent, stop, swhy, spresent, lau
                             t_rounds, t_why))
     out.append(_budget_source("code-review-rounds", "code-review", slots, bwhy, bpresent,
                               t_rounds, t_why))
-    a_why = "no acceptance-verifier launch signature is validated"
-    out.append(_stop_source("acceptance-rounds", "ac-verify", stop, swhy, spresent, None, a_why))
-    out.append(_budget_source("acceptance-rounds", "ac-verify", slots, bwhy, bpresent, None,
-                              a_why))
+    a_value, a_why = acceptance
+    out.append(_stop_source("acceptance-rounds", "ac-verify", stop, swhy, spresent, a_value,
+                            a_why, compare=_no_verdict))
+    out.append(_budget_source("acceptance-rounds", "ac-verify", slots, bwhy, bpresent, a_value,
+                              a_why, compare=_no_verdict))
     return out
 
 
-def _stop_source(kind, key, stop, swhy, spresent, t_value, t_why):
+def _stop_source(kind, key, stop, swhy, spresent, t_value, t_why, compare=None):
     if not spresent:
         return row(kind, "stop record", None, t_value, NOT_RECORDED, "no stop record")
     if stop is None:
@@ -502,10 +516,10 @@ def _stop_source(kind, key, stop, swhy, spresent, t_value, t_why):
     if not isinstance(value, int) or isinstance(value, bool):
         return row(kind, "stop record", value, t_value, CANNOT,
                    "the stop record's count is not an integer")
-    return _compare(kind, "stop record", value, t_value, t_why, present=True)
+    return (compare or _compare)(kind, "stop record", value, t_value, t_why, present=True)
 
 
-def _budget_source(kind, gate, slots, bwhy, bpresent, t_value, t_why):
+def _budget_source(kind, gate, slots, bwhy, bpresent, t_value, t_why, compare=None):
     if not bpresent:
         return row(kind, "budget", None, t_value, NOT_RECORDED, "no - Budget: line")
     if slots is None:
@@ -515,7 +529,15 @@ def _budget_source(kind, gate, slots, bwhy, bpresent, t_value, t_why):
         return row(kind, "budget", None, t_value, NOT_RECORDED, "gate-rounds has no %s=" % gate)
     if value is None:
         return row(kind, "budget", None, t_value, CANNOT, "gate-rounds %s= is not a count" % gate)
-    return _compare(kind, "budget", value, t_value, t_why, present=True)
+    return (compare or _compare)(kind, "budget", value, t_value, t_why, present=True)
+
+
+def _no_verdict(kind, source, recorded, t_value, t_why, present):
+    """Show both values and never return a verdict (the acceptance launch count)."""
+    if not present:
+        return row(kind, source, None, t_value, NOT_RECORDED, "no record")
+    return row(kind, source, recorded, t_value, CANNOT,
+               t_why if t_value is None else ATTEMPTS_WHY)
 
 
 def _compare(kind, source, recorded, t_value, t_why, present):
@@ -728,6 +750,9 @@ def _checks(rdir, base):
     except (replicate.Refused, OSError, ValueError) as exc:
         return all_cannot_tell("transcripts not read: %s" % exc)
     launches = (counted["review_rounds"], counted["review_rounds_reason"])
+    if counted["acceptance_conflicts"]:
+        launches = (None, CONFLICT_WHY % len(counted["acceptance_conflicts"]))
+    acceptance = (counted["spawned"]["ac-verify-launches"], counted["spawned_reason"])
 
     journal, jwhy = read_journal(rdir)
     slots, bwhy, bpresent = (parse_budget(journal) if journal is not None
@@ -736,7 +761,8 @@ def _checks(rdir, base):
     runs, notes = harness_runs(every)
 
     checks = [check_architect(journal, jwhy, parent)]
-    checks += check_rounds(journal, jwhy, slots, bwhy, bpresent, stop, swhy, spresent, launches)
+    checks += check_rounds(journal, jwhy, slots, bwhy, bpresent, stop, swhy, spresent, launches,
+                           acceptance)
     checks += check_ranges(journal, jwhy)
     checks += check_restore(journal, jwhy, runs, notes)
     checks.append(check_class_b(slots, bwhy, bpresent, runs, notes))
