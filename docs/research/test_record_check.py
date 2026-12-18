@@ -310,7 +310,36 @@ class ReviewRounds(Base):
             self.assertEqual(self.one("code-review-rounds", source)["verdict"], "not recorded")
 
 
+AC_P = ("You are the acceptance verifier. Run the commands above yourself against base "
+        "`f6c1af1`. State the input you retrieved BEFORE answering.")
+
+
 class AcceptanceRounds(Base):
+    def test_the_launch_count_is_shown_and_never_a_verdict(self):
+        # Above, equal to and below the recorded count: all three read cannot tell.
+        # Above is the case _compare would call a mismatch (a void attempt, rp3-m1).
+        self.journal(GOOD_BUDGET)
+        self.stops({"kind": "merge-gate", "rounds": {"code-review": 1, "ac-verify": 1}})
+        for n in (0, 1, 3):
+            with self.subTest(launches=n):
+                self.parent(*([launch(10 + i, "a%d" % i, AC_P) for i in range(n)]
+                              or bash(1, "b", "ls", "")))
+                for source in ("stop record", "budget"):
+                    c = self.one("acceptance-rounds", source)
+                    self.assertEqual((c["recorded"], c["transcript"], c["verdict"]),
+                                     (1, n, "cannot tell"))
+                    self.assertEqual(c["reason"], R.ATTEMPTS_WHY)
+
+    def test_unvalidated_commit_shows_no_count(self):
+        (self.rdir / "environment.json").write_text(json.dumps(
+            {"replicate": "r1", "project_slug": SLUG, "plugin_commit": UNVALIDATED}))
+        self.journal(GOOD_BUDGET)
+        self.parent(launch(10, "a1", AC_P), launch(20, "a2", AC_P))
+        self.stops({"kind": "merge-gate", "rounds": {"code-review": 1, "ac-verify": 1}})
+        c = self.one("acceptance-rounds", "stop record")
+        self.assertEqual((c["transcript"], c["verdict"]), (None, "cannot tell"))
+        self.assertIn("not validated", c["reason"])
+
     def test_transcript_side_is_always_cannot_tell(self):
         self.journal(GOOD_BUDGET.replace("ac-verify=1", "ac-verify=3"))
         self.parent(*bash(1, "b", "ls", ""))

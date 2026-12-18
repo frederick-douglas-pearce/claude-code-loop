@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Count code-review rounds and re-check launches per replicate (#393).
+"""Count code-review rounds and review and acceptance launches per replicate (#393).
 
 R1's outcome 1 (`r1-preregistration.md` section 7) and its treatment check
 (section 6) are counted from the replicate's **parent** transcript, from `Agent`
-launches, never from the journal. This script counts finder, re-check and
-fix-agent launches in either arm, and gives `review_rounds` on the shapes it can
-read. It finds a replicate's transcripts through `replicate.py`'s
+launches, never from the journal. This script counts finder, re-check,
+fix-agent and acceptance-verifier launches in either arm, gives `review_rounds`
+on the shapes it can read, and gives `spawned`, a per-gate launch count (#428's
+AC7; *Spawned counts* below). It finds a replicate's transcripts through `replicate.py`'s
 `project_dir` and `parent_files` (the parent half of `all_transcripts`), which
 are the single source for where transcripts live.
 
@@ -51,6 +52,20 @@ stated against R1's treatment text:
   control commit `fe1f288`. It takes two literals so that a paraphrase of either
   does not match `FIX_AGENT`.
 
+* `ACCEPTANCE`: the prompt, with every run of whitespace collapsed to one space,
+  contains `State the input you retrieved` (`ACCEPTANCE_LITERAL`, case-sensitive).
+  Source: the AC-verifier's Part 1 prompt, which the engine gives verbatim
+  (`phases/accepting.md:113-114`, the same text at `44e0c69`, `fe1f288` and
+  `cdc942d`). Under `plugins/` the literal occurs only there. A Class A round 2
+  re-runs Part 1's recipe unchanged, so its launch carries the literal too.
+  **It is not a kind.** It is read only on a launch `classify()` returns as
+  `unclassified` with no matches; such a launch stays unclassified and is
+  annotated `acceptance: true`. So `review_rounds` and `review_returns.py`'s
+  extraction set read it as they did before this signature existed. A launch
+  that carries the literal and is anything else (a finder, a re-check, a fix
+  agent, or unclassified with matches) is listed in `acceptance_conflicts` and
+  counted nowhere as acceptance; its review classification is in doubt too.
+
 `RECHECK` takes precedence over `FINDER`, on the engine's own terms: the
 re-check returns "a finding class per finding on the same terms as round 1"
 (Gates -> Fresh-re-check invariant), so its prompt can carry the finder's words.
@@ -75,15 +90,25 @@ words, so it can also match `FINDER` or `RECHECK` and be listed as
 `RECHECK` and `FINDER` were checked at plan time against all 25 launches of the
 six re-pilot replicates (3 of 3 re-checks and 12 of 12 finders matched, and no
 other launch did). They were hand-counted on `rp2-h1`, `rp-m1` and `rp-h1`
-(#393's PR). `VALIDATED_COMMITS` names the engine commit they hold for. A
+(#393's PR). `ACCEPTANCE` was checked against every launch of the nine readable
+replicates on disk, at `44e0c69` and `5391906` (#428 slice 9c): it matched all
+seven acceptance-verifier launches and no other launch, the three mutation
+agents included. It was hand-counted on the six re-pilot replicates against
+each journal: `rp-m1`, `rp2-h2` and `rp2-m1` one launch each, journal
+`ac-verify=1`; `rp2-h1` one launch, the run ending at `in-acceptance` before its
+acceptance record; `rp-h1` none, the run never reaching acceptance; `rp3-m1`
+two launches, journal `ac-verify=1`, the first attempt recorded as void.
+`VALIDATED_COMMITS` names the engine commit they hold for. A
 replicate whose `environment.json` records any other `plugin_commit`, or none,
-gets `null` for `finder`, `recheck`, `fix_agent` and `review_rounds`, and its
-launches are still listed with the kind each signature gave. Add a commit only
-after a hand count on a replicate that ran it. Both of R1's arm commits fail
-closed until then. A hand count on a control replicate validates `RECHECK` and
-`FINDER` only: the control carries no mandate, so only a treatment replicate's
-hand count can validate `FIX_AGENT`, and that count has to confirm the
-orchestrator quoted the mandate verbatim.
+gets `null` for `finder`, `recheck`, `fix_agent`, `review_rounds` and both
+`spawned` counts, and its launches are still listed with the kind each
+signature gave. Add a commit only after a hand count on a replicate that ran
+it. Both of R1's arm commits fail closed until then. A hand count on a control
+replicate validates `RECHECK`, `FINDER` and `ACCEPTANCE` only: the control
+carries no mandate, so only a treatment replicate's hand count can validate
+`FIX_AGENT`, and that count has to confirm the orchestrator quoted the mandate
+verbatim. Either arm's hand count must count the acceptance-verifier launches
+too, since the Part 1 prompt is the same in both arms.
 
 Rounds
 ------
@@ -127,6 +152,31 @@ rule (`r1-preregistration.md` section 9, *Classification rules*):
   family, and one engine commit. `FIX_AGENT` is validated on none: it is stated
   from the treatment's text, and no replicate has run that text yet.
 
+Spawned counts
+--------------
+`spawned` gives a launch count per gate, the transcript count #428's AC7 asks
+for (owner reading, issuecomment-7832314119: launch counts at both gates).
+Neither is a round count, and neither is a bound on the rounds that ran:
+
+* `code-review`: 1 if any finder launched, plus one per `recheck` launch, with
+  no cap, so it reads past 0.6.0's two-round cap where `review_rounds` is
+  `null`. A round that starts no launch makes it low: a review through a Skill,
+  a re-check that matches no signature, a round continued by `SendMessage`. A
+  launch that carries the re-check signature and is no round makes it high: a
+  control-arm delegated fix (*Fix delegation* above; the control arm is read by
+  hand, owner 2026-12-13 and 2026-12-14) or a retried re-check.
+* `ac-verify-launches`: the acceptance-verifier launches. A void attempt adds
+  one (`rp3-m1`), and a round 2 that only re-runs the mutation pass (Class B)
+  carries no Part 1 prompt and adds none.
+
+Both are `null`, with `spawned_reason`, only when the launch set cannot be
+trusted: the plugin commit is not in `VALIDATED_COMMITS`, or a transcript line
+is unparseable. A `SendMessage`, a missing timestamp and `review_rounds`' shape
+reasons do not null them; `review_rounds_reason` is beside them. Each is
+printed with its label (`CODE_REVIEW_LABEL`, `ACCEPTANCE_LABEL`).
+`record_check.py` reads `review_rounds` for its round comparison, never
+`spawned["code-review"]`, whose high cases would read as mismatches.
+
 `fix_agent` counts the launches that match `FIX_AGENT` and no other signature,
 under the label "spawns matching only the cdc942d mandate". It is not a count of
 delegated fixes: a delegated fix whose prompt does not carry the mandate, as in
@@ -148,8 +198,9 @@ What this script does not do
   `review_returns.py` (`r1-preregistration.md` section 2). Each classified
   launch carries its `tool_use_id` so that instrument can find the launch.
 * It counts the parent's launches only, never a subagent's own.
-* It counts no acceptance rounds: outcome 1 reads review round 2 only
-  (`r1-preregistration.md` section 14).
+* It counts acceptance-verifier launches, never acceptance rounds. Outcome 1
+  reads review round 2 only; the launch count is for rule (i)
+  (`r1-preregistration.md` sections 2 and 14).
 
 An error reading one replicate gives that replicate an `error` row and a
 non-zero exit; the other replicates are still reported.
@@ -182,6 +233,14 @@ FIX_LABEL = "spawns matching only the cdc942d mandate"
 # fe1f288.
 MANDATE_LITERALS = ("Spawn nothing.", "a new sentence is a new claim")
 
+# The AC-verifier's Part 1 prompt (phases/accepting.md:113-114, identical at
+# fe1f288 and cdc942d). Under plugins/ it occurs only there.
+ACCEPTANCE_LITERAL = "State the input you retrieved"
+
+CODE_REVIEW_LABEL = ("code-review launch count (finders as one, plus re-checks; not a bound: "
+                     "can run high or low)")
+ACCEPTANCE_LABEL = "acceptance-verifier launches (attempts, not rounds)"
+
 
 def _prompt(inp):
     p = inp.get("prompt") if isinstance(inp, dict) else None
@@ -209,6 +268,12 @@ def is_fix_agent(inp):
 
 # The fix-agent signature: a predicate over a launch's input dict.
 FIX_AGENT = is_fix_agent
+
+
+def is_acceptance(inp):
+    """The acceptance-verifier signature. Never a kind: see count()."""
+    p = _prompt(inp)
+    return p is not None and ACCEPTANCE_LITERAL in " ".join(p.split())
 
 
 def classify(inp):
@@ -313,7 +378,7 @@ def review_rounds(timeline, commit, unparseable=0, sends=0):
     return (1 if finders else 0) + len(rechecks), None
 
 
-def _launch_row(item, kind=None, matches=None):
+def _launch_row(item, kind=None, matches=None, acceptance=False):
     inp = item["input"]
     row = {"tool_use_id": item["tool_use_id"], "timestamp": item["timestamp"],
            "description": inp.get("description")}
@@ -321,7 +386,7 @@ def _launch_row(item, kind=None, matches=None):
         p = _prompt(inp)
         row.update(name=item["name"], subagent_type=inp.get("subagent_type"),
                    prompt_head=(p[:PROMPT_HEAD] if p is not None else None),
-                   matches=list(matches or []))
+                   matches=list(matches or []), acceptance=acceptance)
     else:
         row["kind"] = kind
     return row
@@ -344,13 +409,19 @@ def count(rdir):
     validated = commit in VALIDATED_COMMITS
 
     timeline, kinds, classified, unclassified, sends = [], [], [], [], []
+    acceptance, conflicts = 0, []
     for item in events:
         if item["name"] in LAUNCH_TOOLS:
             kind, matches = classify(item["input"])
             kinds.append(kind)
             timeline.append((kind, item["epoch"]))
+            acc = is_acceptance(item["input"])
+            if acc and (kind != "unclassified" or matches):
+                conflicts.append(dict(_launch_row(item, kind=kind), matches=list(matches)))
+                acc = False
+            acceptance += acc
             if kind == "unclassified":
-                unclassified.append(_launch_row(item, matches=matches))
+                unclassified.append(_launch_row(item, matches=matches, acceptance=acc))
             else:
                 classified.append(_launch_row(item, kind=kind))
         else:
@@ -358,6 +429,18 @@ def count(rdir):
             if item["name"] == "SendMessage":
                 sends.append(item)
     rounds, reason = review_rounds(timeline, commit, unparseable, len(sends))
+    if not validated:
+        spawned_reason = "signatures not validated against %s" % (
+            commit or "an unrecorded plugin_commit")
+    elif unparseable:
+        spawned_reason = "%d unparseable transcript line(s) may hold a launch" % unparseable
+    else:
+        spawned_reason = None
+    if spawned_reason is None:
+        spawned = {"code-review": (1 if "finder" in kinds else 0) + kinds.count("recheck"),
+                   "ac-verify-launches": acceptance}
+    else:
+        spawned = {"code-review": None, "ac-verify-launches": None}
     if not validated:
         fix, fix_label = None, "not validated for this plugin_commit"
     elif FIX_AGENT is None:
@@ -376,6 +459,11 @@ def count(rdir):
         "review_rounds_reason": reason,
         "fix_agent": fix,
         "fix_agent_label": fix_label,
+        "spawned": spawned,
+        "spawned_reason": spawned_reason,
+        "spawned_labels": {"code-review": CODE_REVIEW_LABEL,
+                           "ac-verify-launches": ACCEPTANCE_LABEL},
+        "acceptance_conflicts": conflicts,
         "unclassified": len(unclassified),
         "classified_launches": classified,
         "unclassified_launches": unclassified,
@@ -395,6 +483,11 @@ def render(rep):
         return "%s: ERROR %s" % (rep["replicate"], rep["error"])
     rounds = rep["review_rounds"]
     fix = rep["fix_agent"]
+
+    def spawned(key):
+        v = rep["spawned"][key]
+        return ("null (%s)" % rep["spawned_reason"] if v is None
+                else "%d (%s)" % (v, rep["spawned_labels"][key]))
     lines = [
         "%s  (plugin_commit %s; %d parent transcript(s); %d unparseable line(s))" % (
             rep["replicate"], rep["plugin_commit"], rep["parent_transcripts"], rep["unparseable_lines"]),
@@ -403,14 +496,20 @@ def render(rep):
         "  review rounds: %s" % (rounds if rounds is not None else "null (%s)" % rep["review_rounds_reason"]),
         "  fix-agent spawns: %s" % (rep["fix_agent_label"] + " (null)" if fix is None
                                    else "%d (%s)" % (fix, rep["fix_agent_label"])),
+        "  spawned, code review: %s" % spawned("code-review"),
+        "  spawned, acceptance: %s" % spawned("ac-verify-launches"),
         "  SendMessage calls: %d" % rep["send_message"],
     ]
     for c in rep["classified_launches"]:
         lines.append("    %-9s %s  %s  [%s]" % (c["kind"], c["timestamp"], c["description"], c["tool_use_id"]))
     for u in rep["unclassified_launches"]:
         lines.append("    %-9s %s  %s  [%s]%s" % (
-            "UNCLASS", u["timestamp"], u["description"], u["tool_use_id"],
-            ("  matches=" + ",".join(u["matches"])) if u["matches"] else ""))
+            "ACCEPT" if u["acceptance"] else "UNCLASS", u["timestamp"], u["description"],
+            u["tool_use_id"], ("  matches=" + ",".join(u["matches"])) if u["matches"] else ""))
+    for c in rep["acceptance_conflicts"]:
+        lines.append("    %-9s %s  %s  [%s]  kind=%s matches=%s" % (
+            "ACC-CONFLICT", c["timestamp"], c["description"], c["tool_use_id"], c["kind"],
+            ",".join(c["matches"])))
     return "\n".join(lines)
 
 

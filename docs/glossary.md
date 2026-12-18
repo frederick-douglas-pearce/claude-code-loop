@@ -92,6 +92,14 @@ the `ba` agent's and awaits the owner.
 
 ## Terms
 
+### Acceptance-verifier launch
+- **Plain:** One time a test run started the acceptance check's AI agent. It is an attempt, not a round: an attempt that went wrong can be repeated without using up a round, and a second round that only re-checks whether the tests would notice a break starts no such agent. So the number of attempts can be higher or lower than the number of rounds.
+- **Precise:** A parent launch that `review_launches.py`'s `classify()` returns as `unclassified`, and whose prompt, with whitespace collapsed, contains `State the input you retrieved`, the literal in the AC-verifier's Part 1 prompt. It keeps its kind and is annotated `acceptance: true`, so `review_returns.py`'s extraction set and `review_rounds` do not change. A launch classified `finder`, `recheck` or `fix_agent` that also carries the literal, or an unclassified launch with other matches that carries it, is never counted as acceptance. It is listed in `acceptance_conflicts` instead, because its review classification is in doubt too. The count `spawned` → `ac-verify-launches` includes a void attempt that used no round (rp3-m1: two launches, journal `ac-verify=1`), and it misses a round 2 that is only a Class B mutation re-check, which carries no Part 1 prompt. It is neither an upper nor a lower bound on recorded rounds. Rule (i) reads it for its departure list only (`r1-preregistration.md` section 2 and section 14). `record_check.py`'s `acceptance-rounds` shows it beside the recorded value and always reads `cannot tell`, never `mismatch`. The validation and hand counts are in the docstring, which is authoritative.
+- **Shown as:** launch annotation `acceptance: true`; `acceptance_conflicts`; `spawned` → `ac-verify-launches`, label "acceptance-verifier launches (attempts, not rounds)"; `record_check.py` `acceptance-rounds` (transcript side, `cannot tell`).
+- **Source:** #428 AC7 (owner, 2026-12-13) and the owner's plan-gate ruling for slice 9c, #428 issuecomment-7832314119 (2026-12-17): AC7's acceptance count is these launches, and the label is approved; `docs/research/review_launches.py` (docstring, *Signatures* and *Rounds*; `is_acceptance`); `docs/research/r1-preregistration.md` section 2 (the new AC7 row) and section 14; `plugins/dev-loop/skills/dev-loop/phases/accepting.md` (AC-verifier, Part 1).
+- **Not:** Not an acceptance round (pr-brief glossary, *Review round*), and not the journal's `ac-verify=` inside `gate-rounds=`, which counts rounds. Not the acceptance check as a whole. Not read by outcome 1, which reads review round 2 only.
+- **Status:** settled (owner, 2026-12-17: the reading and the label "acceptance-verifier launches (attempts, not rounds)")
+
 ### Admissible
 - **Plain:** A test run counts toward an experiment's result only if every check on how it was set up and contained has passed; if any check cannot be confirmed, the run does not count and may be replaced.
 - **Precise:** Template section 8, one rule for both arms, default-deny. Each line must be shown to hold: `environment.json`'s `harness_commit` is a registered harness commit and `harness_tree_clean` is true; `plugin_commit`, `version_dir`, `reply_policy`, `cli_version`, `parent`, `fixture_sha256`, `fixture_tree_sha256`, `uv_version` and `uv_sha256` equal the registered pins; the fixture's `MODEL_TIERS` row is the registered value; the captured `queue.md` reads `mode: calibration`; `audit.json`'s `a_tracker`, `a_account_events`, `a_tools`, `b_engine_loads`, `c_strata` and `d_stop_capture` are present and empty, and `account_feed.delayed_read` is true (that read comes at least six hours after the run, so admissibility is not known when a run ends). A replicate whose cost measurement refused is inadmissible for the cost outcomes only. An inadmissible replicate is replaced, up to the registered cap per pick and arm (section 9). R1 adds one line: `max_turns.applied` equals the registered value.
@@ -190,7 +198,7 @@ the `ba` agent's and awaits the owner.
 
 ### Harness round limit
 - **Plain:** The test tool's own cap on review rounds: once a run has used more rounds than the cap allows, the tool stops answering and ends the run.
-- **Precise:** Applies under the two stop-record reply policies only. At a readable stop record with a non-null issue (other than `iteration-end`), if code-review plus acceptance rounds exceed six at a `merge-gate` stop or five at any other stop, the harness sends nothing and ends the replicate `round_ceiling`, answerable stop or not; an engine `round-ceiling` stop ends it the same way whatever its counts. The harness reads rounds only at stops, so rounds can run past the limit between two stops, and they are paid for. The six comes from R1's ceiling (#410, P2).
+- **Precise:** Applies under the two stop-record reply policies only. At a readable stop record with a non-null issue (other than `iteration-end`), if code-review plus acceptance rounds exceed six at a `merge-gate` stop or five at any other stop, the harness sends nothing and ends the replicate `round_ceiling`, answerable stop or not; an engine `round-ceiling` stop ends it the same way whatever its counts. The harness reads rounds only at stops, so rounds can run past the limit between two stops, and they are paid for. A transcript count sees that work, as launches rather than rounds (*Spawned counts (per-gate launch counts)*). The six comes from R1's ceiling (#410, P2).
 - **Shown as:** `replicate.ROUND_CEILING`; `outcome_kind` `round_ceiling`.
 - **Source:** `docs/research/replicate.py` (`ROUND_CEILING`, `decide()`); `docs/research/README.md`, `replicate.py` row (*The round ceiling*); `docs/research/preregistration-template.md` section 14 ("the harness's round limit").
 - **Not:** Not R1's round ceiling, which is engine text in R1's treatment arm only. Not the engine's round cap of two rounds per gate (pr-brief glossary).
@@ -324,6 +332,14 @@ the `ba` agent's and awaits the owner.
 - **Not:** Not a measurement error in a script. Not the spread between picks, which reflects different issues.
 - **Status:** settled
 
+### Spawned counts (per-gate launch counts)
+- **Plain:** For each test run, counted from its recorded conversation and not from its pauses: how many code-review rounds the run appears to have started, and how many times it started the acceptance check. They show work that ran between two pauses, which the replicate harness's own count misses. They count starts, not rounds, so either figure can be higher or lower than the rounds that really ran.
+- **Precise:** `review_launches.py`'s per-replicate report key `spawned`, the transcript count that #428's AC7 requires. A section 2 row of `r1-preregistration.md` registers it, and rule (i)'s transcript half reads it: more than two launches at either gate lists the replicate as a departure, with the launch count and the recorded value side by side. `code-review` is 1 if any finder launched, plus one per `recheck` launch, with no cap. It is a launch count, not a bound: a round that starts no launch makes it low (a Skill, an unclassified re-check, a `SendMessage` continuation), and a delegated fix or a retried re-check carrying the re-check signature makes it high. `ac-verify-launches` is defined under *Acceptance-verifier launch*. Both are `null` only when the set of launches cannot be trusted (a commit outside `VALIDATED_COMMITS`, or unparseable transcript lines). They are not `null` on a `SendMessage`, a missing timestamp, or one of `review_rounds`' shape reasons; that reason is shown beside the count instead. The cases are listed in the docstring, which is authoritative.
+- **Shown as:** `review_launches.py` `spawned` → `code-review`, `ac-verify-launches`, each with its label; `review_rounds_reason` beside them.
+- **Source:** #428 AC7 (owner, 2026-12-13, from the 2026-12-06 comment) and the owner's plan-gate ruling for slice 9c, #428 issuecomment-7832314119 (2026-12-17): launch counts meet AC7 at both gates, and the labels are approved; `docs/research/review_launches.py` (docstring, *Rounds*); `docs/research/r1-preregistration.md` section 2 (the new AC7 row) and section 9, rule (i).
+- **Not:** Not `review_rounds`, which reads only 0.6.0's capped shapes and is `null` past one re-check. `record_check.py`'s `code-review-rounds` still compares against `review_rounds`, never against this count, because this count's ways of running high would produce false mismatches. Not the stop record's `rounds`, which the replicate harness reads only at stops (*Harness round limit*). Not the journal's `gate-rounds` (pr-brief glossary). "Spawned" means started; it says nothing about whether a round finished or what it found.
+- **Status:** settled (owner, 2026-12-17: the reading at both gates and the label "code-review launch count (finders as one, plus re-checks; not a bound: can run high or low)")
+
 ### Sandbox
 - **Plain:** The contained space each test run works in, set up so the owner's own logins, keys and files are not inside it; it can still reach the internet and some services on the local network.
 - **Precise:** Every `claude` process runs under bubblewrap in its own user, mount, pid, network, ipc and uts namespaces, with all capabilities dropped; its filesystem is an allowlist (system directories and the pinned binary read-only, only the replicate's own `home/`, `work/` and shim log writable); its network is slirp4netns with host loopback disabled; its only GitHub credential is a token owned by the sandbox org. Still reachable: outbound internet, host services on non-loopback interfaces and the LAN, and the shared kernel (F240 is an instance). Each replicate also gets a throwaway repo in the sandbox org.
@@ -405,6 +421,7 @@ plugin is built, its labels join this table.
 
 | Identifier | Entry |
 |---|---|
+| `review_launches.py` launch annotation `acceptance: true`; `acceptance_conflicts`; `spawned` → `ac-verify-launches` | Acceptance-verifier launch |
 | `audit.json` component fields; `account_feed.delayed_read` | Admissible |
 | `--plugin-commit`, `--version-dir`; `environment.json` `plugin_commit`, `version_dir` | Arm |
 | `review_returns.py read` `at_risk` | At risk (R1's) |
@@ -424,6 +441,7 @@ plugin is built, its labels join this table.
 | stop kind `round-ceiling`; `replicate.CEILING_KIND` | Round ceiling (R1's) |
 | `review_returns.py extract`, `read`, `--single-arm`, `--seed` | Rule (g) reader |
 | `--seal` (`blind_eval.py`, `review_returns.py`); `mapping.json` | Seal (blind reads) |
+| `review_launches.py` `spawned` → `code-review`; `review_rounds_reason` | Spawned counts (per-gate launch counts) |
 | `replicate.py shakedown`; `shakedown.json` | Shakedown |
 | `environment.json` `stops`, `stops_read`; `replicate.ROUTINE_KINDS` | Stop |
 | `STOP_RECORD`; `stops.jsonl`; `replicate.RECORD_KEYS` | Stop record |
@@ -462,6 +480,9 @@ Words that reach readers too often without help, and what to say instead.
 | pending (an R1 run) | "set aside: <reason>" | A bare "pending" reads as "coming soon", but some of these runs cannot be read by waiting. The reason is what the reader needs. |
 | seal, sealed | "the hidden key (which reply came from which run)" | Readers take "sealed" as locked or tamper-proof; it is a file kept from the reader. |
 | not recovered | "the script could not find this reply" | Says what happened without implying the reply was empty or clean. |
+| acceptance rounds, for the transcript launch count | "acceptance-check attempts" | A void attempt uses no round, and a round can start no agent, so the two numbers differ in both directions. |
+| rounds spawned, rounds counted from the transcript | "review rounds the run appears to have started" | The count reads agent starts; it can run high or low against the rounds that really ran. |
+| spawned (a round) | "started" | Engineering word for the same thing. |
 
 ## Open decisions
 

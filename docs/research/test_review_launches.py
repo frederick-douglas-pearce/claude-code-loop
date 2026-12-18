@@ -14,8 +14,11 @@ over the finder, the real fix-agent signature (both mandate literals, each
 needed, matched across a line break inside it, and named alongside a finder or
 re-check match rather than counted), that an unmatched launch is listed and
 never dropped, that the fix-agent count is `null` and "not established" if the
-hook is unset and never `0`, and that each shape the docstring lists as
-unreadable gives `null` with a reason.
+hook is unset and never `0`, that each shape the docstring lists as
+unreadable gives `null` with a reason, and the acceptance-verifier signature and
+the per-gate launch counts in `spawned` (#428 slice 9c): an annotation on an
+unclassified launch, never a kind; a conflict listed, never counted; counts with
+no cap, `null` only on an unvalidated commit or unparseable lines.
 
     python3 docs/research/test_review_launches.py
 """
@@ -45,6 +48,11 @@ RECHECK_P = ("You are a fresh READ-ONLY re-checker (finding-id lens label: `rech
              "Earlier material carries a verdict and is not re-litigated. "
              "Classify each finding BLOCKING or EDITORIAL.")
 AC_P = "You are a fresh, read-only acceptance verifier. State met/not-met per criterion."
+# The literal of the AC-verifier's Part 1 prompt (phases/accepting.md:113-114 at
+# fe1f288 and cdc942d), inside an orchestrator's own wording.
+AC_REAL_P = ("You are the independent acceptance verifier. Run the commands above yourself "
+             "against base `7c311b7`. State the input you retrieved -- base commit, file count, "
+             "insertions -- BEFORE answering. Return a checklist + overall done/not-done.")
 FIX_P = "Apply these review fixes in your own worktree copy and report the diff."
 # Item 4 of the treatment's fix-agent brief, as cdc942d's phases/reviewing.md:317-328
 # wraps it (the mandate the brief carries verbatim).
@@ -460,6 +468,181 @@ class NullRounds(Fixture):
         self.assertEqual(self.rounds([rec(1, launch("f1", FINDER_P)), rec(20, launch("a1", AC_P))]),
                          (1, None))
         self.assertEqual(self.rounds([rec(20, launch("a1", AC_P))]), (0, None))
+
+
+def tool(sec, tid, name, inp=None):
+    return rec(sec, {"type": "tool_use", "id": tid, "name": name, "input": inp or {}})
+
+
+class Acceptance(Fixture):
+    def test_the_signature_is_the_part_1_literal(self):
+        self.assertEqual(RL.ACCEPTANCE_LITERAL, "State the input you retrieved")
+        self.assertTrue(RL.is_acceptance({"prompt": AC_REAL_P}))
+        self.assertFalse(RL.is_acceptance({"prompt": AC_P}))
+        # It is no kind: classify() still gives the launch nothing.
+        self.assertEqual(RL.classify({"prompt": AC_REAL_P}), ("unclassified", []))
+
+    def test_a_line_break_inside_the_literal_still_matches(self):
+        p = AC_REAL_P.replace("State the input you retrieved", "State the input\n   you retrieved")
+        self.assertNotIn(RL.ACCEPTANCE_LITERAL, p)
+        self.assertTrue(RL.is_acceptance({"prompt": p}))
+
+    def test_the_match_is_case_sensitive_and_needs_the_whole_literal(self):
+        for p in (AC_REAL_P.replace("State the", "state the"),
+                  AC_REAL_P.replace("you retrieved", "you got")):
+            with self.subTest(p=p[:60]):
+                self.assertFalse(RL.is_acceptance({"prompt": p}))
+
+    def test_no_string_prompt_is_not_acceptance(self):
+        for inp in ({}, {"prompt": None}, {"prompt": 5}, "x", {"prompt": [RL.ACCEPTANCE_LITERAL]}):
+            with self.subTest(inp=inp):
+                self.assertFalse(RL.is_acceptance(inp))
+
+    def test_an_acceptance_launch_stays_unclassified_and_is_annotated(self):
+        self.write(self.control() + [rec(90, launch("a2", AC_REAL_P, "AC verifier"))])
+        r = self.report()
+        self.assertEqual(r["unclassified"], 2)
+        self.assertEqual([(u["tool_use_id"], u["acceptance"]) for u in r["unclassified_launches"]],
+                         [("a1", False), ("a2", True)])
+        self.assertEqual(r["spawned"]["ac-verify-launches"], 1)
+        self.assertEqual(r["acceptance_conflicts"], [])
+        # review_rounds reads it as before: after the re-check, nothing changes.
+        self.assertEqual(r["review_rounds"], 2)
+
+    def test_a_void_retry_counts_two_launches(self):
+        # rp3-m1's shape: two verifier launches for one recorded acceptance round.
+        self.write([rec(1, launch("f1", FINDER_P)),
+                    rec(60, launch("a1", AC_REAL_P)), rec(90, launch("a2", AC_REAL_P))])
+        self.assertEqual(self.report()["spawned"]["ac-verify-launches"], 2)
+
+    def test_the_literal_in_a_finder_prompt_is_a_conflict_not_a_count(self):
+        self.write([rec(1, launch("f1", FINDER_P + " " + AC_REAL_P, "Review: correctness lens"))])
+        r = self.report()
+        self.assertEqual((r["finder"], r["spawned"]["ac-verify-launches"]), (1, 0))
+        (c,) = r["acceptance_conflicts"]
+        self.assertEqual((c["tool_use_id"], c["kind"], c["matches"]), ("f1", "finder", ["finder"]))
+
+    def test_the_literal_beside_two_matches_is_a_conflict(self):
+        self.write([rec(1, launch("x1", FINDER_P + " " + MANDATE + " " + AC_REAL_P))])
+        r = self.report()
+        (c,) = r["acceptance_conflicts"]
+        self.assertEqual((c["kind"], c["matches"]), ("unclassified", ["finder", "fix_agent"]))
+        self.assertEqual(r["spawned"]["ac-verify-launches"], 0)
+        self.assertFalse(r["unclassified_launches"][0]["acceptance"])
+
+    def test_the_literal_in_a_recheck_or_fix_agent_prompt_is_a_conflict(self):
+        for tid, p, kind in (("r1", RECHECK_P, "recheck"), ("x1", FIX_AGENT_P, "fix_agent")):
+            with self.subTest(kind=kind):
+                self.write([rec(1, launch("f1", FINDER_P)), rec(30, launch(tid, p + " " + AC_REAL_P))])
+                r = self.report()
+                self.assertEqual([(c["tool_use_id"], c["kind"]) for c in r["acceptance_conflicts"]],
+                                 [(tid, kind)])
+                self.assertEqual(r["spawned"]["ac-verify-launches"], 0)
+
+
+class Spawned(Fixture):
+    def spawned(self, records):
+        self.write(records)
+        r = self.report()
+        return r["spawned"], r["spawned_reason"]
+
+    def test_control_shape(self):
+        self.write(self.control())
+        r = self.report()
+        self.assertEqual(r["spawned"], {"code-review": 2, "ac-verify-launches": 0})
+        self.assertIsNone(r["spawned_reason"])
+        self.assertEqual(r["spawned_labels"], {"code-review": RL.CODE_REVIEW_LABEL,
+                                               "ac-verify-launches": RL.ACCEPTANCE_LABEL})
+
+    def test_the_labels_say_launches_not_rounds(self):
+        self.assertEqual(RL.CODE_REVIEW_LABEL, "code-review launch count (finders as one, plus "
+                         "re-checks; not a bound: can run high or low)")
+        self.assertEqual(RL.ACCEPTANCE_LABEL, "acceptance-verifier launches (attempts, not rounds)")
+
+    def test_no_cap_past_round_two(self):
+        # AC7's case: the control arm has no round ceiling. review_rounds is null here.
+        records = [rec(1, launch("f1", FINDER_P), launch("f2", FINDER_P))] + [
+            rec(30 * (i + 1), launch("r%d" % i, RECHECK_P)) for i in range(5)]
+        self.write(records)
+        r = self.report()
+        self.assertEqual(r["spawned"]["code-review"], 6)
+        self.assertIsNone(r["review_rounds"])
+        self.assertIn("two-round cap", r["review_rounds_reason"])
+
+    def test_finders_count_as_one_round(self):
+        self.assertEqual(self.spawned([rec(1, *[launch("f%d" % i, FINDER_P) for i in range(4)])])[0],
+                         {"code-review": 1, "ac-verify-launches": 0})
+        self.assertEqual(self.spawned([rec(1, launch("a1", AC_REAL_P))])[0],
+                         {"code-review": 0, "ac-verify-launches": 1})
+
+    def test_rechecks_count_without_a_finder(self):
+        # review_rounds nulls this shape; the launch count still reads it.
+        self.assertEqual(self.spawned([rec(1, launch("r1", RECHECK_P))])[0]["code-review"], 1)
+
+    def test_shape_reasons_do_not_null_it(self):
+        for records in ([rec(1, launch("f1", FINDER_P)), rec(20, launch("a1", AC_P)),
+                         rec(30, launch("f2", FINDER_P))],
+                        [rec(1, launch("f1", FINDER_P)), tool(10, "t1", "Edit"),
+                         rec(20, launch("f2", FINDER_P))],
+                        [rec(1, launch("f1", FINDER_P)), rec(30, launch("r1", RECHECK_P)),
+                         rec(60, launch("f2", FINDER_P))]):
+            with self.subTest(n=len(records)):
+                self.write(records)
+                r = self.report()
+                self.assertIsNone(r["review_rounds"])
+                self.assertIsNotNone(r["spawned"]["code-review"])
+                self.assertIsNone(r["spawned_reason"])
+
+    def test_send_message_and_a_missing_timestamp_do_not_null_it(self):
+        for name, extra in (("SendMessage", tool(70, "s1", "SendMessage", {"to": "a"})),
+                            ("no timestamp", rec(None, launch("a9", AC_REAL_P)))):
+            with self.subTest(extra=name):
+                self.write(self.control() + [extra])
+                r = self.report()
+                self.assertIsNone(r["review_rounds"])
+                self.assertEqual(r["spawned"]["code-review"], 2)
+                self.assertIsNone(r["spawned_reason"])
+
+    def test_unvalidated_commit_nulls_both(self):
+        self.env("0" * 40)
+        self.write(self.control() + [rec(90, launch("a2", AC_REAL_P))])
+        r = self.report()
+        self.assertEqual(r["spawned"], {"code-review": None, "ac-verify-launches": None})
+        self.assertIn("not validated against " + "0" * 40, r["spawned_reason"])
+        # The annotation is still given: the launch list is never hidden.
+        self.assertTrue(r["unclassified_launches"][1]["acceptance"])
+
+    def test_unparseable_lines_null_both(self):
+        self.write(self.control(), raw_lines=['{"type": "assistant", "mess'])
+        r = self.report()
+        self.assertEqual(r["spawned"], {"code-review": None, "ac-verify-launches": None})
+        self.assertIn("1 unparseable", r["spawned_reason"])
+
+    def test_text_prints_each_count_with_its_label(self):
+        self.write(self.control() + [rec(90, launch("a2", AC_REAL_P))])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            RL.main([str(self.rdir)])
+        text = out.getvalue()
+        self.assertIn("spawned, code review: 2 (%s)" % RL.CODE_REVIEW_LABEL, text)
+        self.assertIn("spawned, acceptance: 1 (%s)" % RL.ACCEPTANCE_LABEL, text)
+        self.assertIn("ACCEPT", text)
+
+    def test_text_prints_null_with_the_reason(self):
+        self.env("0" * 40)
+        self.write(self.control())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            RL.main([str(self.rdir)])
+        (line,) = [l for l in out.getvalue().splitlines() if "spawned, code review" in l]
+        self.assertIn("null (signatures not validated against", line)
+
+    def test_text_lists_a_conflict(self):
+        self.write([rec(1, launch("f1", FINDER_P + " " + AC_REAL_P))])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            RL.main([str(self.rdir)])
+        self.assertIn("ACC-CONFLICT", out.getvalue())
 
 
 class Errors(unittest.TestCase):

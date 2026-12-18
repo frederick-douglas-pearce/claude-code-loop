@@ -157,6 +157,26 @@ KNOWN_FILE_BYTES = {
               "reference/plan-gate-inferred.md": 4787,
               "reference/plan-template.md": 2737,
               "reference/record-templates.md": 2400},
+    # R1's two arms (#428 slice 9c), from `git ls-tree -l` at each arm commit:
+    # 0.6.98 is the control `fe1f288`, 0.6.99 the treatment `cdc942d` (each arm's
+    # `--version-dir`). For these two versions the rows are the only source: a
+    # replicate installs the plugin into its own sandbox home, never into this
+    # cache. Byte-identical to 0.6.0 in both (same blob): plan-template.md and
+    # record-templates.md. Byte-identical between the two arms: accepting.md,
+    # initialization.md, plan-gate-inferred.md, plan-template.md and
+    # record-templates.md. stop-record.md is new: #444 created it (fe1f288).
+    "0.6.98": {CORE: 174189, ENTRY: 11041, "phases/accepting.md": 38159,
+               "phases/reviewing.md": 30518, "reference/initialization.md": 3494,
+               "reference/plan-gate-inferred.md": 4817,
+               "reference/plan-template.md": 2737,
+               "reference/record-templates.md": 2400,
+               "reference/stop-record.md": 9390},
+    "0.6.99": {CORE: 178161, ENTRY: 11432, "phases/accepting.md": 38159,
+               "phases/reviewing.md": 34259, "reference/initialization.md": 3494,
+               "reference/plan-gate-inferred.md": 4817,
+               "reference/plan-template.md": 2737,
+               "reference/record-templates.md": 2400,
+               "reference/stop-record.md": 9850},
 }
 # The core's bytes per version, kept under its old name for callers that import it.
 KNOWN_ENGINE_BYTES = {v: f[CORE] for v, f in KNOWN_FILE_BYTES.items()}
