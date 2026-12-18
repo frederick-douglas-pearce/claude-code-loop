@@ -164,12 +164,10 @@ Neither is a round count, and neither is a bound on the rounds that ran:
 * `code-review`: 1 if any finder launched, plus one per `recheck` launch, with
   no cap, so it reads past 0.6.0's two-round cap where `review_rounds` is
   `null`. A round that starts no launch makes it low: a review through a Skill,
-  a round continued by `SendMessage`. A
-  launch that carries the re-check signature and is no round makes it high: a
-  control-arm delegated fix (*Fix delegation* above; the control arm is read by
-  hand, owner 2026-12-13 and 2026-12-14), a retried re-check, or a re-check
-  listed in `acceptance_conflicts`, which still counts here, whether or not it
-  was a round.
+  a round continued by `SendMessage`. A launch that carries the re-check
+  signature and is no round makes it high: a control-arm delegated fix (*Fix
+  delegation* above; the control arm is read by hand, owner 2026-12-13 and
+  2026-12-14) or a retried re-check.
 * `ac-verify-launches`: the acceptance-verifier launches. A void attempt adds
   one (`rp3-m1`), and a round 2 that only re-runs the mutation pass (Class B)
   carries no Part 1 prompt and adds none.
