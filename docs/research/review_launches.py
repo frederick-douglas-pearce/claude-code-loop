@@ -99,8 +99,8 @@ each journal: `rp-m1`, `rp2-h2` and `rp2-m1` one launch each, journal
 `ac-verify=1`; `rp2-h1` one launch, the run ending at `in-acceptance` before its
 acceptance record; `rp-h1` none, the run never reaching acceptance; `rp3-m1`
 two launches, journal `ac-verify=1`, the first attempt recorded as void; its
-`- Budget:` line says three acceptance attempts, one void, against the two
-launches, which is unresolved.
+`- Budget (running):` line says three acceptance attempts, one void, against
+the two launches, which is unresolved.
 `VALIDATED_COMMITS` names the engine commit they hold for. A
 replicate whose `environment.json` records any other `plugin_commit`, or none,
 gets `null` for `finder`, `recheck`, `fix_agent`, `review_rounds` and both
@@ -168,7 +168,8 @@ Neither is a round count, and neither is a bound on the rounds that ran:
   launch that carries the re-check signature and is no round makes it high: a
   control-arm delegated fix (*Fix delegation* above; the control arm is read by
   hand, owner 2026-12-13 and 2026-12-14), a retried re-check, or a re-check
-  listed in `acceptance_conflicts`, which still counts here.
+  listed in `acceptance_conflicts`, which still counts here, whether or not it
+  was a round.
 * `ac-verify-launches`: the acceptance-verifier launches. A void attempt adds
   one (`rp3-m1`), and a round 2 that only re-runs the mutation pass (Class B)
   carries no Part 1 prompt and adds none.
