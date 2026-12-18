@@ -59,7 +59,8 @@ THREE THINGS THAT MAKE THIS EASY TO GET WRONG, all learned the hard way:
 
     WHY THE DATES ARE NOT DERIVED, since that is the obvious objection.
     `engine_cost.py` derives engine SIZES from the plugin cache and keeps its
-    table only as a fallback for evicted versions. The same trick does not work
+    table only as a fallback for versions not in the cache (evicted, or
+    replicate-only). The same trick does not work
     here: installed_plugins.json records each repo's CURRENT version and when it
     last changed, not the history of installs, so the boundary dates for eras a
     repo has already moved past are not recoverable from any live source. The

@@ -74,7 +74,8 @@ THE CHECKS (KINDS), and where each record and transcript value comes from:
     bound (a round can run unseen), so it can refute a record but never confirm
     one: above the record is `mismatch`, equal or below is `cannot tell`. It is
     never `review_launches`' `spawned["code-review"]`, a launch count that can
-    also run high.
+    also run high. Any launch in `review_launches`' `acceptance_conflicts` makes
+    it `cannot tell`: that launch's review classification is in doubt.
   * `acceptance-rounds` - records: the stop record's `rounds["ac-verify"]`; the
     Budget line's `ac-verify=`. Transcript: `review_launches.count()`'s
     `spawned["ac-verify-launches"]`, shown beside the record, and always
@@ -181,6 +182,8 @@ CLEAN_WHY = ("the capture does not attribute git status or git worktree list out
 CLASS_A_WHY = ("the acceptance verifier returns free text, ac-findings is cumulative across "
                "rounds, and an asynchronous return may arrive outside the tool result")
 NO_RUN_WHY = "no harness run seen, and an unseen run is not ruled out"
+CONFLICT_WHY = ("%d launch(es) carry the acceptance-verifier literal and a review "
+                "signature (acceptance_conflicts), so the review count is in doubt")
 ATTEMPTS_WHY = ("the transcript counts acceptance-verifier launches, which are attempts, "
                 "not rounds: a void attempt adds one and a Class B-only round adds none, so "
                 "the count neither confirms nor refutes a record")
@@ -747,6 +750,8 @@ def _checks(rdir, base):
     except (replicate.Refused, OSError, ValueError) as exc:
         return all_cannot_tell("transcripts not read: %s" % exc)
     launches = (counted["review_rounds"], counted["review_rounds_reason"])
+    if counted["acceptance_conflicts"]:
+        launches = (None, CONFLICT_WHY % len(counted["acceptance_conflicts"]))
     acceptance = (counted["spawned"]["ac-verify-launches"], counted["spawned_reason"])
 
     journal, jwhy = read_journal(rdir)

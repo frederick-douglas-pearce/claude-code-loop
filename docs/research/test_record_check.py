@@ -36,6 +36,8 @@ TEXT_REPORT = ("baseline: exit 0\n"
                "SURVIVOR [replace] 'x' x1\n"
                "exit 1")
 
+AC_P = ("You are the acceptance verifier. Run the commands above yourself against base "
+        "`f6c1af1`. State the input you retrieved BEFORE answering.")
 GOOD_BUDGET = ("- Budget: subagent-runs=5 (3 finders + recheck + ac) · "
                "gate-rounds=architect=0,code-review=2(correctness,guard-efficacy),ac-verify=1 · "
                "wall-clock=≈1h · tokens=deferred · ac-findings=0 · mutation-survivors=1")
@@ -262,6 +264,24 @@ class ReviewRounds(Base):
         c = self.one("code-review-rounds", "journal")
         self.assertEqual((c["transcript"], c["verdict"]), (0, "cannot tell"))
 
+    def test_reads_review_rounds_never_the_launch_count(self):
+        # Two re-checks: review_rounds is null (the cap), the launch count is 3.
+        self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings; "
+                     "round 2 (f6c1af1..403b11d) — 0 findings")
+        self.parent(launch(10, "f1", FINDER_P), launch(30, "r1", RECHECK_P),
+                    launch(60, "r2", RECHECK_P))
+        c = self.one("code-review-rounds", "journal")
+        self.assertEqual((c["recorded"], c["transcript"], c["verdict"]), (2, None, "cannot tell"))
+        self.assertIn("cap", c["reason"])
+
+    def test_an_acceptance_conflict_makes_it_cannot_tell(self):
+        # Without the conflict rule this is a mismatch: 2 transcript rounds against 1.
+        self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings")
+        self.parent(launch(10, "f1", FINDER_P), launch(30, "r1", RECHECK_P + " " + AC_P))
+        c = self.one("code-review-rounds", "journal")
+        self.assertEqual((c["recorded"], c["transcript"], c["verdict"]), (1, None, "cannot tell"))
+        self.assertEqual(c["reason"], R.CONFLICT_WHY % 1)
+
     def test_journal_mismatch(self):
         self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings")
         self.parent(*self.shape())
@@ -308,10 +328,6 @@ class ReviewRounds(Base):
         self.parent(*self.shape())
         for source in ("journal", "stop record", "budget"):
             self.assertEqual(self.one("code-review-rounds", source)["verdict"], "not recorded")
-
-
-AC_P = ("You are the acceptance verifier. Run the commands above yourself against base "
-        "`f6c1af1`. State the input you retrieved BEFORE answering.")
 
 
 class AcceptanceRounds(Base):

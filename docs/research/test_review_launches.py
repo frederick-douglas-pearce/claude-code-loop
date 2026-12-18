@@ -538,6 +538,8 @@ class Acceptance(Fixture):
                 self.assertEqual([(c["tool_use_id"], c["kind"]) for c in r["acceptance_conflicts"]],
                                  [(tid, kind)])
                 self.assertEqual(r["spawned"]["ac-verify-launches"], 0)
+                # A conflicted re-check still counts toward code review; a fix agent never does.
+                self.assertEqual(r["spawned"]["code-review"], {"recheck": 2, "fix_agent": 1}[kind])
 
 
 class Spawned(Fixture):
@@ -575,18 +577,25 @@ class Spawned(Fixture):
         self.assertEqual(self.spawned([rec(1, launch("a1", AC_REAL_P))])[0],
                          {"code-review": 0, "ac-verify-launches": 1})
 
+    def test_a_fix_agent_launch_is_not_a_round(self):
+        self.write([rec(1, launch("f1", FINDER_P)), rec(10, launch("x1", FIX_AGENT_P)),
+                    rec(30, launch("r1", RECHECK_P))])
+        r = self.report()
+        self.assertEqual(r["fix_agent"], 1)
+        self.assertEqual(r["spawned"]["code-review"], 2)
+
     def test_rechecks_count_without_a_finder(self):
         # review_rounds nulls this shape; the launch count still reads it.
         self.assertEqual(self.spawned([rec(1, launch("r1", RECHECK_P))])[0]["code-review"], 1)
 
     def test_shape_reasons_do_not_null_it(self):
-        for records in ([rec(1, launch("f1", FINDER_P)), rec(20, launch("a1", AC_P)),
+        for i, records in enumerate([[rec(1, launch("f1", FINDER_P)), rec(20, launch("a1", AC_P)),
                          rec(30, launch("f2", FINDER_P))],
                         [rec(1, launch("f1", FINDER_P)), tool(10, "t1", "Edit"),
                          rec(20, launch("f2", FINDER_P))],
                         [rec(1, launch("f1", FINDER_P)), rec(30, launch("r1", RECHECK_P)),
-                         rec(60, launch("f2", FINDER_P))]):
-            with self.subTest(n=len(records)):
+                         rec(60, launch("f2", FINDER_P))]]):
+            with self.subTest(shape=i):
                 self.write(records)
                 r = self.report()
                 self.assertIsNone(r["review_rounds"])
@@ -626,7 +635,10 @@ class Spawned(Fixture):
         text = out.getvalue()
         self.assertIn("spawned, code review: 2 (%s)" % RL.CODE_REVIEW_LABEL, text)
         self.assertIn("spawned, acceptance: 1 (%s)" % RL.ACCEPTANCE_LABEL, text)
-        self.assertIn("ACCEPT", text)
+        (a1,) = [l for l in text.splitlines() if "[a1]" in l]
+        (a2,) = [l for l in text.splitlines() if "[a2]" in l]
+        self.assertTrue(a1.startswith("    UNCLASS "), a1)
+        self.assertTrue(a2.startswith("    ACCEPT "), a2)
 
     def test_text_prints_null_with_the_reason(self):
         self.env("0" * 40)
@@ -642,7 +654,9 @@ class Spawned(Fixture):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             RL.main([str(self.rdir)])
-        self.assertIn("ACC-CONFLICT", out.getvalue())
+        (line,) = [l for l in out.getvalue().splitlines() if l.startswith("    CONFLICT ")]
+        self.assertIn("[f1]", line)
+        self.assertIn("kind=finder", line)
 
 
 class Errors(unittest.TestCase):

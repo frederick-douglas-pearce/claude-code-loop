@@ -55,7 +55,7 @@ stated against R1's treatment text:
 * `ACCEPTANCE`: the prompt, with every run of whitespace collapsed to one space,
   contains `State the input you retrieved` (`ACCEPTANCE_LITERAL`, case-sensitive).
   Source: the AC-verifier's Part 1 prompt, which the engine gives verbatim
-  (`phases/accepting.md:113-114`, the same text at `44e0c69`, `fe1f288` and
+  (`phases/accepting.md`, the same text at `44e0c69`, `fe1f288` and
   `cdc942d`). Under `plugins/` the literal occurs only there. A Class A round 2
   re-runs Part 1's recipe unchanged, so its launch carries the literal too.
   **It is not a kind.** It is read only on a launch `classify()` returns as
@@ -74,8 +74,9 @@ Beyond that precedence, a launch that matches more than one signature is
 findings verbatim, so it can also carry a finder's or a re-check's words. A
 launch with no string `prompt` matches no signature.
 
-**A launch that matches no signature is `unclassified` and listed, never
-dropped.** In the control arm that list holds the acceptance verifiers, the
+**A launch that matches no review signature is `unclassified` and listed, never
+dropped.** In the control arm that list holds the acceptance verifiers (annotated
+`acceptance: true`), the
 mutation agents, and a scope ruling's architect. Read the list: it is what keeps
 the signatures fail-safe.
 
@@ -97,7 +98,9 @@ agents included. It was hand-counted on the six re-pilot replicates against
 each journal: `rp-m1`, `rp2-h2` and `rp2-m1` one launch each, journal
 `ac-verify=1`; `rp2-h1` one launch, the run ending at `in-acceptance` before its
 acceptance record; `rp-h1` none, the run never reaching acceptance; `rp3-m1`
-two launches, journal `ac-verify=1`, the first attempt recorded as void.
+two launches, journal `ac-verify=1`, the first attempt recorded as void; its
+`- Budget:` line says three acceptance attempts, one void, against the two
+launches, which is unresolved.
 `VALIDATED_COMMITS` names the engine commit they hold for. A
 replicate whose `environment.json` records any other `plugin_commit`, or none,
 gets `null` for `finder`, `recheck`, `fix_agent`, `review_rounds` and both
@@ -161,10 +164,11 @@ Neither is a round count, and neither is a bound on the rounds that ran:
 * `code-review`: 1 if any finder launched, plus one per `recheck` launch, with
   no cap, so it reads past 0.6.0's two-round cap where `review_rounds` is
   `null`. A round that starts no launch makes it low: a review through a Skill,
-  a re-check that matches no signature, a round continued by `SendMessage`. A
+  a round continued by `SendMessage`. A
   launch that carries the re-check signature and is no round makes it high: a
   control-arm delegated fix (*Fix delegation* above; the control arm is read by
-  hand, owner 2026-12-13 and 2026-12-14) or a retried re-check.
+  hand, owner 2026-12-13 and 2026-12-14), a retried re-check, or a re-check
+  listed in `acceptance_conflicts`, which still counts here.
 * `ac-verify-launches`: the acceptance-verifier launches. A void attempt adds
   one (`rp3-m1`), and a round 2 that only re-runs the mutation pass (Class B)
   carries no Part 1 prompt and adds none.
@@ -172,10 +176,12 @@ Neither is a round count, and neither is a bound on the rounds that ran:
 Both are `null`, with `spawned_reason`, only when the launch set cannot be
 trusted: the plugin commit is not in `VALIDATED_COMMITS`, or a transcript line
 is unparseable. A `SendMessage`, a missing timestamp and `review_rounds`' shape
-reasons do not null them; `review_rounds_reason` is beside them. Each is
-printed with its label (`CODE_REVIEW_LABEL`, `ACCEPTANCE_LABEL`).
+reasons do not null them; `review_rounds_reason` is beside them. Each numeric
+count is printed with its label (`CODE_REVIEW_LABEL`, `ACCEPTANCE_LABEL`).
 `record_check.py` reads `review_rounds` for its round comparison, never
-`spawned["code-review"]`, whose high cases would read as mismatches.
+`spawned["code-review"]`, whose high cases would read as mismatches, and it
+reads that comparison as `cannot tell` whenever `acceptance_conflicts` is not
+empty.
 
 `fix_agent` counts the launches that match `FIX_AGENT` and no other signature,
 under the label "spawns matching only the cdc942d mandate". It is not a count of
@@ -508,7 +514,7 @@ def render(rep):
             u["tool_use_id"], ("  matches=" + ",".join(u["matches"])) if u["matches"] else ""))
     for c in rep["acceptance_conflicts"]:
         lines.append("    %-9s %s  %s  [%s]  kind=%s matches=%s" % (
-            "ACC-CONFLICT", c["timestamp"], c["description"], c["tool_use_id"], c["kind"],
+            "CONFLICT", c["timestamp"], c["description"], c["tool_use_id"], c["kind"],
             ",".join(c["matches"])))
     return "\n".join(lines)
 

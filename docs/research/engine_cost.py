@@ -129,8 +129,9 @@ ENTRY = "SKILL.md"
 #     76,471: it admitted a session holding ~75% of a load. The floor is now one
 #     complete load in CONTEXT TOKENS, the unit P2 is measured in, per file.
 #
-# Per-file bytes, consulted only when a version is no longer in the plugin cache.
-# The cache is the primary source.
+# Per-file bytes, consulted when a version is not in the host plugin cache:
+# evicted, or a replicate-only `--version-dir` (0.6.98, 0.6.99) never installed
+# here. The cache is the primary source.
 KNOWN_FILE_BYTES = {
     "0.2.0": {CORE: 177529},
     "0.2.1": {CORE: 177529},
@@ -413,7 +414,8 @@ _MD_TOKEN = re.compile(r"(?:\$\{?\w+\}?/)?([\w./-]*\.md)\b")
 @functools.lru_cache(maxsize=None)
 def payload_files():
     """Every engine file's relative path in any payload we know of: the installed
-    cache, then the bytes table for evicted versions. Derived from the payloads,
+    cache, then the bytes table for versions not in it (evicted, or
+    replicate-only). Derived from the payloads,
     so a unit is recognised as soon as the release that adds it is installed."""
     names = {f for files in KNOWN_FILE_BYTES.values() for f in files}
     # Memoised: it walks the cache, and `engine_file` runs on every tool result.
