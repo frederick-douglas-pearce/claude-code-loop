@@ -274,6 +274,9 @@ class ReviewRounds(Base):
         self.assertEqual((c["recorded"], c["transcript"], c["verdict"]), (2, None, "cannot tell"))
         self.assertIn("cap", c["reason"])
 
+    def test_the_conflict_reason_names_the_list(self):
+        self.assertIn("acceptance_conflicts", R.CONFLICT_WHY)
+
     def test_an_acceptance_conflict_makes_it_cannot_tell(self):
         # Without the conflict rule this is a mismatch: 2 transcript rounds against 1.
         self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings")
@@ -331,6 +334,9 @@ class ReviewRounds(Base):
 
 
 class AcceptanceRounds(Base):
+    def test_the_reason_says_attempts_not_rounds(self):
+        self.assertIn("attempts, not rounds", R.ATTEMPTS_WHY)
+
     def test_the_launch_count_is_shown_and_never_a_verdict(self):
         # Above, equal to and below the recorded count: all three read cannot tell.
         # Above is the case _compare would call a mismatch (a void attempt, rp3-m1).

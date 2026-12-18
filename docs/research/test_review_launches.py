@@ -621,6 +621,14 @@ class Spawned(Fixture):
         # The annotation is still given: the launch list is never hidden.
         self.assertTrue(r["unclassified_launches"][1]["acceptance"])
 
+    def test_an_unrecorded_commit_is_named_in_the_reason(self):
+        self.env(None)
+        self.write(self.control())
+        r = self.report()
+        self.assertEqual(r["spawned"], {"code-review": None, "ac-verify-launches": None})
+        self.assertIn("an unrecorded plugin_commit", r["spawned_reason"])
+        self.assertNotIn("None", r["spawned_reason"])
+
     def test_unparseable_lines_null_both(self):
         self.write(self.control(), raw_lines=['{"type": "assistant", "mess'])
         r = self.report()
