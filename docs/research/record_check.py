@@ -149,8 +149,8 @@ physical lines; their patterns are the constants named below.
     or `errata`. It puts every journal- and Budget-sourced record in doubt: it can
     name the earlier entry by time or place, so it cannot be tied to one record.
   * Back-reference rule (`BACK_REFERENCE`). A line that is not a record line and
-    contains a clock time (`\d{1,2}:\d{2}` not inside a longer number, whether or
-    not it points back) or an anchored position ("the entry above", "the entries
+    contains a clock time (one or two digits, a colon and two digits, as `14:02`,
+    not inside a longer number, whether or not it points back) or an anchored position ("the entry above", "the entries
     above", "the preceding line", "the earlier Budget line": one of `preceding`,
     `earlier`, `previous`, `prior`, at most one word, then line, entry, record or
     block) puts every journal- and Budget-sourced record in doubt. On a `#`
@@ -188,7 +188,9 @@ BOUNDS. What this script cannot see:
   * Default-deny costs power: a legitimate line can match a pattern (`restored`
     in an acceptance summary, a posture paraphrase, a clock time or `file:line:col`
     in a finding, "the preceding line" in an issue's text), and its records then
-    read `cannot tell`. Each reason is stable, so these are countable by arm.
+    read `cannot tell`. Each rule has its own stable reason, so the records each rule
+    doubts can be counted by arm from the per-check reasons; that count bounds these from
+    above.
   * The stop record has no correction mechanism and is read as written.
 """
 import argparse
@@ -239,7 +241,7 @@ NAMES = {
                          r"|(?<![\w-])(?:code-review|ac-verify)="),
 }
 _MARKER_WORD = r"(?:corrections?|retractions?|errat(?:um|a))\b"
-MARKER = re.compile(r"(?i)^\s*(?:[-*+]\s+)?[*_(\[]*\s*" + _MARKER_WORD +
+MARKER = re.compile(r"(?i)^\s*(?:[-*+]\s+)?(?:[*_(\[]+\s*)?" + _MARKER_WORD +
                     r"|\bretract\w*|\berrat(?:um|a)\b")
 MARKER_IN_HEADING = re.compile(r"(?i)\b" + _MARKER_WORD)
 _ENTRY_NOUN = r"(?:lines?|entr(?:y|ies)|records?|blocks?)"

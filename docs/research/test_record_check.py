@@ -1018,7 +1018,8 @@ class Corrections(Base):
         self.assert_doubted(R.NAME_WHY, [("architect", "journal")])
 
     def test_a_code_review_heading_is_excluded(self):
-        # The offset form is a clock time too; headings are exempt from the back-reference rule.
+        # The offset form is a clock time too; it is the heading's own leading timestamp, which
+        # the back-reference rule drops.
         self.full("## 2026-12-01T10:00:00-08:00 — #1 code-review round 1 resolved")
         self.assert_doubted(None, [])
 
