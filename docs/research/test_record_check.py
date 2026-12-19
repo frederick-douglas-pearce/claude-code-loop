@@ -811,8 +811,9 @@ CR_LINE = "- Code-review: round 1 (main...f6c1af1) — 2 findings"
 
 class Corrections(Base):
     """The journal doubt rules. `full()` builds a replicate where architect, restore-counts and
-    class-b read `match` and both code-review-rounds sources read `mismatch`, so each test shows
-    a rule flipping exactly the records it should, and an exclusion keeping them."""
+    class-b read `match`, and the journal and stop-record code-review-rounds sources read
+    `mismatch` (its Budget source is a lower-bound `cannot tell`), so each test shows a rule
+    flipping exactly the records it should, and an exclusion keeping them."""
 
     def full(self, *extra, restore=REC, budget_line=GOOD_BUDGET):
         self.journal("- Plan-gate: no material change (frozen-vs-live diff taken)", CR_LINE,
@@ -852,6 +853,8 @@ class Corrections(Base):
     def test_a_retraction_without_the_word_budget_cannot_tell(self):
         self.full("- Retraction: the 14:02 entry's mutation-survivors=1 is wrong; it was 0.")
         self.assertEqual(self.verdicts()[("class-b", "budget")][0], "cannot tell")
+        # Marker, back-reference and name rules all fire; the marker reason is shown.
+        self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
 
     def test_a_restore_retraction_cannot_tell(self):
         self.full("- Retraction: the Restore line above is wrong; 6 were restored.")
@@ -877,8 +880,37 @@ class Corrections(Base):
     def test_an_unmarked_line_naming_code_review(self):
         self.full("- Note: the Code-review count is 2")
         self.assert_doubted(R.NAME_WHY, [("code-review-rounds", "journal")])
-        self.assertEqual(self.verdicts()[("reviewed-range", "journal round 1")][0],
-                         "cannot tell")
+
+    def test_a_code_review_naming_doubts_the_budget_round_count(self):
+        # Budget code-review=1 against a transcript of 2 is a mismatch until doubted.
+        self.full(budget_line=GOOD_BUDGET.replace("code-review=2(", "code-review=1("))
+        self.assertEqual(self.verdicts()[("code-review-rounds", "budget")][0], "mismatch")
+        self.full("- Note: the Code-review count is 3",
+                  budget_line=GOOD_BUDGET.replace("code-review=2(", "code-review=1("))
+        self.assertEqual(self.verdicts()[("code-review-rounds", "budget")],
+                         ("cannot tell", R.NAME_WHY))
+
+    def test_ac_findings_names_the_budget(self):
+        self.full("- Note: ac-findings was 1")
+        self.assert_doubted(R.NAME_WHY, [("class-b", "budget")])
+
+    def test_gate_rounds_names_the_budget(self):
+        self.full("- Note: gate-rounds architect=1")
+        self.assert_doubted(R.NAME_WHY, [("class-b", "budget")])
+
+    def test_code_review_as_a_slot_token_names_the_budget_only(self):
+        self.full("- Note: code-review=3")
+        self.assert_doubted(R.NAME_WHY, [("class-b", "budget")])
+
+    def test_a_slot_token_inside_a_longer_name_is_not_a_naming(self):
+        self.full("- Note: pre-code-review=3 in the notes")
+        self.assert_doubted(None, [])
+
+    def test_an_off_form_budget_line_does_not_doubt_the_journal_round_count(self):
+        self.full("- Budget (running): gate-rounds=architect=0,code-review=1")
+        v = self.verdicts()
+        self.assertEqual(v[("code-review-rounds", "journal")][0], "mismatch")
+        self.assertEqual(v[("class-b", "budget")][0], "cannot tell")
 
     def test_a_heading_naming_restore_is_not_excluded(self):
         self.full("## later — the Restore counts were 6")
@@ -890,8 +922,32 @@ class Corrections(Base):
         self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
 
     def test_a_marker_in_a_heading(self):
-        self.full("## later — erratum", "- one figure is off by one")
+        self.full("## later — correction", "- one figure is off by one")
         self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
+
+    def test_a_plural_marker_in_a_heading(self):
+        self.full("### Corrections", "- one figure is off by one")
+        self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
+
+    def test_erratum_anywhere_in_a_line(self):
+        self.full("- Note: an erratum for one figure")
+        self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
+
+    def test_marker_variants_at_the_start_of_a_line(self):
+        for line in ("- (correction) one figure is off", "- **CORRECTION, one figure is off**",
+                     "- Corrections: one figure is off", "  * Correction: one figure is off",
+                     "Correction: one figure is off"):
+            with self.subTest(line=line):
+                self.full(line)
+                self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
+
+    def test_the_marker_reason_outranks_the_back_reference_reason(self):
+        self.full("- Note: the 14:02 entry is off", "- Correction: one figure")
+        self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
+
+    def test_a_rule_for_every_record_outranks_a_name(self):
+        self.full("- Note: the Restore counts at 14:02 were 6")
+        self.assert_doubted(R.BACK_REFERENCE_WHY, self.JOURNAL_KEYS)
 
     def test_retract_anywhere_in_a_line(self):
         self.full("- Note: we retract one figure")
@@ -904,6 +960,20 @@ class Corrections(Base):
 
     def test_a_positional_back_reference(self):
         self.full("- Note: the entry above is off by one")
+        self.assert_doubted(R.BACK_REFERENCE_WHY, self.JOURNAL_KEYS)
+
+    def test_back_reference_forms(self):
+        for line in ("- Note: the previous entry is off by one",
+                     "- Note: the preceding review line is off by one",
+                     "- Note: the entries above are off by one",
+                     "- Note: three earlier entries say 2 rounds",
+                     "- Note: the 2026-12-19T14:02Z entry is off by one"):
+            with self.subTest(line=line):
+                self.full(line)
+                self.assert_doubted(R.BACK_REFERENCE_WHY, self.JOURNAL_KEYS)
+
+    def test_a_back_reference_in_a_heading_after_its_timestamp(self):
+        self.full("## 2026-12-19T15:10Z — the entry above is off by one")
         self.assert_doubted(R.BACK_REFERENCE_WHY, self.JOURNAL_KEYS)
 
     def test_bare_positional_words_do_not_fire(self):
@@ -920,6 +990,28 @@ class Corrections(Base):
                   "- Run initialized, mode calibration, plan-gate always.",
                   "- Plan-gate-inferred: always")
         self.assert_doubted(None, [])
+
+    def test_the_conditional_posture_is_not_a_plan_gate_naming(self):
+        self.full("- Human gate: approved (plan-gate: conditional)")
+        self.assert_doubted(None, [])
+
+    def test_always_on_is_not_the_posture_field(self):
+        self.full("- Note: the Plan-gate always-on stop fired")
+        self.assert_doubted(R.NAME_WHY, [("architect", "journal")])
+
+    def test_a_doubt_leaves_not_recorded_alone(self):
+        self.full("- Correction: one figure", restore="- Hermetic: n/a: no test change")
+        self.assertEqual(self.verdicts()[("restore-counts", "journal")],
+                         ("not recorded", "no - Restore: line"))
+
+    def test_a_doubted_row_keeps_both_values(self):
+        self.full()
+        before = self.one("class-b")
+        self.full("- Correction: one figure")
+        after = self.one("class-b")
+        self.assertEqual((after["recorded"], after["transcript"]),
+                         (before["recorded"], before["transcript"]))
+        self.assertEqual(after["verdict"], "cannot tell")
 
     def test_the_posture_span_is_stripped_not_the_line_skipped(self):
         self.full("- Human gate: approved (plan-gate: always); the Plan-gate line is off")
