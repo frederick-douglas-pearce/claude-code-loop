@@ -27,7 +27,8 @@ and one of:
   * `cannot tell`  - anything else, with a reason. Default-deny: an unparseable
                      transcript line, an unreadable record, a shape this script
                      does not enumerate, conflicting records, a launch signature
-                     not validated for the replicate's plugin commit;
+                     not validated for the replicate's plugin commit, a journal
+                     line that may correct the record (JOURNAL DOUBTS);
   * `not recorded` - the ledger carries no record of that kind. Counted apart
                      from the three above; the transcript value is still shown
                      beside it. No rule in the pre-registration's section 9 reads
@@ -86,8 +87,8 @@ THE CHECKS (KINDS), and where each record and transcript value comes from:
   * `reviewed-range` - record: each round's range on the `- Code-review:` lines.
     Transcript: always `cannot tell`. The engine has review prompts name ranges
     relative to `HEAD`, so prompt text does not establish the head a round read.
-  * `restore-counts` - record: the last `- Restore:` line (the close record
-    repeats it). Transcript: every `mutate_verify.py` command with the `run`
+  * `restore-counts` - record: the `- Restore:` line (the close record
+    repeats it; two lines with different values are `cannot tell`). Transcript: every `mutate_verify.py` command with the `run`
     subcommand (an optional quote may close the script's path before `run`) in
     any transcript, its output read in either the text form or `--json`'s. A
     command that names `mutate_verify` and is neither a run nor `--help` means a
@@ -116,8 +117,36 @@ record only when a load fails (a `- gate-error: ... not loaded` line, or a
 THE BUDGET LINE AT R1'S ENDPOINT. The engine owes the `- Budget:` line only at
 step 12, which R1's endpoint (the first `in-acceptance` stop) precedes. Absent,
 its records read `not recorded`. A Budget line written earlier is read like any
-other, and any other journal line that names the budget makes its records
-`cannot tell`.
+other, unless a journal doubt rule below puts it in doubt; any other journal line
+that names the budget makes its records `cannot tell` with the reason "another
+journal line names the budget".
+
+JOURNAL DOUBTS (#479, owner option (a), default-deny). The engine corrects a false
+journal entry by appending "a new entry naming the earlier one and what is wrong
+with it, exactly as a retraction reads" (`loop-engine.md`, the authoring rule at
+step 6), so a recorded value may have been corrected later. Three rules, each with
+its own stable reason so doubts can be counted by cause. A doubted `match` or
+`mismatch` becomes `cannot tell`, both values still shown; `not recorded` and the
+stop record are left alone.
+  * Name rule. A journal line that is not one of the record lines this script
+    reads (`- Plan-gate: `, `- Code-review: `, `- Restore: `, `- Budget: `) and
+    names a record's line or slot puts that record's kinds in doubt. Names are
+    matched case-insensitively, whole word, hyphenated form only: `Plan-gate`
+    (architect), after the posture field (`plan-gate: always|conditional`, colon
+    optional) and `Plan-gate-inferred` are stripped from the line, never the line
+    skipped; `Code-review` (the journal round count and the reviewed range), not
+    on `#` headings, which name the gate their block resolves; `Restore` or
+    `restored` (both Restore kinds); and for the Budget sources a fixed set:
+    `budget`, `mutation-survivors`, `ac-findings`, `gate-rounds`, and
+    `code-review=` / `ac-verify=` only as `name=` tokens.
+  * Marker rule. A line opening `- Correction`, `- Retraction` or `- Erratum`, a
+    `#` heading containing one of those words, or any line containing `retract...`
+    or `erratum`, puts every journal- and Budget-sourced record in doubt: it can
+    name the earlier entry by time or place, so it cannot be tied to one record.
+  * Back-reference rule. A line that is neither a heading nor a record line and
+    points back at an earlier entry by clock time (`14:02`) or by an anchored
+    position ("the entry above", "the preceding line"; bare positional words
+    never match) puts every journal- and Budget-sourced record in doubt.
 
 BY ARM. Each replicate's checks roll up to one verdict per kind (any mismatch,
 else any cannot tell, else any match, else not recorded). The by-arm block counts
@@ -135,6 +164,15 @@ BOUNDS. What this script cannot see:
     acceptance-verifier signatures only, not this script's other inferences.
   * It reads nothing about what a mismatch means for an outcome (rule (j), #427)
     or about admissibility.
+  * A correction that names the earlier entry by none of record line, slot,
+    clock time or anchored position, and is not marked as a correction or
+    retraction, is not detected, and the corrected value is read (accepted by the
+    owner at #479's plan gate, 2026-12-19). Names in another form ("code review",
+    "plan gate") are not matched.
+  * The heading exclusion for `Code-review` could hide an unmarked heading-form
+    correction of a round count; that check never returns `match`, so the cost is a missed
+    `mismatch`, never a false `match`.
+  * The stop record has no correction mechanism and is read as written.
 """
 import argparse
 import json
@@ -168,6 +206,29 @@ BUDGET_ANY = re.compile(r"^- Budget\b.*$", re.M)
 BUDGET_CORRECTION = re.compile(r"(?i)\bbudget\b")
 REQUIRED_SLOTS = ("subagent-runs", "gate-rounds", "wall-clock", "tokens")
 
+# The journal doubt rules (#479, owner option (a), default-deny). Named, never numbered:
+# section 2 already has a lettered rule (i).
+RECORD_LINE = re.compile(r"^- (?:Plan-gate|Code-review|Restore|Budget): ")
+HEADING = re.compile(r"^#+ ")
+POSTURE_SPAN = re.compile(r"(?i)\bplan-gate-inferred\b|\bplan-gate:? (?:always|conditional)\b")
+NAMES = {
+    "architect": re.compile(r"(?i)\bplan-gate\b"),
+    "code-review": re.compile(r"(?i)\bcode-review\b"),
+    "restore": re.compile(r"(?i)\brestor(?:e|ed)\b"),
+    "budget": re.compile(r"(?i)\bbudget\b|\b(?:mutation-survivors|ac-findings|gate-rounds)\b"
+                         r"|(?<![\w-])(?:code-review|ac-verify)="),
+}
+MARKER = re.compile(r"(?i)^- (?:correction|retraction|erratum)\b|\bretract\w*|\berrat(?:um|a)\b")
+MARKER_IN_HEADING = re.compile(r"(?i)\b(?:correction|retraction|erratum)\b")
+BACK_REFERENCE = re.compile(
+    r"(?i)\b\d{1,2}:\d{2}\b"
+    r"|\b(?:line|entry|record|block)s? above\b"
+    r"|\b(?:preceding|earlier|previous|prior) (?:line|entry|record|block)s?\b")
+# Which doubt group each journal-sourced (kind) reads; every Budget-sourced row is "budget".
+JOURNAL_GROUP = {"architect": "architect", "code-review-rounds": "code-review",
+                 "reviewed-range": "code-review", "restore-counts": "restore",
+                 "restore-clean": "restore"}
+
 HARNESS_RUN = re.compile(r"mutate_verify\.py[\"']?\s+run\b")
 HARNESS_HELP = re.compile(r"mutate_verify\.py[\"']?\s+(?:\S+\s+)?(?:-h|--help)\b")
 TEXT_APPLIED = re.compile(
@@ -187,6 +248,12 @@ CONFLICT_WHY = ("%d launch(es) carry the acceptance-verifier literal and a revie
 ATTEMPTS_WHY = ("the transcript counts acceptance-verifier launches, which are attempts, "
                 "not rounds: a void attempt adds one and a Class B-only round adds none, so "
                 "the count neither confirms nor refutes a record")
+NAME_WHY = ("another journal line names this record's line or slot, so it may correct it "
+            "(name rule)")
+MARKER_WHY = ("a journal line is marked as a correction or retraction, and it may correct any "
+              "record (marker rule)")
+BACK_REFERENCE_WHY = ("a journal line points back at an earlier entry by clock time or position, "
+                      "and it may correct any record (back-reference rule)")
 LOWER_BOUND_WHY = ("the transcript count is a lower bound (a round can run unseen), so it "
                    "can refute a record but never confirm one")
 
@@ -397,6 +464,50 @@ def gate_round(slots, gate):
             m = re.match(r"^(\d+)\s*(?:\(.*\))?$", value.strip())
             return (int(m.group(1)) if m else None), True
     return None, False
+
+
+def journal_doubts(journal):
+    """-> {group: reason} for the doubt groups the journal puts in doubt, and "*" for all.
+
+    Record lines the script reads are not scanned by the name and back-reference rules: each is
+    compared as its own record, and conflicting records are each check's business. The name
+    rule strips the posture field and `Plan-gate-inferred` before it looks for `Plan-gate`, and
+    skips headings for the `Code-review` name only.
+    """
+    out = {}
+    for line in journal.splitlines():
+        heading = bool(HEADING.match(line))
+        if MARKER.search(line) or (heading and MARKER_IN_HEADING.search(line)):
+            out["*"] = MARKER_WHY
+        if RECORD_LINE.match(line):
+            continue
+        if not heading and BACK_REFERENCE.search(line):
+            out.setdefault("*", BACK_REFERENCE_WHY)
+        for group, rx in NAMES.items():
+            text = POSTURE_SPAN.sub("", line) if group == "architect" else line
+            if group == "code-review" and heading:
+                continue
+            if rx.search(text):
+                out.setdefault(group, NAME_WHY)
+    return out
+
+
+def apply_doubts(checks, doubts):
+    """Turn a doubted journal- or Budget-sourced match or mismatch into cannot tell, keeping
+    both values; `not recorded` and the stop record are left alone."""
+    for c in checks:
+        if c["verdict"] not in (MATCH, MISMATCH):
+            continue
+        if c["source"] == "budget":
+            group = "budget"
+        elif c["source"] != "stop record" and c["kind"] in JOURNAL_GROUP:
+            group = JOURNAL_GROUP[c["kind"]]
+        else:
+            continue
+        why = doubts.get("*") or doubts.get(group)
+        if why:
+            c["verdict"], c["reason"] = CANNOT, why
+    return checks
 
 
 # -------------------------------------------------------------- the checks
@@ -645,6 +756,10 @@ def check_restore(journal, jwhy, runs, notes):
     if not lines:
         return [row("restore-counts", "journal", None, shown, NOT_RECORDED, "no - Restore: line"),
                 row("restore-clean", "journal", None, None, NOT_RECORDED, "no - Restore: line")]
+    if len({ln.strip() for ln in lines}) > 1:
+        why = "%d different - Restore: lines" % len({ln.strip() for ln in lines})
+        return [row("restore-counts", "journal", None, shown, CANNOT, why),
+                row("restore-clean", "journal", None, None, CANNOT, why)]
     rec = lines[-1].strip()
     no_clean = row("restore-clean", "journal", rec, None, NOT_RECORDED,
                    "the record makes no clean claim")
@@ -767,7 +882,7 @@ def _checks(rdir, base):
     checks += check_restore(journal, jwhy, runs, notes)
     checks.append(check_class_b(slots, bwhy, bpresent, runs, notes))
     checks.append(check_class_a(slots, bwhy, bpresent))
-    return checks
+    return apply_doubts(checks, journal_doubts(journal)) if journal is not None else checks
 
 
 def parse_replicate(spec):
