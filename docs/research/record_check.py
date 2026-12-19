@@ -125,7 +125,7 @@ JOURNAL DOUBTS (#479, owner option (a), default-deny). The engine corrects a fal
 journal entry by appending "a new entry naming the earlier one and what is wrong
 with it, exactly as a retraction reads" (`loop-engine.md`, the authoring rule at
 step 6), so a recorded value may have been corrected later. Three rules, each with
-its own stable reason so doubts can be counted by cause. A doubted `match` or
+its own stable reason. A doubted `match` or
 `mismatch` becomes `cannot tell`, both values still shown; `not recorded` and the
 stop record are left alone. Where the marker and back-reference rules both fire,
 the marker reason is shown; either one outranks a name-rule reason. The rules scan
@@ -143,7 +143,7 @@ physical lines; their patterns are the constants named below.
     `ac-findings`, `gate-rounds`, and `code-review=` / `ac-verify=` only as `name=`
     tokens; a line naming `budget` is already refused by the Budget line's own check.
   * Marker rule (`MARKER`, `MARKER_IN_HEADING`). A line whose first word, after an
-    optional bullet and optional `*`, `_`, `(` or `[`, is `Correction(s)`,
+    optional bullet and optional `*`, `(` or `[`, is `Correction(s)`,
     `Retraction(s)`, `Erratum` or `Errata`; a `#` heading containing one of those
     words; or any line, record lines included, containing `retract...`, `erratum`
     or `errata`. It puts every journal- and Budget-sourced record in doubt: it can
@@ -188,9 +188,7 @@ BOUNDS. What this script cannot see:
   * Default-deny costs power: a legitimate line can match a pattern (`restored`
     in an acceptance summary, a posture paraphrase, a clock time or `file:line:col`
     in a finding, "the preceding line" in an issue's text), and its records then
-    read `cannot tell`. Each rule has its own stable reason, so the records each rule
-    doubts can be counted by arm from the per-check reasons; that count bounds these from
-    above.
+    read `cannot tell`.
   * The stop record has no correction mechanism and is read as written.
 """
 import argparse
