@@ -929,6 +929,15 @@ class Corrections(Base):
         self.full("### Corrections", "- one figure is off by one")
         self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
 
+    def test_an_inflected_retract_mid_line(self):
+        self.full("- Note: the 6 was retracted")
+        self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
+
+    def test_the_marker_rule_reads_record_lines(self):
+        # The second Code-review line keeps the round count at 1; only its marker word matters.
+        self.full("- Code-review: round 1 (main...f6c1af1) — 2 findings, one retracted")
+        self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
+
     def test_erratum_anywhere_in_a_line(self):
         self.full("- Note: an erratum for one figure")
         self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
@@ -936,7 +945,7 @@ class Corrections(Base):
     def test_marker_variants_at_the_start_of_a_line(self):
         for line in ("- (correction) one figure is off", "- **CORRECTION, one figure is off**",
                      "- Corrections: one figure is off", "  * Correction: one figure is off",
-                     "Correction: one figure is off"):
+                     "+ Correction: one figure is off", "Correction: one figure is off"):
             with self.subTest(line=line):
                 self.full(line)
                 self.assert_doubted(R.MARKER_WHY, self.JOURNAL_KEYS)
@@ -967,7 +976,12 @@ class Corrections(Base):
                      "- Note: the preceding review line is off by one",
                      "- Note: the entries above are off by one",
                      "- Note: three earlier entries say 2 rounds",
-                     "- Note: the 2026-12-19T14:02Z entry is off by one"):
+                     "- Note: the 2026-12-19T14:02Z entry is off by one",
+                     "- Note: the 9:05 entry is off by one",
+                     "- Note: the prior entry is off by one",
+                     "- Note: the earlier record is off by one",
+                     "- Note: the block above is off by one",
+                     "- Note: Entries above are off by one"):
             with self.subTest(line=line):
                 self.full(line)
                 self.assert_doubted(R.BACK_REFERENCE_WHY, self.JOURNAL_KEYS)
@@ -975,6 +989,16 @@ class Corrections(Base):
     def test_a_back_reference_in_a_heading_after_its_timestamp(self):
         self.full("## 2026-12-19T15:10Z — the entry above is off by one")
         self.assert_doubted(R.BACK_REFERENCE_WHY, self.JOURNAL_KEYS)
+
+    def test_a_clock_time_inside_a_longer_number_does_not_fire(self):
+        for line in ("- Note: ratio 123:45 held", "- Note: build 14:023 ran"):
+            with self.subTest(line=line):
+                self.full(line)
+                self.assert_doubted(None, [])
+
+    def test_more_than_one_intervening_word_does_not_fire(self):
+        self.full("- Note: the earlier two review lines say 2")
+        self.assert_doubted(None, [])
 
     def test_bare_positional_words_do_not_fire(self):
         self.full("- Init: no prior route graduation found; a 2-line diff; tests run before it")
@@ -1040,8 +1064,10 @@ class Corrections(Base):
     # Differing - Restore: lines.
     def test_differing_restore_lines_cannot_tell(self):
         self.full(restore=REC + "\n- Restore: 6 mutations applied, 6 restored, git status clean")
-        c = self.verdicts()[("restore-counts", "journal")]
-        self.assertEqual(c, ("cannot tell", "2 different - Restore: lines"))
+        v = self.verdicts()
+        for kind in ("restore-counts", "restore-clean"):
+            self.assertEqual(v[(kind, "journal")], ("cannot tell", "2 different - Restore: lines"),
+                             kind)
 
     def test_an_identical_repeat_of_the_restore_line_still_matches(self):
         self.full(REC)
