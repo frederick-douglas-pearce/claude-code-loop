@@ -151,7 +151,7 @@ the `ba` agent's and awaits the owner.
 ### Certifying replicate
 - **Plain:** A recorded test run showing that a given version of the test tool works from start to finish, before results from that version are trusted.
 - **Precise:** Every replicate runs from a checkout whose HEAD is a harness commit the pre-registration registers, and a certifying record names that commit, with a `replicate.py` that writes the `stop/` capture. The records for earlier commits are `replicate-pilot-2026-11.md`, `replicate-repilot-2026-11.md` and `control-replay-2026-11.md`. A harness change after certification means the certification does not carry over (`replicate-repilot-2026-11.md`: #373 changed the harness after `da8b717` was certified). R1 needs one at its registered harness commit, run by the owner (section 2; #424, *Done when*).
-- **Shown as:** `environment.json` `harness_commit`, `harness_tree_clean`; `redaction_list_check.py --harness-commit` (the harness commit whose build code it derives with).
+- **Shown as:** `environment.json` `harness_commit`, `harness_tree_clean`; `redaction_list_check.py pins --harness-commit` (the harness commit whose build code it derives with).
 - **Source:** `docs/research/preregistration-template.md` section 3; `docs/research/r1-preregistration.md` section 2 (harness-commit row); #424.
 - **Not:** Not a shakedown, which runs no model. Not one of an experiment's counted runs: a replicate spent before the pre-registration freeze belongs to no arm (template section 1).
 - **Status:** settled
@@ -221,9 +221,9 @@ the `ba` agent's and awaits the owner.
 - **Status:** settled
 
 ### Marketplace commit
-- **Plain:** The ID of the installable copy of a version that the replicate harness builds for each test run. Every run of one version records the same ID, so it can give the version away, and it is on the redaction list. It changes whenever the replicate harness's build code changes, so R1's values are worked out at its registered harness commit.
-- **Precise:** `replicate.py run` `git archive`s the arm's plugin commit into a directory (`extract_plugin`). It then sets `plugin.json`'s `version` to `--version-dir` when one is given, and commits the tree with `build_base` under a fixed identity and date (`build_marketplace`). The resulting SHA therefore depends only on the plugin commit, the version, and the harness's build code. `redaction_list_check.py pins` re-derives it without running a replicate, using the build code at the `--harness-commit` it names, never the working tree's. R1's values are in `r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); read them there, not here. They are re-derived at the registered harness commit before freeze.
-- **Shown as:** `environment.json` `marketplace_commit`; `redaction_list_check.py pins` (full and 7-character).
+- **Plain:** The ID of the installable copy of a version that the replicate harness builds for each test run. Every run of one version records the same ID, so it can give the version away, and it is on the redaction list.
+- **Precise:** `replicate.py run` `git archive`s the arm's plugin commit into a directory (`extract_plugin`). It then sets `plugin.json`'s `version` to `--version-dir` when one is given, and commits the tree with `build_base` under a fixed identity and date (`build_marketplace`). `redaction_list_check.py pins` re-derives it for a pin and `--version-dir` without running a replicate, using the build code at the `--harness-commit` it names, never the working tree's. R1's values are in `r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); read them there, not here. They are re-derived at the registered harness commit before freeze.
+- **Shown as:** `environment.json` `marketplace_commit`; `redaction_list_check.py pins`.
 - **Source:** `docs/research/replicate.py` (`_run`'s plugin step; `extract_plugin`, `build_marketplace`); `docs/research/r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); #476.
 - **Not:** Not the arm's plugin commit (the pin; *Arm*). Not `marketplace_url` or `plugin_repo`, which differ per replicate and contain its id. Not the harness commit (*Certifying replicate*).
 - **Status:** settled
@@ -313,7 +313,7 @@ the `ba` agent's and awaits the owner.
 - **Precise:** The `redaction` array of `docs/research/r1-leak.json`, registered in `r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row), which lists what it carries; read it there.
   - `blind_eval.py`'s leak check reads it at `relabel` and adds each replicate's id, capture path and branch itself.
   - `review_returns.py` reads it when it blinds review returns, and adds terms of its own (its docstring, *Blinding*).
-  - `redaction_list_check.py pins` checks that it carries each arm's marketplace commit and stop-record unit `sha256`, in full and 7-character.
+  - `redaction_list_check.py pins --leak-file` checks that it carries each arm's marketplace commit and stop-record unit `sha256`, in full and 7-character.
   - It is registered text: after freeze, a change is a section 15 deviation.
   - The same file's `lever_stop_pattern` is not part of the list.
 - **Shown as:** `r1-leak.json` `redaction`; `--leak-file` (`blind_eval.py relabel`, `review_returns.py extract`, `redaction_list_check.py pins`).
@@ -322,17 +322,17 @@ the `ba` agent's and awaits the owner.
 - **Status:** settled (owner, 2026-12-21: the reader word is "redaction list", not "scrub list")
 
 ### Redaction-list check (`redaction_list_check.py`)
-- **Plain:** R1's check that the redaction list carries the IDs that would give each version away. Before any test run, it uses the replicate harness at a commit the owner names, and works out two IDs from each version's commit and version number: the marketplace commit, and the fingerprint of that version's stop-record instructions. It then says whether the list carries each one, in full and in short form. It never changes the list. It does not compare finished runs' setup records; that part of #476 is not built yet.
+- **Plain:** R1's check that the redaction list carries the IDs that would give each version away. Before any test run, it uses the replicate harness at a commit the owner names, and works out two IDs from each version's commit and version number: the marketplace commit, and the fingerprint of that version's stop-record instructions. It never changes the list. It does not compare finished runs' setup records; that part of #476 is not built yet.
 - **Precise:** `docs/research/redaction_list_check.py`, the instrument for the derivation half of `r1-preregistration.md` section 2's redaction row (#476, slice A). It has one mode, `pins`.
   - Inputs: `--harness-commit` (required) and one `--pin <commit>:<version-dir>` per arm.
-  - It `git archive`s `docs/research/` at the harness commit and derives in a separate process whose imports resolve to that commit, never to the working tree.
-  - For each pin it prints the `marketplace_commit` (the harness's `extract_plugin` and `build_marketplace`) and the stop-record unit's `sha256` (`read_stop_contract`), each in full and 7-character.
-  - With `--leak-file`, it reports for each pin whether both forms of both values are in `redaction` (hex compared case-insensitively), and exits 1 if any is missing.
-  - It refuses (exit 2), naming why, when the harness commit cannot be imported or predates `extract_plugin`/`build_marketplace`.
-  - It never edits `r1-leak.json` and does not decide admissibility or R1's verdict. `derive` does the same in-process with the working tree's harness, for tests.
+  - It `git archive`s `docs/research/` at the harness commit and derives in a separate process that loads `replicate.py` and `redaction_list_check.py` from that copy.
+  - For each pin it prints the `marketplace_commit` (the harness's `extract_plugin` and `build_marketplace`) and the stop-record unit's `sha256` (`read_stop_contract`), or that the pin has none.
+  - With `--leak-file`, it reports whether each derived value is in `redaction` in full and as its 7-character prefix, and exits 1 if any is missing.
+  - It refuses (exit 2), naming why, on any failure to derive or check, an unexpected error included.
+  - It never edits `r1-leak.json` and does not decide admissibility or R1's verdict.
   - The docstring is authoritative.
 - **Shown as:** `redaction_list_check.py pins`; `--harness-commit`, `--pin`, `--leak-file`, `--repo`.
-- **Source:** #476 (body items 1–3; owner rulings at the plan gate, 2026-12-21: split, rename); `docs/research/r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); `docs/research/redaction_list_check.py` (docstring); `docs/research/README.md`, Scripts.
+- **Source:** #476 (owner rulings at the plan gate, 2026-12-21: split, rename); `docs/research/r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); `docs/research/redaction_list_check.py` (docstring); `docs/research/README.md`, Scripts.
 - **Not:** Not relabel's leak check (`blind_eval.leak_check`, protocol step 3), which searches each run's work for the listed terms; this one checks the list. Not a certifying replicate: it runs no model and spends nothing. Re-deriving at the registered harness commit is still a step the owner runs at freeze.
 - **Status:** settled (owner, 2026-12-21: renamed away from `leak_check.py`, name per `ba`)
 
@@ -480,7 +480,7 @@ plugin is built, its labels join this table.
 | `blind_eval.py` `relabel`, `score`, `judge`, `tally` | Blind evaluator |
 | `review_returns.py` `returns.jsonl`, `labels.json`, `protocol.md`, `LABELING_PROTOCOL`; labels `blocking`, `not-blocking`, `cannot-tell`, `not-a-review-return` | Blind hand read |
 | `environment.json` `harness_commit`, `harness_tree_clean` | Certifying replicate |
-| `--harness-commit` (`redaction_list_check.py`) | Certifying replicate |
+| `--harness-commit` (`redaction_list_check.py pins`) | Certifying replicate |
 | `review_returns.py read` `round1`, `round2` | Dirty and clean rounds (R1's reading) |
 | `replicate.ENDPOINT_STATUS`, `replicate.FINAL_STATUSES` | Endpoint |
 | `fixture_sha256`, `fixture_tree_sha256`, `--fixture-tree-sha256` | Fixture |
