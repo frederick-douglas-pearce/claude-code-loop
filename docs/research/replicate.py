@@ -329,19 +329,33 @@ def git_out(cwd, *args):
 PLUGIN_MANIFEST = "plugins/dev-loop/.claude-plugin/plugin.json"
 
 
+def archive_git_env():
+    """The environment `extract_plugin`'s `git archive` runs in (#476): `PATH`
+    and `LANG` only, with no global or system config and no `GIT_*` variable
+    from the caller, so the archived bytes are the commit's own."""
+    return {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "HOME": "/nonexistent",
+            "LANG": "C", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def extract_plugin(plugin_src, commit, dest):
     """Extract `git archive` of `commit` in `plugin_src` (the whole repo, as `run`
-    serves it) into `dest`, which must not exist yet. `run`'s first plugin step,
-    shared with `redaction_list_check.py` (#476) so the two cannot drift."""
+    serves it) into `dest`, which must not exist yet. `run`'s first plugin step;
+    `redaction_list_check.py` calls it too (#476).
+
+    Git runs in `archive_git_env()`, and `-c` overrides the repo's own
+    `core.autocrlf` and `core.eol`, which would otherwise convert line endings
+    in the archive. Not covered: the repo's `info/attributes` file, which
+    `git archive` still reads."""
     dest = pathlib.Path(dest)
     dest.mkdir()
-    arch = subprocess.run(["git", "-C", str(plugin_src), "archive", commit],
-                          capture_output=True, check=True).stdout
+    arch = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+                           "-C", str(plugin_src), "archive", commit],
+                          env=archive_git_env(), capture_output=True, check=True).stdout
     subprocess.run(["tar", "-x", "-C", str(dest)], input=arch, check=True)
 
 
 def build_marketplace(archive, dest, version_dir=None):
-    """`run`'s second plugin step (#476): set `plugin.json`'s `version` to
+    """`run`'s second plugin step, which `redaction_list_check.py` calls too (#476): set `plugin.json`'s `version` to
     `version_dir` when one is given (A5; the archive copy only), then commit the
     archive at `dest` with `build_base`. -> (marketplace SHA, the version used)."""
     pj = pathlib.Path(archive) / PLUGIN_MANIFEST

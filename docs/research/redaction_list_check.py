@@ -8,7 +8,8 @@ Usage:
         [--leak-file docs/research/r1-leak.json] [--repo <repo>] [--json]
 
 Exit status: 0 derived (and, with --leak-file, every value is in the list), 1 a
-value is missing from the list, 2 refused.
+value is missing from the list, 2 refused: any failure to derive or check,
+an unexpected error included.
 
 Stdlib only, deliberately: `TEST_CMD` runs its test on bare `python3`.
 
@@ -26,24 +27,28 @@ MODE `pins`. For each `--pin`, derives both values as `run` does: `git archive`
 of the pin, the stop-record unit read with `read_stop_contract`, `plugin.json`'s
 `version` set to the `--version-dir`, then `build_base`. The three steps are the
 harness's own functions (`extract_plugin`, `read_stop_contract`,
-`build_marketplace`), which `run` calls too, so the derivation cannot drift from
-it. A pin whose tree has no stop-record unit reports that value as absent.
+`build_marketplace`), which `run` calls too; `test_replicate.py`'s
+`SharedPluginStepsTests` pins that `run` records the values `derive_all`
+derives for the same pin. A pin whose tree has no stop-record unit reports that
+value as absent.
 
 THE HARNESS COMMIT. `--harness-commit` is required. The script `git archive`s
-`docs/research/` at that commit and derives in a child `python3 -I -B` whose
-imports resolve to that copy only, never to the working tree: `replicate.py`
-puts its own directory on `sys.path` and imports sibling modules, so an
-in-process import could mix two harnesses. A harness commit that cannot be
-imported, or that predates `extract_plugin` and `build_marketplace`, refuses
-and says which.
+`docs/research/` at that commit and derives in a child `python3 -I -B` that
+loads `replicate.py` and this script from that copy: `replicate.py` puts its
+own directory on `sys.path` and imports sibling modules, so an in-process
+import could mix two harnesses. A harness commit that cannot be imported, has
+no copy of this script, or predates `extract_plugin` and `build_marketplace`,
+refuses and says which.
 
 THE LIST CHECK. With `--leak-file`, each derived value must be in `redaction` in
-full and as its 7-character prefix. Values are hex, compared case-insensitively.
-The script never edits the leak file.
+full and as its 7-character prefix, matched exactly, as `blind_eval.py`'s leak
+check matches. The script never edits the leak file.
 
 BOUND. This mode checks only the two derived values above. It does not compare
 replicates' `environment.json` files (the capture check, #476's second slice),
 and it does not search any run's work: that is `blind_eval.py`'s leak check.
+`git archive` still reads the source repo's `info/attributes` file
+(`replicate.extract_plugin`).
 """
 import argparse
 import json
@@ -59,6 +64,7 @@ sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 RESEARCH = "docs/research"
+ME = "redaction_list_check.py"
 REQUIRED = ("extract_plugin", "read_stop_contract", "build_marketplace", "STOP_RECORD_UNIT")
 VALUES = ("marketplace_commit", "stop_record_unit_sha256")
 
@@ -67,14 +73,21 @@ class Refused(Exception):
     """The check will not run, and says why."""
 
 
-def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], check=True,
-                          capture_output=True, text=True).stdout.strip()
+def git_env():
+    """No global or system config and no `GIT_*` from the caller."""
+    return {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "HOME": "/nonexistent",
+            "LANG": "C", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def git(repo, *args, text=True):
+    return subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+                           "-C", str(repo), *args], check=True, env=git_env(),
+                          capture_output=True, text=text).stdout
 
 
 def resolve(repo, rev, what):
     try:
-        return git(repo, "rev-parse", "--verify", "--quiet", rev + "^{commit}")
+        return git(repo, "rev-parse", "--verify", "--quiet", rev + "^{commit}").strip()
     except subprocess.CalledProcessError:
         raise Refused("%s %r does not resolve to a commit in %s" % (what, rev, repo))
 
@@ -114,11 +127,15 @@ def derive_all(R, repo, pins):
     return [derive(R, repo, c, v) for c, v in pins]
 
 
-# The child process: imports `replicate` from the archived harness only, and
-# this file by path (it imports nothing outside the standard library).
+# The child process: loads `replicate` and this script from the archived
+# harness only. This string is the one piece the working tree supplies.
 CHILD = r"""
-import json, sys, importlib.util
-harness, me, repo, pins = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+import json, os, sys, importlib.util
+harness, repo, pins = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+me = os.path.join(harness, "redaction_list_check.py")
+if not os.path.isfile(me):
+    print(json.dumps({"refused": "the harness has no redaction_list_check.py"}))
+    sys.exit(0)
 sys.path[:0] = [harness]
 try:
     import replicate as R
@@ -141,25 +158,34 @@ def derive_at(repo, harness_commit, pins):
     sha = resolve(repo, harness_commit, "harness commit")
     with tempfile.TemporaryDirectory(prefix="redaction-list-harness-") as t:
         try:
-            arch = subprocess.run(["git", "-C", str(repo), "archive", sha, RESEARCH],
-                                  check=True, capture_output=True).stdout
+            arch = git(repo, "archive", sha, RESEARCH, text=False)
         except subprocess.CalledProcessError as exc:
             raise Refused("cannot archive %s at harness commit %s: %s"
                           % (RESEARCH, sha[:7], exc.stderr.decode(errors="replace").strip()))
-        subprocess.run(["tar", "-x", "-C", t], input=arch, check=True)
+        try:
+            subprocess.run(["tar", "-x", "-C", t], input=arch, check=True, capture_output=True)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise Refused("cannot extract the harness at %s: %s" % (sha[:7], exc))
         child = subprocess.run(
             [sys.executable, "-I", "-B", "-c", CHILD, os.path.join(t, RESEARCH),
-             str(pathlib.Path(__file__).resolve()), str(repo), json.dumps(pins)],
-            capture_output=True, text=True)
+             str(repo), json.dumps(pins)], capture_output=True, text=True)
+    err = (child.stderr.strip().splitlines() or ["no-stderr"])[-1]
     try:
         out = json.loads(child.stdout)
     except ValueError:
-        err = (child.stderr.strip().splitlines() or ["no-stderr"])[-1]
+        out = None
+    if child.returncode != 0 or not isinstance(out, dict):
         raise Refused("deriving at harness commit %s failed (exit %d): %s"
                       % (sha[:7], child.returncode, err))
-    if "refused" in out:
+    if isinstance(out.get("refused"), str) and set(out) == {"refused"}:
         raise Refused("harness commit %s: %s" % (sha[:7], out["refused"]))
-    return sha, out["rows"]
+    rows = out.get("rows")
+    if set(out) != {"rows"} or not isinstance(rows, list) or len(rows) != len(pins) or \
+            not all(isinstance(r, dict) and {"pin", "plugin_commit", "version_dir", *VALUES}
+                    <= set(r) for r in rows):
+        raise Refused("harness commit %s: the child's reply is not the expected shape"
+                      % sha[:7])
+    return sha, rows
 
 
 def load_terms(path):
@@ -171,7 +197,7 @@ def load_terms(path):
     if not isinstance(terms, list) or not terms or \
             not all(isinstance(t, str) and t for t in terms):
         raise Refused("leak file %s: `redaction` must be a non-empty list of strings" % path)
-    return {t.lower() for t in terms}
+    return set(terms)
 
 
 def missing_terms(rows, terms):
@@ -183,7 +209,7 @@ def missing_terms(rows, terms):
             if value is None:
                 continue
             for form in (value, value[:7]):
-                if form.lower() not in terms:
+                if form not in terms:
                     out.append((row["pin"], name, form))
     return out
 
@@ -232,6 +258,10 @@ def main(argv=None):
         rep = report(sha, rows, a.leak_file)
     except Refused as exc:
         sys.stderr.write("redaction_list_check: refused: %s\n" % exc)
+        return 2
+    except Exception as exc:
+        sys.stderr.write("redaction_list_check: refused: unexpected %s: %s\n"
+                         % (type(exc).__name__, exc))
         return 2
     sys.stdout.write(json.dumps(rep, indent=2) + "\n" if a.json else render(rep))
     return 1 if rep.get("missing") else 0

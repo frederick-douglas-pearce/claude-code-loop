@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Tests for redaction_list_check.py (#476). Stdlib unittest only.
 
-The reproduction tests read this repo's history: a clone without `5391906`,
-`fe1f288` or `cdc942d` FAILS them, naming the commit, rather than skipping.
+Tests here read this repo's history (`5391906`, `fe1f288`, `cdc942d`;
+`HarnessCommitTests.setUp` reads `fe1f288`'s stop-record unit): a clone without
+them errors, naming the commit, rather than skipping.
 """
 import contextlib
-import inspect
 import io
 import json
 import os
@@ -22,14 +22,17 @@ import redaction_list_check as C  # noqa: E402
 import replicate as R  # noqa: E402
 
 REPO = HERE.parent.parent
-HARNESS_FILES = ("replicate.py", "stratum.py", "tree_cost.py", "engine_cost.py")
+HARNESS_FILES = ("replicate.py", "stratum.py", "tree_cost.py", "engine_cost.py",
+                 "redaction_list_check.py")
+GIT_ENV = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "LANG": "C",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 FE1 = "fe1f2886c6424bb720adfe6e561206f0c028f7e5"
 
 
 def git(cwd, *args):
     return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
                            "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True,
-                          capture_output=True, text=True).stdout.strip()
+                          env=GIT_ENV, capture_output=True, text=True).stdout.strip()
 
 
 class ReproductionTests(unittest.TestCase):
@@ -53,15 +56,6 @@ class ReproductionTests(unittest.TestCase):
     def test_registered_leak_file_carries_every_derived_value(self):
         rows = C.derive_all(R, REPO, [("fe1f288", "0.6.98"), ("cdc942d", "0.6.99")])
         self.assertEqual(C.missing_terms(rows, C.load_terms(HERE / "r1-leak.json")), [])
-
-    def test_run_calls_the_shared_steps(self):
-        """`run` derives through the two shared functions, so this script and
-        `run` cannot drift (#476 AC2): no second archive or rewrite in `_run`."""
-        src = inspect.getsource(R._run)
-        self.assertIn("extract_plugin(a.plugin_src, plugin_resolved, archive)", src)
-        self.assertIn("build_marketplace(archive, rdir / \"marketplace\", a.version_dir)", src)
-        self.assertNotIn("\"archive\"", src)
-        self.assertNotIn("manifest[\"version\"]", src)
 
 
 class HarnessCommitTests(unittest.TestCase):
@@ -121,6 +115,42 @@ class HarnessCommitTests(unittest.TestCase):
         with self.assertRaisesRegex(C.Refused, r"lacks build_marketplace; it predates #476"):
             C.derive_at(self.repo, old, [(self.pin, "0.6.98")])
 
+    def test_a_harness_without_this_script_refuses(self):
+        (self.repo / C.RESEARCH / "redaction_list_check.py").unlink()
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "no checker")
+        old = git(self.repo, "rev-parse", "HEAD")
+        with self.assertRaisesRegex(C.Refused, r"the harness has no redaction_list_check.py"):
+            C.derive_at(self.repo, old, [(self.pin, "0.6.98")])
+
+    def test_the_child_s_reply_is_checked(self):
+        """A child that exits non-zero, or replies in another shape, refuses."""
+        cases = {
+            "exits non-zero after a well-formed reply":
+                ("print(json.dumps({'rows': []})); sys.stdout.flush(); os._exit(3)",
+                 r"failed \(exit 3\)"),
+            "rows that are not dicts": ("return ['x']", r"not the expected shape"),
+            "too few rows": ("return []", r"not the expected shape"),
+        }
+        for name, (body, msg) in cases.items():
+            with self.subTest(name):
+                stub = self.commit_harness(
+                    lambda n, t: t.replace(
+                        "    return [derive(R, repo, c, v) for c, v in pins]",
+                        "    import json, os, sys\n    " + body)
+                    if n == "redaction_list_check.py" else t)
+                with self.assertRaisesRegex(C.Refused, msg):
+                    C.derive_at(self.repo, stub, [(self.pin, "0.6.98")])
+
+    def test_line_ending_config_does_not_change_the_values(self):
+        """`extract_plugin` overrides the source repo's own `core.autocrlf`, which
+        would otherwise rewrite the archive's line endings (#476 robustness-2)."""
+        plain = C.derive_all(R, self.repo, [(self.pin, "0.6.98")])
+        git(self.repo, "config", "core.autocrlf", "true")
+        self.assertEqual(C.derive_all(R, self.repo, [(self.pin, "0.6.98")]), plain)
+        _sha, rows = C.derive_at(self.repo, self.harness, [(self.pin, "0.6.98")])
+        self.assertEqual(rows, plain)
+
     def test_a_harness_that_will_not_import_refuses(self):
         broken = self.commit_harness(
             lambda n, t: t + "\nraise RuntimeError('boom')\n" if n == "stratum.py" else t)
@@ -135,10 +165,16 @@ class HarnessCommitTests(unittest.TestCase):
             C.derive_at(self.repo, self.harness, [("nope", "0.6.98")])
 
     def run_main(self, *extra):
+        """`main` with this repo, harness and pin; a later `--pin` or
+        `--harness-commit` in `extra` replaces the default."""
+        argv = ["pins", "--repo", str(self.repo)]
+        if "--harness-commit" not in extra:
+            argv += ["--harness-commit", self.harness]
+        if "--pin" not in extra:
+            argv += ["--pin", "%s:0.6.98" % self.pin]
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = C.main(["pins", "--repo", str(self.repo), "--harness-commit", self.harness,
-                           "--pin", "%s:0.6.98" % self.pin, *extra])
+            code = C.main(argv + list(extra))
         return code, out.getvalue(), err.getvalue()
 
     def leak_file(self, terms):
@@ -149,21 +185,69 @@ class HarnessCommitTests(unittest.TestCase):
     def test_main_exit_codes(self):
         row = C.derive_all(R, self.repo, [(self.pin, "0.6.98")])[0]
         mk, unit = row["marketplace_commit"], row["stop_record_unit_sha256"]
-        every = [mk, mk[:7], unit.upper(), unit[:7]]               # hex: any case
-        code, out, _ = self.run_main("--leak-file", self.leak_file(every))
+        every = {mk: "marketplace_commit", mk[:7]: "marketplace_commit",
+                 unit: "stop_record_unit_sha256", unit[:7]: "stop_record_unit_sha256"}
+        code, out, _ = self.run_main("--leak-file", self.leak_file(list(every)))
         self.assertEqual(code, 0, out)
         self.assertIn("every derived value is in", out)
-        for dropped in every:
-            code, out, _ = self.run_main("--leak-file",
-                                         self.leak_file([t for t in every if t != dropped]))
-            self.assertEqual(code, 1, dropped)
-            self.assertIn(dropped.lower(), out.lower())
+        for dropped, name in every.items():
+            with self.subTest(dropped=dropped):
+                code, out, _ = self.run_main(
+                    "--json", "--leak-file", self.leak_file([t for t in every if t != dropped]))
+                self.assertEqual(code, 1)
+                self.assertEqual(json.loads(out)["missing"],
+                                 [{"pin": self.pin, "value": name, "term": dropped}])
         code, out, _ = self.run_main()                              # no list: derive only
         self.assertEqual(code, 0)
         self.assertIn(mk, out)
-        code, _out, err = self.run_main("--leak-file", self.leak_file([]))
+
+    def test_an_entry_in_another_case_is_missing(self):
+        """The list is matched exactly, as `blind_eval.leak_check` matches it."""
+        row = C.derive_all(R, self.repo, [(self.pin, "0.6.98")])[0]
+        mk, unit = row["marketplace_commit"], row["stop_record_unit_sha256"]
+        code, out, _ = self.run_main("--json", "--leak-file",
+                                     self.leak_file([mk, mk[:7], unit.upper(), unit[:7]]))
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["missing"],
+                         [{"pin": self.pin, "value": "stop_record_unit_sha256", "term": unit}])
+
+    def test_every_refusal_exits_2(self):
+        bad_json = self.tmp / "bad.json"
+        bad_json.write_text("{not json")
+        top_list = self.tmp / "list.json"
+        top_list.write_text("[1]")
+        cases = {
+            "empty list": ("--leak-file", self.leak_file([])),
+            "non-string entry": ("--leak-file", self.leak_file([1])),
+            "empty entry": ("--leak-file", self.leak_file([""])),
+            "top-level list": ("--leak-file", str(top_list)),
+            "not JSON": ("--leak-file", str(bad_json)),
+            "no such file": ("--leak-file", str(self.tmp / "absent.json")),
+        }
+        for name, extra in cases.items():
+            with self.subTest(name):
+                code, _out, err = self.run_main(*extra)
+                self.assertEqual(code, 2)
+                self.assertIn("refused:", err)
+        for name, argv in {"unknown pin": ["--pin", "nope:0.6.98"],
+                           "malformed pin": ["--pin", "abc:0.6"],
+                           "unknown harness commit": ["--harness-commit", "nope"]}.items():
+            with self.subTest(name):
+                code, _out, err = self.run_main(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("refused:", err)
+
+    def test_an_unexpected_error_exits_2_not_1(self):
+        def boom(*_a, **_k):
+            raise RuntimeError("boom")
+        real = C.derive_at
+        C.derive_at = boom
+        try:
+            code, _out, err = self.run_main()
+        finally:
+            C.derive_at = real
         self.assertEqual(code, 2)
-        self.assertIn("must be a non-empty list", err)
+        self.assertIn("refused: unexpected RuntimeError: boom", err)
 
 
 class UnitTests(unittest.TestCase):
@@ -178,6 +262,8 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(C.missing_terms(rows, {"ab" * 20, "abababa"}), [])
         self.assertEqual(C.missing_terms(rows, {"ab" * 20}),
                          [("p", "marketplace_commit", "abababa")])
+        self.assertEqual(C.missing_terms(rows, {"abababa"}),
+                         [("p", "marketplace_commit", "ab" * 20)])
 
 
 if __name__ == "__main__":

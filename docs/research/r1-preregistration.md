@@ -527,7 +527,7 @@ the tree is the same in both arms and older than any replicate, so it is non-dif
 on 2026-12-12 against this commit's list: every `CLAUDE.md`, `CLAUDE.md.fixture` and file under a
 `.claude/` directory in the seven picks' `repo/` trees holds none of `r1-leak.json`'s strings and no match for its
 lever-stop pattern. Keeping them from the scorer would be a `blind_eval.py` change, in a new
-issue. The list check above was repeated on 2026-12-21 for the two `stop_record_unit.sha256` values #476
+issue. The string check above was repeated on 2026-12-21 for the two `stop_record_unit.sha256` values #476
 added: neither appears.
 
 ## 10. Excluded measures
