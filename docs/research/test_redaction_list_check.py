@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Tests for redaction_list_check.py (#476). Stdlib unittest only.
+
+The reproduction tests read this repo's history: a clone without `5391906`,
+`fe1f288` or `cdc942d` FAILS them, naming the commit, rather than skipping.
+"""
+import contextlib
+import inspect
+import io
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import redaction_list_check as C  # noqa: E402
+import replicate as R  # noqa: E402
+
+REPO = HERE.parent.parent
+HARNESS_FILES = ("replicate.py", "stratum.py", "tree_cost.py", "engine_cost.py")
+FE1 = "fe1f2886c6424bb720adfe6e561206f0c028f7e5"
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                           "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+class ReproductionTests(unittest.TestCase):
+    """The derivation, with this tree's harness, gives the values `run` recorded
+    (v82-c1) and the values section 2 registers for R1's arms."""
+
+    def test_recorded_and_registered_values(self):
+        rows = C.derive_all(R, REPO, [("5391906", "0.6.0"), ("fe1f288", "0.6.98"),
+                                      ("cdc942d", "0.6.99")])
+        self.assertEqual([r["marketplace_commit"] for r in rows],
+                         ["1c5893216442d6c17cb283f12a7094e52542ec51",
+                          "9a13ab1df6d0f27a5dccb6187c8956856797a3eb",
+                          "8587f42de22f13a647851d25529117fd61ac3de1"])
+        self.assertEqual([r["version_dir"] for r in rows], ["0.6.0", "0.6.98", "0.6.99"])
+        self.assertIsNone(rows[0]["stop_record_unit_sha256"])   # predates the unit
+        self.assertEqual(rows[1]["stop_record_unit_sha256"],
+                         "a3f1334c79bd02cf28207691a2038c704a137a286c1c8778eb59426eea9bd8da")
+        self.assertEqual(rows[2]["stop_record_unit_sha256"],
+                         "7a8761b7b7c29bc988591b9b8e218cebef3805cc5df369ccf9285edc0b3c0aab")
+
+    def test_registered_leak_file_carries_every_derived_value(self):
+        rows = C.derive_all(R, REPO, [("fe1f288", "0.6.98"), ("cdc942d", "0.6.99")])
+        self.assertEqual(C.missing_terms(rows, C.load_terms(HERE / "r1-leak.json")), [])
+
+    def test_run_calls_the_shared_steps(self):
+        """`run` derives through the two shared functions, so this script and
+        `run` cannot drift (#476 AC2): no second archive or rewrite in `_run`."""
+        src = inspect.getsource(R._run)
+        self.assertIn("extract_plugin(a.plugin_src, plugin_resolved, archive)", src)
+        self.assertIn("build_marketplace(archive, rdir / \"marketplace\", a.version_dir)", src)
+        self.assertNotIn("\"archive\"", src)
+        self.assertNotIn("manifest[\"version\"]", src)
+
+
+class HarnessCommitTests(unittest.TestCase):
+    """`derive_at` imports the harness from the named commit, in a child process,
+    never from the working tree. Built in a throwaway repo holding a plugin pin
+    and a copy of this tree's harness."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="rlc-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        repo = self.repo = self.tmp / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        pj = repo / R.PLUGIN_MANIFEST
+        pj.parent.mkdir(parents=True)
+        pj.write_text(json.dumps({"name": "dev-loop", "version": "0.1.0"}, indent=2) + "\n")
+        unit = repo / R.STOP_RECORD_UNIT
+        unit.parent.mkdir(parents=True)
+        unit.write_text(git(REPO, "show", "%s:%s" % (FE1, R.STOP_RECORD_UNIT)) + "\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "plugin")
+        self.pin = git(repo, "rev-parse", "HEAD")
+        self.harness = self.commit_harness(lambda name, text: text)
+
+    def commit_harness(self, edit):
+        dest = self.repo / C.RESEARCH
+        dest.mkdir(parents=True, exist_ok=True)
+        for name in HARNESS_FILES:
+            (dest / name).write_text(edit(name, (HERE / name).read_text()))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "harness")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def test_child_derivation_equals_in_process(self):
+        sha, rows = C.derive_at(self.repo, self.harness, [(self.pin, "0.6.98")])
+        self.assertEqual(sha, self.harness)
+        self.assertEqual(rows, C.derive_all(R, self.repo, [(self.pin, "0.6.98")]))
+        self.assertEqual(rows[0]["version_dir"], "0.6.98")
+        self.assertRegex(rows[0]["marketplace_commit"], r"^[0-9a-f]{40}$")
+
+    def test_derives_with_the_named_commit_not_the_working_tree(self):
+        def stub(name, text):
+            if name != "replicate.py":
+                return text
+            return text.replace("    return build_base(archive, dest), manifest[\"version\"]",
+                                "    return \"0\" * 40, manifest[\"version\"]")
+        stubbed = self.commit_harness(stub)
+        _sha, rows = C.derive_at(self.repo, stubbed, [(self.pin, "0.6.98")])
+        self.assertEqual(rows[0]["marketplace_commit"], "0" * 40)
+        _sha, rows = C.derive_at(self.repo, self.harness, [(self.pin, "0.6.98")])
+        self.assertNotEqual(rows[0]["marketplace_commit"], "0" * 40)
+
+    def test_a_harness_without_the_shared_steps_refuses(self):
+        old = self.commit_harness(
+            lambda n, t: t.replace("def build_marketplace(", "def _gone(")
+            if n == "replicate.py" else t)
+        with self.assertRaisesRegex(C.Refused, r"lacks build_marketplace; it predates #476"):
+            C.derive_at(self.repo, old, [(self.pin, "0.6.98")])
+
+    def test_a_harness_that_will_not_import_refuses(self):
+        broken = self.commit_harness(
+            lambda n, t: t + "\nraise RuntimeError('boom')\n" if n == "stratum.py" else t)
+        with self.assertRaisesRegex(C.Refused, r"cannot import the harness's replicate.py: "
+                                               r"RuntimeError: boom"):
+            C.derive_at(self.repo, broken, [(self.pin, "0.6.98")])
+
+    def test_an_unknown_harness_commit_or_pin_refuses(self):
+        with self.assertRaisesRegex(C.Refused, r"harness commit 'nope' does not resolve"):
+            C.derive_at(self.repo, "nope", [(self.pin, "0.6.98")])
+        with self.assertRaisesRegex(C.Refused, r"pin 'nope' does not resolve"):
+            C.derive_at(self.repo, self.harness, [("nope", "0.6.98")])
+
+    def run_main(self, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = C.main(["pins", "--repo", str(self.repo), "--harness-commit", self.harness,
+                           "--pin", "%s:0.6.98" % self.pin, *extra])
+        return code, out.getvalue(), err.getvalue()
+
+    def leak_file(self, terms):
+        path = self.tmp / "leak.json"
+        path.write_text(json.dumps({"redaction": terms, "lever_stop_pattern": "x"}))
+        return str(path)
+
+    def test_main_exit_codes(self):
+        row = C.derive_all(R, self.repo, [(self.pin, "0.6.98")])[0]
+        mk, unit = row["marketplace_commit"], row["stop_record_unit_sha256"]
+        every = [mk, mk[:7], unit.upper(), unit[:7]]               # hex: any case
+        code, out, _ = self.run_main("--leak-file", self.leak_file(every))
+        self.assertEqual(code, 0, out)
+        self.assertIn("every derived value is in", out)
+        for dropped in every:
+            code, out, _ = self.run_main("--leak-file",
+                                         self.leak_file([t for t in every if t != dropped]))
+            self.assertEqual(code, 1, dropped)
+            self.assertIn(dropped.lower(), out.lower())
+        code, out, _ = self.run_main()                              # no list: derive only
+        self.assertEqual(code, 0)
+        self.assertIn(mk, out)
+        code, _out, err = self.run_main("--leak-file", self.leak_file([]))
+        self.assertEqual(code, 2)
+        self.assertIn("must be a non-empty list", err)
+
+
+class UnitTests(unittest.TestCase):
+    def test_parse_pin(self):
+        self.assertEqual(C.parse_pin("abc:0.6.98"), ("abc", "0.6.98"))
+        for bad in ("abc", "abc:", ":0.6.98", "abc:0.6", "abc:v0.6.98"):
+            with self.assertRaises(C.Refused, msg=bad):
+                C.parse_pin(bad)
+
+    def test_missing_terms_skips_an_absent_unit_and_checks_both_forms(self):
+        rows = [{"pin": "p", "marketplace_commit": "ab" * 20, "stop_record_unit_sha256": None}]
+        self.assertEqual(C.missing_terms(rows, {"ab" * 20, "abababa"}), [])
+        self.assertEqual(C.missing_terms(rows, {"ab" * 20}),
+                         [("p", "marketplace_commit", "abababa")])
+
+
+if __name__ == "__main__":
+    unittest.main()

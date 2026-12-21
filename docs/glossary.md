@@ -126,7 +126,7 @@ the `ba` agent's and awaits the owner.
 
 ### Blind evaluator
 - **Plain:** An AI scorer that rates the finished work against the issue's requirements without being told which version produced it.
-- **Precise:** `docs/research/blind-evaluator-protocol.md`, built as `docs/research/blind_eval.py` (`relabel`, `score`, `judge`, `tally`). `relabel` gives each replicate an opaque id, withholds the ledger, transcripts, `environment.json`, `audit.json` and branch name, and searches the inputs for a registered list of strings only one arm can produce; a hit is scored apart as unblinded. Part 1 scores the committed diff at the stop (`stop/diff.patch`) against the pick's frozen criteria list, for replicates that reached the endpoint only. Part 2 is the stop-type judge: what kind of stop the run ended at. It runs after the last replicate, before any comparison between arms. Its model and effort are registered per experiment (R1's are in its section 7; #410 chose Fable for its own runs). Blinding has stated limits: a stop the change itself adds names its arm, and so may a diff the change shaped.
+- **Precise:** `docs/research/blind-evaluator-protocol.md`, built as `docs/research/blind_eval.py` (`relabel`, `score`, `judge`, `tally`). `relabel` gives each replicate an opaque id, withholds the ledger, transcripts, `environment.json`, `audit.json` and branch name, and searches the inputs for a registered list of strings only one arm can produce (the protocol's *leak check*, `blind_eval.leak_check`, reading the *Redaction list*); a hit is scored apart as unblinded. Part 1 scores the committed diff at the stop (`stop/diff.patch`) against the pick's frozen criteria list, for replicates that reached the endpoint only. Part 2 is the stop-type judge: what kind of stop the run ended at. It runs after the last replicate, before any comparison between arms. Its model and effort are registered per experiment (R1's are in its section 7; #410 chose Fable for its own runs). Blinding has stated limits: a stop the change itself adds names its arm, and so may a diff the change shaped.
 - **Shown as:** not shown; `blind_eval.py` subcommands.
 - **Source:** `docs/research/blind-evaluator-protocol.md`; `docs/research/r1-preregistration.md` section 7 (*Blind evaluator and stop-type judge — registered*).
 - **Not:** Not the loop's own code review, and not a person. The blind hand read of R1's review replies is done by a person (see *Blind hand read*).
@@ -151,7 +151,7 @@ the `ba` agent's and awaits the owner.
 ### Certifying replicate
 - **Plain:** A recorded test run showing that a given version of the test tool works from start to finish, before results from that version are trusted.
 - **Precise:** Every replicate runs from a checkout whose HEAD is a harness commit the pre-registration registers, and a certifying record names that commit, with a `replicate.py` that writes the `stop/` capture. The records for earlier commits are `replicate-pilot-2026-11.md`, `replicate-repilot-2026-11.md` and `control-replay-2026-11.md`. A harness change after certification means the certification does not carry over (`replicate-repilot-2026-11.md`: #373 changed the harness after `da8b717` was certified). R1 needs one at its registered harness commit, run by the owner (section 2; #424, *Done when*).
-- **Shown as:** `environment.json` `harness_commit`, `harness_tree_clean`.
+- **Shown as:** `environment.json` `harness_commit`, `harness_tree_clean`; `redaction_list_check.py --harness-commit` (the harness commit whose build code it derives with).
 - **Source:** `docs/research/preregistration-template.md` section 3; `docs/research/r1-preregistration.md` section 2 (harness-commit row); #424.
 - **Not:** Not a shakedown, which runs no model. Not one of an experiment's counted runs: a replicate spent before the pre-registration freeze belongs to no arm (template section 1).
 - **Status:** settled
@@ -218,6 +218,14 @@ the `ba` agent's and awaits the owner.
 - **Shown as:** not shown.
 - **Source:** `docs/research/cost-review-2026-10-26.md` (levers R1–R9); `docs/research/preregistration-template.md` (opening); `docs/research/cost-model-design.md` (*The estimands*; "Effort is itself a lever").
 - **Not:** The R-numbers are not the notebook's Findings 1–12, the F-numbered findings on #1, the sharding predictions P1–P10, or #410's stories P1–P10.
+- **Status:** settled
+
+### Marketplace commit
+- **Plain:** The ID of the installable copy of a version that the replicate harness builds for each test run. Every run of one version records the same ID, so it can give the version away, and it is on the redaction list. It changes whenever the replicate harness's build code changes, so R1's values are worked out at its registered harness commit.
+- **Precise:** `replicate.py run` `git archive`s the arm's plugin commit into a directory (`extract_plugin`). It then sets `plugin.json`'s `version` to `--version-dir` when one is given, and commits the tree with `build_base` under a fixed identity and date (`build_marketplace`). The resulting SHA therefore depends only on the plugin commit, the version, and the harness's build code. `redaction_list_check.py pins` re-derives it without running a replicate, using the build code at the `--harness-commit` it names, never the working tree's. R1's values are in `r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); read them there, not here. They are re-derived at the registered harness commit before freeze.
+- **Shown as:** `environment.json` `marketplace_commit`; `redaction_list_check.py pins` (full and 7-character).
+- **Source:** `docs/research/replicate.py` (`_run`'s plugin step; `extract_plugin`, `build_marketplace`); `docs/research/r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); #476.
+- **Not:** Not the arm's plugin commit (the pin; *Arm*). Not `marketplace_url` or `plugin_repo`, which differ per replicate and contain its id. Not the harness commit (*Certifying replicate*).
 - **Status:** settled
 
 ### Not recovered (rule (g) reader)
@@ -299,6 +307,34 @@ the `ba` agent's and awaits the owner.
 - **Source:** `docs/research/r1-preregistration.md` section 2 (transcript-vs-record row); #469; #479 (owner decision, 2026-12-13, option (a); architect review, 2026-12-19; owner rulings at the plan gate and the code-review stop, 2026-12-19); `docs/research/record_check.py` (docstring); `docs/research/README.md`, Scripts, `record_check.py` row.
 - **Not:** Not a review, and not the blind evaluator. A mismatch does not make a replicate inadmissible (section 2: the change being tested can cause one). Its `cannot tell` means "record not confirmed", and outcome 6 reports it apart from mismatches. It is not *Rule (g) reader*'s "cannot tell", which counts as at risk and not clean, and not the hand-read label `cannot-tell`. `not recorded` is not "the step did not run" and not zero. Its per-kind roll-up is not R1's verdict. Its doubt rules are not R1's lettered rules: section 9 already has a rule (i) (more than two rounds), so these are named (name rule, marker rule, back-reference rule) and never numbered (i)–(iii).
 - **Status:** settled; wording pending (#469; owner, 2026-12-13: option (a) for #479; owner, 2026-12-19: the doubt rules' residual was accepted at #479's plan gate and stated operationally at its code-review stop; reader wording for `cannot tell` awaits the owner, see Open decisions)
+
+### Redaction list
+- **Plain:** The list of words and IDs that would tell a scorer which version produced a run. Before blind scoring, a run whose work contains one is scored separately, and one found in the message the loop wrote when it paused is blacked out. Only exact matches are caught, so wording not on the list can still give a version away.
+- **Precise:** The `redaction` array of `docs/research/r1-leak.json`, registered in `r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row), which lists what it carries; read it there.
+  - `blind_eval.py`'s leak check reads it at `relabel` and adds each replicate's id, capture path and branch itself.
+  - `review_returns.py` reads it when it blinds review returns, and adds terms of its own (its docstring, *Blinding*).
+  - `redaction_list_check.py pins` checks that it carries each arm's marketplace commit and stop-record unit `sha256`, in full and 7-character.
+  - It is registered text: after freeze, a change is a section 15 deviation.
+  - The same file's `lever_stop_pattern` is not part of the list.
+- **Shown as:** `r1-leak.json` `redaction`; `--leak-file` (`blind_eval.py relabel`, `review_returns.py extract`, `redaction_list_check.py pins`).
+- **Source:** `docs/research/r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); `docs/research/blind-evaluator-protocol.md` (step 3, *Leak check*; Part 2, rule 2); `docs/research/blind_eval.py` (`load_leak_file`, `leak_check`); `docs/research/review_returns.py` (docstring, *Blinding*); `docs/research/redaction_list_check.py` (docstring).
+- **Not:** Not the lever-stop pattern. Not proof that scoring is blind.
+- **Status:** settled (owner, 2026-12-21: the reader word is "redaction list", not "scrub list")
+
+### Redaction-list check (`redaction_list_check.py`)
+- **Plain:** R1's check that the redaction list carries the IDs that would give each version away. Before any test run, it uses the replicate harness at a commit the owner names, and works out two IDs from each version's commit and version number: the marketplace commit, and the fingerprint of that version's stop-record instructions. It then says whether the list carries each one, in full and in short form. It never changes the list. It does not compare finished runs' setup records; that part of #476 is not built yet.
+- **Precise:** `docs/research/redaction_list_check.py`, the instrument for the derivation half of `r1-preregistration.md` section 2's redaction row (#476, slice A). It has one mode, `pins`.
+  - Inputs: `--harness-commit` (required) and one `--pin <commit>:<version-dir>` per arm.
+  - It `git archive`s `docs/research/` at the harness commit and derives in a separate process whose imports resolve to that commit, never to the working tree.
+  - For each pin it prints the `marketplace_commit` (the harness's `extract_plugin` and `build_marketplace`) and the stop-record unit's `sha256` (`read_stop_contract`), each in full and 7-character.
+  - With `--leak-file`, it reports for each pin whether both forms of both values are in `redaction` (hex compared case-insensitively), and exits 1 if any is missing.
+  - It refuses (exit 2), naming why, when the harness commit cannot be imported or predates `extract_plugin`/`build_marketplace`.
+  - It never edits `r1-leak.json` and does not decide admissibility or R1's verdict. `derive` does the same in-process with the working tree's harness, for tests.
+  - The docstring is authoritative.
+- **Shown as:** `redaction_list_check.py pins`; `--harness-commit`, `--pin`, `--leak-file`, `--repo`.
+- **Source:** #476 (body items 1–3; owner rulings at the plan gate, 2026-12-21: split, rename); `docs/research/r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); `docs/research/redaction_list_check.py` (docstring); `docs/research/README.md`, Scripts.
+- **Not:** Not relabel's leak check (`blind_eval.leak_check`, protocol step 3), which searches each run's work for the listed terms; this one checks the list. Not a certifying replicate: it runs no model and spends nothing. Re-deriving at the registered harness commit is still a step the owner runs at freeze.
+- **Status:** settled (owner, 2026-12-21: renamed away from `leak_check.py`, name per `ba`)
 
 ### Replicate
 - **Plain:** One complete, unattended test run of the loop on a past issue, started from a saved copy of the code and recorded so it can be compared with others.
@@ -391,9 +427,9 @@ the `ba` agent's and awaits the owner.
 ### Stop record
 - **Plain:** A short machine-readable note the loop writes each time it pauses for a person, saying what kind of pause it is, what answers it offers, and which one it recommends.
 - **Precise:** One line of JSON appended to `LEDGER_ROOT/stops.jsonl` as the last action before each stop message, written only when `STOP_RECORD` is bound `on`. Fields: `v`, `kind`, `run`, `issue`, `status`, `options`, `recommended`, `rounds` (code review and acceptance separately), `at`. It changes nothing about the stop, and nothing in the engine reads it; the replicate harness reads it under the stop-record reply policies. A stop with no record, an unreadable record, or an unknown kind is treated as a stop the reader cannot answer. This repo's own runs bind it off; every fixture binds it on.
-- **Shown as:** `stops.jsonl`; `replicate.RECORD_KEYS`; `environment.json` `stop_record_unit`.
+- **Shown as:** `stops.jsonl`; `replicate.RECORD_KEYS`; `environment.json` `stop_record_unit` (`path`, `sha256`, `kinds`).
 - **Source:** `plugins/dev-loop/skills/dev-loop/reference/stop-record.md`; `.claude/loop.config.md`, `STOP_RECORD` row; #410 (P1).
-- **Not:** Not the stop message a person reads, and not the `stop/` capture (the work and ledger frozen at a replicate's stop).
+- **Not:** Not the stop message a person reads, and not the `stop/` capture (the work and ledger frozen at a replicate's stop). `environment.json`'s `stop_record_unit` describes the stop-record unit file in the arm's plugin, written under the stop-record reply policies; it records no stop. Its `sha256` differs between R1's arms and is on the redaction list.
 - **Status:** settled
 
 ### Stratum
@@ -444,11 +480,13 @@ plugin is built, its labels join this table.
 | `blind_eval.py` `relabel`, `score`, `judge`, `tally` | Blind evaluator |
 | `review_returns.py` `returns.jsonl`, `labels.json`, `protocol.md`, `LABELING_PROTOCOL`; labels `blocking`, `not-blocking`, `cannot-tell`, `not-a-review-return` | Blind hand read |
 | `environment.json` `harness_commit`, `harness_tree_clean` | Certifying replicate |
+| `--harness-commit` (`redaction_list_check.py`) | Certifying replicate |
 | `review_returns.py read` `round1`, `round2` | Dirty and clean rounds (R1's reading) |
 | `replicate.ENDPOINT_STATUS`, `replicate.FINAL_STATUSES` | Endpoint |
 | `fixture_sha256`, `fixture_tree_sha256`, `--fixture-tree-sha256` | Fixture |
 | `environment.json` `outcome_kind` | Halt |
 | `replicate.ROUND_CEILING`; `outcome_kind` `round_ceiling` | Harness round limit |
+| `environment.json` `marketplace_commit` | Marketplace commit |
 | seal `replicates` → `not_recovered` (`review_returns.py`) | Not recovered (rule (g) reader) |
 | `review_returns.py read` `state` `pending`, `reason`; text "set aside:" | Pending (rule (g) reader) |
 | `tree_cost.py` `re-warm $`; `rewarms()` | Re-warm |
@@ -461,9 +499,11 @@ plugin is built, its labels join this table.
 | marker rule (`MARKER`, `MARKER_IN_HEADING`); back-reference rule (`BACK_REFERENCE`, `HEADING_STAMP`) (`record_check.py`) | Correction entry (journal) |
 | `record_check.py`; `VERDICTS` `match`, `mismatch`, `cannot tell`, `not recorded`; `KINDS` | Record check (transcript-vs-record check) |
 | `journal_doubts`, `apply_doubts`; name rule (`NAMES`, `POSTURE_SPAN`, `JOURNAL_GROUP`); `RECORD_LINE` (`record_check.py`) | Record check (transcript-vs-record check) |
+| `r1-leak.json` `redaction`; `--leak-file` | Redaction list |
+| `redaction_list_check.py pins`; `--pin` | Redaction-list check |
 | `review_launches.py` `spawned` → `code-review`; `review_rounds_reason` | Spawned counts (per-gate launch counts) |
 | `environment.json` `stops`, `stops_read`; `replicate.ROUTINE_KINDS` | Stop |
-| `STOP_RECORD`; `stops.jsonl`; `replicate.RECORD_KEYS` | Stop record |
+| `STOP_RECORD`; `stops.jsonl`; `replicate.RECORD_KEYS`; `environment.json` `stop_record_unit` | Stop record |
 | `stratum` line (`stratum.py`) | Stratum |
 | tag `r1-treatment-v2` | Treatment arm |
 | `result.json` `usd`, `turns`; `tree_cost.py` `total $` | Whole-tree cost |
@@ -503,6 +543,9 @@ Words that reach readers too often without help, and what to say instead.
 | rounds spawned, rounds counted from the transcript | "review rounds the run appears to have started" | The count reads agent starts; it can run high or low against the rounds that really ran. |
 | spawned (a round) | "started" | Engineering word for the same thing. |
 | cannot tell, for a record check | "the record could not be confirmed" | The rule (g) reader's "cannot tell" counts as at risk and not clean; the record check's is only reported apart from mismatches. Same words, different effect on the result. |
+| scrub list | "redaction list" | The owner chose "redaction list" (2026-12-21), the word the pre-registration already uses; the 2026-12-14 catch-up says "scrub list" for the same file. |
+| leak check, for #476's script | "the redaction-list check" | "Leak check" is relabel's search of each run's work (protocol step 3); #476's script checks the list itself. The file `r1-leak.json` keeps the old word. |
+| marketplace commit | "the ID of the installable copy of a version that the replicate harness builds" | Engineering word; the plain form says why it can give a version away. |
 
 ## Open decisions
 
