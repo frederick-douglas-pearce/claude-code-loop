@@ -332,8 +332,7 @@ PLUGIN_MANIFEST = "plugins/dev-loop/.claude-plugin/plugin.json"
 def archive_git_env():
     """The environment `extract_plugin`'s `git archive` runs in (#476): `PATH`
     and `LANG` only, with no global or system config and no `GIT_*` variable
-    from the caller, so the caller's own config and environment do not change
-    the archive."""
+    from the caller."""
     return {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "HOME": "/nonexistent",
             "LANG": "C", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
@@ -345,8 +344,7 @@ def extract_plugin(plugin_src, commit, dest):
 
     Git runs in `archive_git_env()`, and `-c` overrides the repo's own
     `core.autocrlf` and `core.eol`, which would otherwise convert line endings
-    in the archive. Not covered: anything the source repo itself configures
-    beyond those two keys, its local config and `info/attributes` included."""
+    in the archive."""
     dest = pathlib.Path(dest)
     dest.mkdir()
     arch = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",

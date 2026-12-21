@@ -47,9 +47,6 @@ check matches. The script never edits the leak file.
 BOUND. This mode checks only the two derived values above. It does not compare
 replicates' `environment.json` files (the capture check, #476's second slice),
 and it does not search any run's work: that is `blind_eval.py`'s leak check.
-`git archive` still reads what the source repo itself configures beyond
-`core.autocrlf` and `core.eol`, its local config and `info/attributes`
-included (`replicate.extract_plugin`).
 """
 import argparse
 import json
