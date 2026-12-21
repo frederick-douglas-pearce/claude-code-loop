@@ -47,8 +47,9 @@ check matches. The script never edits the leak file.
 BOUND. This mode checks only the two derived values above. It does not compare
 replicates' `environment.json` files (the capture check, #476's second slice),
 and it does not search any run's work: that is `blind_eval.py`'s leak check.
-`git archive` still reads the source repo's `info/attributes` file
-(`replicate.extract_plugin`).
+`git archive` still reads what the source repo itself configures beyond
+`core.autocrlf` and `core.eol`, its local config and `info/attributes`
+included (`replicate.extract_plugin`).
 """
 import argparse
 import json
@@ -64,7 +65,6 @@ sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 RESEARCH = "docs/research"
-ME = "redaction_list_check.py"
 REQUIRED = ("extract_plugin", "read_stop_contract", "build_marketplace", "STOP_RECORD_UNIT")
 VALUES = ("marketplace_commit", "stop_record_unit_sha256")
 
@@ -153,6 +153,19 @@ except C.Refused as exc:
 """
 
 
+def row_ok(row):
+    """A derived row as `derive` builds it: every field present, with its type
+    and form."""
+    def hexed(v, n):
+        return isinstance(v, str) and re.fullmatch("[0-9a-f]{%d}" % n, v) is not None
+    unit = row.get("stop_record_unit_sha256", "") if isinstance(row, dict) else ""
+    return isinstance(row, dict) and \
+        set(row) == {"pin", "plugin_commit", "version_dir", *VALUES} and \
+        all(isinstance(row[k], str) and row[k] for k in ("pin", "version_dir")) and \
+        hexed(row["plugin_commit"], 40) and hexed(row["marketplace_commit"], 40) and \
+        (unit is None or hexed(unit, 64))
+
+
 def derive_at(repo, harness_commit, pins):
     """Derive every pin with the harness at `harness_commit`. -> (sha, rows)."""
     sha = resolve(repo, harness_commit, "harness commit")
@@ -181,8 +194,7 @@ def derive_at(repo, harness_commit, pins):
         raise Refused("harness commit %s: %s" % (sha[:7], out["refused"]))
     rows = out.get("rows")
     if set(out) != {"rows"} or not isinstance(rows, list) or len(rows) != len(pins) or \
-            not all(isinstance(r, dict) and {"pin", "plugin_commit", "version_dir", *VALUES}
-                    <= set(r) for r in rows):
+            not all(row_ok(r) for r in rows):
         raise Refused("harness commit %s: the child's reply is not the expected shape"
                       % sha[:7])
     return sha, rows
@@ -256,6 +268,7 @@ def main(argv=None):
         pins = [parse_pin(s) for s in a.pin]
         sha, rows = derive_at(pathlib.Path(a.repo).resolve(), a.harness_commit, pins)
         rep = report(sha, rows, a.leak_file)
+        sys.stdout.write(json.dumps(rep, indent=2) + "\n" if a.json else render(rep))
     except Refused as exc:
         sys.stderr.write("redaction_list_check: refused: %s\n" % exc)
         return 2
@@ -263,7 +276,6 @@ def main(argv=None):
         sys.stderr.write("redaction_list_check: refused: unexpected %s: %s\n"
                          % (type(exc).__name__, exc))
         return 2
-    sys.stdout.write(json.dumps(rep, indent=2) + "\n" if a.json else render(rep))
     return 1 if rep.get("missing") else 0
 
 

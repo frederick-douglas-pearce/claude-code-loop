@@ -131,6 +131,18 @@ class HarnessCommitTests(unittest.TestCase):
                  r"failed \(exit 3\)"),
             "rows that are not dicts": ("return ['x']", r"not the expected shape"),
             "too few rows": ("return []", r"not the expected shape"),
+            "a marketplace commit that is not a SHA":
+                ("rows = [derive(R, repo, c, v) for c, v in pins]; "
+                 "rows[0]['marketplace_commit'] = None; return rows",
+                 r"not the expected shape"),
+            "a unit sha256 that is not a SHA":
+                ("rows = [derive(R, repo, c, v) for c, v in pins]; "
+                 "rows[0]['stop_record_unit_sha256'] = 'x'; return rows",
+                 r"not the expected shape"),
+            "an extra field":
+                ("rows = [derive(R, repo, c, v) for c, v in pins]; "
+                 "rows[0]['extra'] = 1; return rows",
+                 r"not the expected shape"),
         }
         for name, (body, msg) in cases.items():
             with self.subTest(name):
@@ -240,14 +252,16 @@ class HarnessCommitTests(unittest.TestCase):
     def test_an_unexpected_error_exits_2_not_1(self):
         def boom(*_a, **_k):
             raise RuntimeError("boom")
-        real = C.derive_at
-        C.derive_at = boom
-        try:
-            code, _out, err = self.run_main()
-        finally:
-            C.derive_at = real
-        self.assertEqual(code, 2)
-        self.assertIn("refused: unexpected RuntimeError: boom", err)
+        for name in ("derive_at", "render"):                     # deriving, and printing
+            with self.subTest(name):
+                real = getattr(C, name)
+                setattr(C, name, boom)
+                try:
+                    code, _out, err = self.run_main()
+                finally:
+                    setattr(C, name, real)
+                self.assertEqual(code, 2)
+                self.assertIn("refused: unexpected RuntimeError: boom", err)
 
 
 class UnitTests(unittest.TestCase):
