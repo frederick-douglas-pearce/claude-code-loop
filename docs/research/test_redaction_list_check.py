@@ -96,6 +96,15 @@ class HarnessCommitTests(unittest.TestCase):
         self.assertEqual(rows[0]["version_dir"], "0.6.98")
         self.assertRegex(rows[0]["marketplace_commit"], r"^[0-9a-f]{40}$")
 
+    def test_a_pin_without_a_stop_record_unit_derives_through_the_child(self):
+        """The child's reply may carry no unit hash, and `row_ok` accepts it."""
+        git(self.repo, "rm", "-q", R.STOP_RECORD_UNIT)
+        git(self.repo, "commit", "-q", "-m", "no unit")
+        bare = git(self.repo, "rev-parse", "HEAD")
+        _sha, rows = C.derive_at(self.repo, self.harness, [(bare, "0.6.98")])
+        self.assertIsNone(rows[0]["stop_record_unit_sha256"])
+        self.assertRegex(rows[0]["marketplace_commit"], r"^[0-9a-f]{40}$")
+
     def test_derives_with_the_named_commit_not_the_working_tree(self):
         def stub(name, text):
             if name != "replicate.py":
