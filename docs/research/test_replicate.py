@@ -5253,6 +5253,29 @@ class StopRecordRunBase(RunBase):
         return self.run_it(ops, exc, **kw)
 
 
+class SharedPluginStepsTests(StopRecordRunBase):
+    """#476: `run` records, for a pin and `--version-dir`, exactly the values
+    `redaction_list_check.derive_all` derives for them."""
+
+    def test_run_records_what_the_check_derives(self):
+        import redaction_list_check as C
+        env = self.go(RecommendedOps(HAPPY), version_dir="0.6.98")
+        row = C.derive_all(R, self.src412, [(self.pin412, "0.6.98")])[0]
+        self.assertEqual(env["marketplace_commit"], row["marketplace_commit"])
+        self.assertEqual(env["stop_record_unit"]["sha256"], row["stop_record_unit_sha256"])
+        self.assertEqual((env["version_dir"], row["version_dir"]), ("0.6.98", "0.6.98"))
+
+    def test_run_archives_through_extract_plugin(self):
+        """With the pin repo's own `core.autocrlf` set, only `extract_plugin`'s
+        overrides give the check's values, so `run` must archive through it."""
+        import redaction_list_check as C
+        git(self.src412, "config", "core.autocrlf", "true")
+        env = self.go(RecommendedOps(HAPPY), version_dir="0.6.98")
+        row = C.derive_all(R, self.src412, [(self.pin412, "0.6.98")])[0]
+        self.assertEqual(env["marketplace_commit"], row["marketplace_commit"])
+        self.assertEqual(env["stop_record_unit"]["sha256"], row["stop_record_unit_sha256"])
+
+
 class RecommendedDriveTests(StopRecordRunBase):
     """#412 through `cmd_run`: the policy end to end, offline."""
 

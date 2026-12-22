@@ -326,6 +326,45 @@ def git_out(cwd, *args):
                           text=True).stdout.strip()
 
 
+PLUGIN_MANIFEST = "plugins/dev-loop/.claude-plugin/plugin.json"
+
+
+def archive_git_env():
+    """The environment `extract_plugin`'s `git archive` runs in (#476): `PATH`
+    and `LANG` only, with no global or system config and no `GIT_*` variable
+    from the caller."""
+    return {"PATH": os.environ.get("PATH") or "/usr/bin:/bin", "HOME": "/nonexistent",
+            "LANG": "C", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def extract_plugin(plugin_src, commit, dest):
+    """Extract `git archive` of `commit` in `plugin_src` (the whole repo, as `run`
+    serves it) into `dest`, which must not exist yet. `run`'s first plugin step;
+    `redaction_list_check.py` calls it too (#476).
+
+    Git runs in `archive_git_env()`, and `-c` overrides the repo's own
+    `core.autocrlf` and `core.eol`, which would otherwise convert line endings
+    in the archive."""
+    dest = pathlib.Path(dest)
+    dest.mkdir()
+    arch = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+                           "-C", str(plugin_src), "archive", commit],
+                          env=archive_git_env(), capture_output=True, check=True).stdout
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=arch, check=True)
+
+
+def build_marketplace(archive, dest, version_dir=None):
+    """`run`'s second plugin step, which `redaction_list_check.py` calls too (#476): set `plugin.json`'s `version` to
+    `version_dir` when one is given (A5; the archive copy only), then commit the
+    archive at `dest` with `build_base`. -> (marketplace SHA, the version used)."""
+    pj = pathlib.Path(archive) / PLUGIN_MANIFEST
+    manifest = json.loads(pj.read_text())
+    if version_dir:
+        manifest["version"] = version_dir
+        pj.write_text(json.dumps(manifest, indent=2) + "\n")
+    return build_base(archive, dest), manifest["version"]
+
+
 def harness_provenance(repo_dir=RESEARCH_DIR):
     """-> {harness_commit, harness_tree_clean} for the checkout the harness runs
     from (#374). Clean means `git status --porcelain` lists nothing under
@@ -2298,22 +2337,13 @@ def _run(a, spec, rdir, env_record, ops, halts):
         # a directory-source marketplace makes Claude Code run the skill from the source
         # dir, not the cache, which no consumer does (#208 pilot m1).
         archive = rdir / "plugin-archive"
-        archive.mkdir()
-        arch = subprocess.run(["git", "-C", a.plugin_src, "archive", plugin_resolved],
-                              capture_output=True, check=True).stdout
-        subprocess.run(["tar", "-x", "-C", str(archive)], input=arch, check=True)
+        extract_plugin(a.plugin_src, plugin_resolved, archive)
         # A stop-record policy's contract, from the commit under test (#412):
         # read here, before any repo is created, so a refusal spends nothing.
         kinds = None
         if env_record["reply_policy"] in STOP_RECORD_POLICIES:
             kinds, env_record["stop_record_unit"] = read_stop_contract(archive)
-        pj = archive / "plugins" / "dev-loop" / ".claude-plugin" / "plugin.json"
-        manifest = json.loads(pj.read_text())
-        if a.version_dir:
-            manifest["version"] = a.version_dir
-            pj.write_text(json.dumps(manifest, indent=2) + "\n")
-        version_dir = manifest["version"]
-        mk_sha = build_base(archive, rdir / "marketplace")
+        mk_sha, version_dir = build_marketplace(archive, rdir / "marketplace", a.version_dir)
         if not a.version_dir:
             pin_tree = git_out(a.plugin_src, "rev-parse", plugin_resolved + "^{tree}")
             mk_tree = git_out(rdir / "marketplace", "rev-parse", mk_sha + "^{tree}")
