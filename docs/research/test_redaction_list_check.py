@@ -389,12 +389,16 @@ REGISTERED = [CTL_SHA, CTL_SHA[:7], TRT_SHA, TRT_SHA[:7], "0.6.98", "0.6.99",
 
 
 class CapturesTests(unittest.TestCase):
-    """Mode `captures` over synthetic captures: two arms, two replicates each."""
+    """Mode `captures` over synthetic captures: two arms, two replicates each.
+    The harness-commit check is stubbed here and tested in HarnessMatchTests."""
 
     def setUp(self):
         self._t = tempfile.TemporaryDirectory()
         self.tmp = pathlib.Path(self._t.name)
         self.n = 0
+        p = mock.patch.object(C, "harness_matches", lambda repo, commits: None)
+        p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         self._t.cleanup()
@@ -419,21 +423,22 @@ class CapturesTests(unittest.TestCase):
         e.update(over)
         return e
 
-    def capture(self, arm, rid, env=None, branch="refs/heads/feature/%(rid)s"):
-        c = self.tmp / "caps" / rid
+    def capture(self, arm, rid, env=None, branch="refs/heads/feature/%(rid)s", parent="caps",
+                pick="p1"):
+        c = self.tmp / parent / rid
         (c / "stop").mkdir(parents=True)
         (c / "environment.json").write_text(json.dumps(env if env is not None
-                                                       else self.env(arm, rid)))
+                                                       else self.env(arm, rid), indent=2))
         if branch:
             (c / "stop" / "branch.txt").write_text(branch % {"rid": rid} + "\n")
-        return "%s:p1:%s" % (arm, c)
+        return "%s:%s:%s" % (arm, pick, c)
 
     def leak(self, terms=REGISTERED):
         p = self.tmp / ("leak-%d.json" % len(list(self.tmp.glob("leak-*.json"))))
         p.write_text(json.dumps({"redaction": list(terms), "lever_stop_pattern": "x"}))
         return str(p)
 
-    def four(self, edit=None, tag=""):
+    def four(self, edit=None, tag="", branch="refs/heads/feature/%(rid)s", pick="p1"):
         """Two replicates per arm; `edit(arm, rid, env)` may change an env."""
         specs = []
         for arm in ("c", "t"):
@@ -442,7 +447,7 @@ class CapturesTests(unittest.TestCase):
                 e = self.env(arm, rid)
                 if edit:
                     edit(arm, rid, e)
-                specs.append(self.capture(arm, rid, e))
+                specs.append(self.capture(arm, rid, e, branch=branch, pick=pick))
         return specs
 
     def run_main(self, specs, leak=None, report=None):
@@ -464,20 +469,24 @@ class CapturesTests(unittest.TestCase):
     def kept(self, rep):
         return sorted({k["leaf"] for k in rep["kept"]})
 
+    # --- the registered shape, and the judging rules -------------------------
+
     def test_the_registered_shape_passes(self):
         code, rep, out, err = self.run_main(self.four())
         self.assertEqual((code, rep["result"]), (0, "pass"), out + err)
         # plugin commit, version, unit, version in a path, and the one kind
         # only one arm has; timestamps, outcomes and normalized ids are not kept
         self.assertEqual(self.kept(rep), ["plugin_cache_dir", "plugin_commit",
-                                          "stop_record_unit.kinds[]",
+                                          "stop_record_unit.kinds[*]",
                                           "stop_record_unit.sha256", "version_dir"])
-        kinds = [k for k in rep["kept"] if k["leaf"] == "stop_record_unit.kinds[]"]
-        self.assertEqual([k["readings"] for k in kinds],
-                         [{"c": {"absent": True}, "t": "round-ceiling"}])   # membership (B3)
+        kinds = [k for k in rep["kept"] if k["leaf"] == "stop_record_unit.kinds[*]"]
+        self.assertEqual([k["readings"] for k in kinds],      # membership, never position
+                         [{"c": {"not_present": True}, "t": ["round-ceiling"]}])
         for f in ("missing", "not_a_string", "unequal_after_redaction", "prefix_missing"):
             self.assertEqual(rep[f], [], f)
-        self.assertEqual(rep["rule"]["outcome_leaves"], list(C.OUTCOME_LEAVES))
+        self.assertEqual(rep["rule"], {"outcome_leaves": list(C.OUTCOME_LEAVES),
+                                       "sha_pattern": "[0-9a-f]{40}|[0-9a-f]{64}",
+                                       "short_form": 7, "placeholder": "{replicate-id}"})
         self.assertIn("PASS", out)
 
     def test_a_missing_short_form_fails_naming_it(self):
@@ -488,8 +497,16 @@ class CapturesTests(unittest.TestCase):
                                            "term": TRT_SHA[:7]}])
         self.assertIn("MISSING", out)
 
+    def test_a_term_in_another_case_is_missing(self):
+        """Matched exactly, as `blind_eval.leak_check` matches."""
+        def edit(arm, rid, e):
+            e["label"] = "control" if arm == "c" else "treat"
+        _code, rep, _out, _ = self.run_main(self.four(edit),
+                                            self.leak(REGISTERED + ["CONTROL", "TREAT"]))
+        self.assertEqual(sorted(m["term"] for m in rep["missing"]), ["control", "treat"])
+
     def test_positional_kinds_would_have_failed(self):
-        """B3: the membership rule over the real sort order. The list without
+        """B3: membership over the real sort order. The list without
         `round-ceiling` fails on that term alone, never on a shifted index."""
         terms = [t for t in REGISTERED if t != "round-ceiling"]
         _code, rep, _out, _ = self.run_main(self.four(), self.leak(terms))
@@ -500,12 +517,27 @@ class CapturesTests(unittest.TestCase):
             e["turns"] = [{"turn": 1, "returncode": 0, "status": "planning"}] * \
                 (2 if arm == "t" else 1)
             e["stops"] = [{"turn": 1, "record": {"v": 1 if arm == "c" else 2, "kind": arm}}]
+            e["stop_capture"]["errors"] = ["capture %s" % arm]
+            e["sandbox_merged_prs"] = [7 if arm == "c" else 8]
         _code, rep, _out, _ = self.run_main(self.four(edit))
-        for leaf in ("turns[1].status", "outcome_kind", "stops[0].record.kind"):
+        for leaf in ("turns[*].status", "outcome_kind", "stops[*].record.kind",
+                     "stop_capture.errors[*]", "sandbox_merged_prs[*]"):
             self.assertNotIn(leaf, self.kept(rep))
-        self.assertIn("stops[0].record.v", self.kept(rep))        # not on the list: checked
+        self.assertIn("stops[*].record.v", self.kept(rep))        # not on the list: checked
         self.assertEqual([(m["leaf"], m["value"]) for m in rep["not_a_string"]],
-                         [("stops[0].record.v", 1), ("stops[0].record.v", 2)])
+                         [("stops[*].record.v", 1), ("stops[*].record.v", 2)])
+
+    def test_stop_counts_that_differ_by_arm_do_not_fail(self):
+        """correctness-1: the treatment arm reaches one more stop. Its
+        records' `v` and `run` are the same values in both arms, so position
+        does not make them arm-identifying."""
+        def edit(arm, rid, e):
+            rec = {"turn": 1, "record": {"v": 1, "run": "r1-run", "kind": "plan-gate"}}
+            e["stops"] = [rec] * (2 if arm == "t" else 1)
+        code, rep, _out, err = self.run_main(self.four(edit))
+        self.assertEqual((code, rep["result"]), (0, "pass"), err)
+        self.assertNotIn("stops[*].record.v", self.kept(rep))
+        self.assertNotIn("stops[*].record.run", self.kept(rep))
 
     def test_a_non_string_arm_value_fails(self):
         def edit(arm, rid, e):
@@ -535,6 +567,8 @@ class CapturesTests(unittest.TestCase):
         self.assertEqual(rep["missing"], [{"pick": "p1", "leaf": "extra", "arm": "c",
                                            "term": "control-only"}])
 
+    # --- what varies, and what is dropped -------------------------------------
+
     def test_a_leaf_carried_by_one_replicate_of_a_cell_is_judged(self):
         """B4: a refused install leaves no `plugin_cache_sha256`; the leaf is
         not dropped for that, so the other replicate's value is judged."""
@@ -555,6 +589,94 @@ class CapturesTests(unittest.TestCase):
         self.assertNotIn("oldest_event", self.kept(rep))
         self.assertNotIn("wall_clock_start", self.kept(rep))
 
+    def test_a_varying_arm_is_dropped_for_that_arm_only(self):
+        """correctness-2: arm c's two replicates disagree; arm t's constant
+        value, not in the list, is still judged."""
+        def edit(arm, rid, e):
+            e["x"] = {"c-r1": "one", "c-r2": "two"}.get(rid, "TREAT")
+        code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual(code, 1)
+        self.assertEqual(rep["missing"], [{"pick": "p1", "leaf": "x", "arm": "t",
+                                           "term": "TREAT"}])
+        self.assertEqual([k["readings"] for k in rep["kept"] if k["leaf"] == "x"],
+                         [{"c": {"varies": True}, "t": ["TREAT"]}])
+
+    def test_a_list_item_some_replicates_lack_varies(self):
+        """correctness-4: an item in one replicate's list and not its
+        sibling's varies there; an item in all of t's lists and none of c's
+        carried lists is judged in t."""
+        def edit(arm, rid, e):
+            e["errors"] = {"c-r1": ["audit: a"], "c-r2": [], "t-r1": ["audit: b"],
+                           "t-r2": ["audit: b"]}[rid]
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        # "audit: a" (c-r1 only): c varies, t carries the list without it, so
+        # no arm has a value to judge; "audit: b" is judged in t.
+        self.assertEqual([m for m in rep["missing"] if m["leaf"] == "errors[*]"],
+                         [{"pick": "p1", "leaf": "errors[*]", "arm": "t", "term": "audit: b"}])
+        self.assertEqual([k["readings"] for k in rep["kept"] if k["leaf"] == "errors[*]"],
+                         [{"c": {"not_present": True}, "t": ["audit: b"]}])
+
+    def test_an_id_inside_a_value_does_not_hide_it(self):
+        """correctness-3 and robustness-1: a short id of one replicate (the
+        branch tail `288`, or `main`) inside a value. Normalizing each
+        replicate with its own ids made the cell vary and dropped the leaf;
+        the variation test uses every replicate's ids."""
+        branches = {"c-r1": "refs/heads/issue/288", "t-r1": "refs/heads/main"}
+        specs = []
+        for arm in ("c", "t"):
+            for i in (1, 2):
+                rid = "%s-r%d" % (arm, i)
+                e = self.env(arm, rid, p="fe1f2886" if arm == "c" else "cdc942d6",
+                             build="%s-main-build" % ("ctl" if arm == "c" else "trt"))
+                specs.append(self.capture(arm, rid, e, branch=branches.get(
+                    rid, "refs/heads/feature/%(rid)s")))
+        code, rep, _out, _ = self.run_main(specs)
+        self.assertEqual(code, 1)
+        self.assertIn({"pick": "p1", "leaf": "p", "arm": "c", "term": "fe1f2886"}, rep["missing"])
+        self.assertIn({"pick": "p1", "leaf": "p", "arm": "t", "term": "cdc942d6"}, rep["missing"])
+        self.assertIn("build", [m["leaf"] for m in rep["unequal_after_redaction"]])
+
+    def test_an_empty_id_refuses(self):
+        """robustness-1: a branch ending in '/' gives an empty tail, which
+        would rewrite every value of that replicate."""
+        specs = self.four(branch="refs/heads/x/")
+        code, rep, _out, err = self.run_main(specs)
+        self.assertEqual(code, 2)
+        self.assertIsNone(rep)
+        self.assertIn("empty id term", err)
+
+    def test_ids_are_replaced_longest_first(self):
+        """The arms' capture parents and branch prefixes differ, so only a
+        longest-first replacement makes the full path and branch read the
+        same in both arms."""
+        specs = []
+        for arm, parent, prefix in (("c", "runs/ctl", "ctl-topic"), ("t", "runs/trt", "trt-topic")):
+            for i in (1, 2):
+                rid = "%s-r%d" % (arm, i)
+                cap = self.tmp / parent / rid
+                e = self.env(arm, rid)
+                e["where"] = "%s on refs/heads/%s/x-%s" % (cap, prefix, rid)
+                specs.append(self.capture(arm, rid, e, parent=parent,
+                                          branch="refs/heads/%s/x-%%(rid)s" % prefix))
+        code, rep, out, err = self.run_main(specs)
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("where", self.kept(rep))
+
+    def test_each_pick_is_judged_apart(self):
+        """A value constant within each (arm, pick) but different between
+        picks is judged in each pick; pooling the picks would drop it."""
+        def edit_for(pick):
+            def edit(arm, rid, e):
+                e["x"] = "%s/%s" % (pick, ARM[arm]["version_dir"])
+            return edit
+        specs = self.four(edit_for("p1"), tag="a") + self.four(edit_for("p2"), tag="b", pick="p2")
+        _code, rep, _out, _ = self.run_main(specs)
+        self.assertEqual(sorted((m["pick"], m["arm"], m["term"]) for m in rep["missing"]),
+                         [("p1", "c", "p1/0.6.98"), ("p1", "t", "p1/0.6.99"),
+                          ("p2", "c", "p2/0.6.98"), ("p2", "t", "p2/0.6.99")])
+
+    # --- placeholders -----------------------------------------------------------
+
     def test_a_placeholder_residue_that_differs_fails(self):
         """B2: the arms ran under different out roots; the run root survives
         `relabel`'s redaction, so the slug tells the arms apart."""
@@ -564,8 +686,8 @@ class CapturesTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(rep["unequal_after_redaction"],
                          [{"pick": "p1", "leaf": "project_slug",
-                           "after_redaction": {"c": "-out-ctl-{replicate-id}-work",
-                                               "t": "-out-trt-{replicate-id}-work"}}])
+                           "after_redaction": {"c": ["-out-ctl-{replicate-id}-work"],
+                                               "t": ["-out-trt-{replicate-id}-work"]}}])
 
     def test_a_placeholder_value_in_one_arm_only_fails(self):
         def edit(arm, rid, e):
@@ -581,16 +703,6 @@ class CapturesTests(unittest.TestCase):
         _code, rep, _out, _ = self.run_main(self.four(edit))
         self.assertEqual([m["leaf"] for m in rep["unequal_after_redaction"]], ["plugin_repo"])
 
-    def test_every_replicate_id_is_a_placeholder(self):
-        """The branch and its last segment, from `stop/branch.txt`, are
-        replaced too, so a leaf naming the replicate's own branch is not kept."""
-        def edit(arm, rid, e):
-            e["note"] = "on refs/heads/feature/%s, %s" % (rid, rid)
-            e["note2"] = "tail %s" % rid
-        code, rep, _out, _ = self.run_main(self.four(edit))
-        self.assertEqual(code, 0)
-        self.assertNotIn("note", self.kept(rep))
-
     def test_a_long_sha_term_without_its_short_form_fails(self):
         terms = REGISTERED + ["f" * 64]
         code, rep, out, _ = self.run_main(self.four(), self.leak(terms))
@@ -598,16 +710,17 @@ class CapturesTests(unittest.TestCase):
         self.assertEqual(rep["prefix_missing"], [{"term": "f" * 64, "prefix": "f" * 7}])
         self.assertIn("NO 7-CHARACTER FORM", out)
 
+    # --- the report ---------------------------------------------------------------
+
     def test_the_report_records_its_provenance(self):
         leak = self.leak()
         _code, rep, out, _ = self.run_main(self.four(), leak)
         self.assertEqual(rep["checker"]["commit"], git(REPO, "rev-parse", "HEAD"))
         self.assertIsInstance(rep["checker"]["tree_clean"], bool)
         self.assertEqual(rep["capture_harness_commits"], ["c" * 40])
-        self.assertTrue(rep["checker_commit_differs"])
-        self.assertIn("NOTE: the checker's commit is not", out)
-        self.assertEqual(rep["leak_file"]["sha256"],
-                         hashlib.sha256(pathlib.Path(leak).read_bytes()).hexdigest())
+        self.assertIn("harness commit " + "c" * 40, out)
+        self.assertEqual(rep["leak_file"], {
+            "path": leak, "sha256": hashlib.sha256(pathlib.Path(leak).read_bytes()).hexdigest()})
         r = rep["replicates"][0]
         cap = pathlib.Path(r["capture"])
         self.assertEqual(r["environment_sha256"],
@@ -617,22 +730,58 @@ class CapturesTests(unittest.TestCase):
                                               r["replicate"]])
         self.assertEqual(r["harness_commit"], "c" * 40)
 
-    def test_the_checker_commit_line_is_absent_when_they_agree(self):
-        head = git(REPO, "rev-parse", "HEAD")
+    def test_a_failure_to_print_keeps_the_written_verdict(self):
+        """robustness-2 (a): the report is written; printing the summary
+        failing after that does not turn it into a refusal."""
+        def boom(*_a):
+            raise UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed")
+        with mock.patch.object(C, "render_captures", boom):
+            code, rep, _out, err = self.run_main(self.four())
+        self.assertEqual((code, rep["result"]), (0, "pass"))
+        self.assertIn("the report is written; printing the summary failed", err)
 
-        def edit(arm, rid, e):
-            e["harness_commit"] = head
-        _code, rep, out, _ = self.run_main(self.four(edit))
-        self.assertFalse(rep["checker_commit_differs"])
-        self.assertNotIn("NOTE:", out)
+    def test_a_failed_serialization_leaves_no_file(self):
+        """robustness-2 (c): the report is serialized before any file exists."""
+        report = self.tmp / "r.json"
+        with mock.patch.object(C, "report_text", side_effect=ValueError("boom")):
+            code, _rep, _out, err = self.run_main(self.four(), None, str(report))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot serialize the report", err)
+        self.assertEqual(list(self.tmp.glob("r.json")) + list(self.tmp.glob(".redaction-report-*")),
+                         [])
+
+    def test_the_report_is_linked_never_overwritten(self):
+        """Never-overwrite holds at the write itself, not only at the early
+        check: a report that appears in between is kept."""
+        report = self.tmp / "r.json"
+        real = C.checker_provenance
+
+        def racing():
+            report.write_text("earlier")
+            return real()
+        with mock.patch.object(C, "checker_provenance", racing):
+            code, _rep, _out, err = self.run_main(self.four(), None, str(report))
+        self.assertEqual(code, 2)
+        self.assertIn("already exists", err)
+        self.assertEqual(report.read_text(), "earlier")
+        self.assertEqual(list(self.tmp.glob(".redaction-report-*")), [])
+
+    def test_an_existing_report_is_never_overwritten(self):
+        report = self.tmp / "report.json"
+        report.write_text("earlier")
+        code, _rep, _out, err = self.run_main(self.four(), None, str(report))
+        self.assertEqual(code, 2)
+        self.assertIn("already exists", err)
+        self.assertEqual(report.read_text(), "earlier")
+
+    # --- refusals -----------------------------------------------------------------
 
     def test_refusals_write_no_report(self):
         cases = {}
         cases["one arm"] = ([x for x in self.four(tag="a") if x.startswith("c:")],
                             "at least two arms")
         cases["one replicate in a cell"] = (self.four(tag="b")[:3], "1 replicate(s) of arm t")
-        p2 = [self.capture("c", "q1").replace(":p1:", ":p2:"),
-              self.capture("c", "q2").replace(":p1:", ":p2:")]
+        p2 = [self.capture("c", "q1", pick="p2"), self.capture("c", "q2", pick="p2")]
         cases["a pick without an arm"] = (self.four(tag="c") + p2,
                                           "pick p2 has 0 replicate(s) of arm t")
         cases["replicate id twice"] = (
@@ -640,11 +789,13 @@ class CapturesTests(unittest.TestCase):
                       else None, tag="d"), "replicate same given twice")
         cases["a malformed spec"] = (self.four(tag="e") + ["nope"], "--replicate wants")
         caps = self.four(tag="f")
-        cases["capture twice"] = (caps + [caps[0]], "given twice")
+        cases["capture twice"] = (caps + [caps[0]],
+                                  "capture %s given twice" % caps[0].split(":", 2)[2])
         for i, (name, body, msg) in enumerate((
                 ("not an object", "[1]", "is not a JSON object"),
                 ("no replicate id", "{}", "names no replicate id"),
                 ("NaN", '{"replicate": "x", "a": NaN}', "non-JSON constant"),
+                ("an infinite number", '{"replicate": "x", "a": 1e999}', "non-finite number"),
                 ("not JSON", "{", "unreadable"))):
             d = self.tmp / ("env-%d" % i)
             d.mkdir()
@@ -658,14 +809,6 @@ class CapturesTests(unittest.TestCase):
                 self.assertIsNone(rep)
                 self.assertIn(msg, err)
                 self.assertNotIn("unexpected", err)
-
-    def test_an_existing_report_is_never_overwritten(self):
-        report = self.tmp / "report.json"
-        report.write_text("earlier")
-        code, _rep, _out, err = self.run_main(self.four(), None, str(report))
-        self.assertEqual(code, 2)
-        self.assertIn("already exists", err)
-        self.assertEqual(report.read_text(), "earlier")
 
     def test_the_leak_file_is_read_as_relabel_reads_it(self):
         bad = self.tmp / "nolever.json"
@@ -712,6 +855,61 @@ class CapturesTests(unittest.TestCase):
         self.assertIn("refused: --replicate wants", err)
         self.assertNotIn("unexpected", err)
 
+
+class HarnessMatchTests(unittest.TestCase):
+    """claims-5 B: the check runs only from a checkout whose docs/research/*.py
+    are the captures' one harness commit."""
+
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.repo = pathlib.Path(self._t.name)
+        git(self.repo, "init", "-q")
+        (self.repo / "docs" / "research").mkdir(parents=True)
+        (self.repo / "docs" / "research" / "a.py").write_text("x = 1\n")
+        (self.repo / "docs" / "research" / "notes.md").write_text("n\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "h")
+        self.h = git(self.repo, "rev-parse", "HEAD")
+
+    def tearDown(self):
+        self._t.cleanup()
+
+    def test_a_matching_checkout_passes(self):
+        self.assertEqual(C.harness_matches(self.repo, [self.h]), self.h)
+        (self.repo / "docs" / "research" / "notes.md").write_text("changed\n")
+        self.assertEqual(C.harness_matches(self.repo, [self.h]), self.h)   # not a .py
+
+    def test_a_changed_or_untracked_module_refuses(self):
+        (self.repo / "docs" / "research" / "a.py").write_text("x = 2\n")
+        with self.assertRaisesRegex(C.Refused, "differ from the harness commit"):
+            C.harness_matches(self.repo, [self.h])
+        git(self.repo, "checkout", "--", ".")
+        (self.repo / "docs" / "research" / "b.py").write_text("y = 1\n")
+        with self.assertRaisesRegex(C.Refused, "untracked docs/research/\\*.py"):
+            C.harness_matches(self.repo, [self.h])
+
+    def test_other_than_one_known_harness_commit_refuses(self):
+        for commits, msg in (([self.h, "f" * 40], "runs only when they record one"),
+                             ([None], "runs only when they record one"),
+                             ([], "runs only when they record one"),
+                             (["f" * 40], "does not resolve")):
+            with self.subTest(commits):
+                with self.assertRaisesRegex(C.Refused, msg):
+                    C.harness_matches(self.repo, commits)
+
+    def test_captures_calls_it_with_the_captures_harness_commits(self):
+        t = CapturesTests("test_the_registered_shape_passes")
+        t.setUp()
+        try:
+            with mock.patch.object(C, "harness_matches",
+                                   side_effect=C.Refused("stubbed refusal")) as hm:
+                code, rep, _out, err = t.run_main(t.four())
+            hm.assert_called_once_with(C.REPO, ["c" * 40])
+            self.assertEqual((code, rep), (2, None))
+            self.assertIn("stubbed refusal", err)
+        finally:
+            t.doCleanups()
+            t.tearDown()
 
 class UnitTests(unittest.TestCase):
     def test_parse_pin(self):

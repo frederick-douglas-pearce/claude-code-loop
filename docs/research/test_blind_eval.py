@@ -529,9 +529,8 @@ class LeakTests(Case):
         (c / "stop" / "branch.txt").unlink()
         self.assertEqual(b.replicate_ids(c, "r1"), ["r1", str(c)])
 
-    def test_relabel_adds_exactly_the_replicate_ids_terms(self):
-        """`relabel` takes its id terms from `replicate_ids`, so a term only the
-        function returns is a hit, and the branch read inline is gone."""
+    def test_relabel_takes_its_id_terms_from_replicate_ids(self):
+        """A term only `replicate_ids` returns is a hit in `relabel`."""
         c = self.capture("r1", diff="+SENTINEL-ID\n", branch="refs/heads/feature/1-thing")
         real = b.replicate_ids
         with mock.patch.object(b, "replicate_ids",
