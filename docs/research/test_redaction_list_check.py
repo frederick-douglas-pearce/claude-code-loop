@@ -117,6 +117,53 @@ class HarnessCommitTests(unittest.TestCase):
         _sha, rows = C.derive_at(self.repo, self.harness, [(self.pin, "0.6.98")])
         self.assertNotEqual(rows[0]["marketplace_commit"], "0" * 40)
 
+    def test_the_child_runs_the_named_commit_s_checker(self):
+        """The checker's own `derive_all` comes from the harness commit too: one
+        that returns a marker is committed, then the plain checker on top."""
+        marked = self.commit_harness(
+            lambda n, t: t.replace(
+                "    return [derive(R, repo, c, v) for c, v in pins]",
+                "    rows = [derive(R, repo, c, v) for c, v in pins]\n"
+                "    rows[0]['marketplace_commit'] = '1' * 40\n    return rows")
+            if n == "redaction_list_check.py" else t)
+        self.commit_harness(lambda n, t: t)
+        _sha, rows = C.derive_at(self.repo, marked, [(self.pin, "0.6.98")])
+        self.assertEqual(rows[0]["marketplace_commit"], "1" * 40)
+
+    def test_the_child_ignores_the_caller_s_python_environment(self):
+        """`-I`: a `sitecustomize` on the caller's `PYTHONPATH` never runs."""
+        hostile = self.tmp / "hostile"
+        hostile.mkdir()
+        (hostile / "sitecustomize.py").write_text("print('not json')\n")
+        old = os.environ.get("PYTHONPATH")
+        os.environ["PYTHONPATH"] = str(hostile)
+        try:
+            _sha, rows = C.derive_at(self.repo, self.harness, [(self.pin, "0.6.98")])
+        finally:
+            if old is None:
+                del os.environ["PYTHONPATH"]
+            else:
+                os.environ["PYTHONPATH"] = old
+        self.assertEqual(rows, C.derive_all(R, self.repo, [(self.pin, "0.6.98")]))
+
+    def test_an_abbreviated_pin_records_the_resolved_commit(self):
+        _sha, rows = C.derive_at(self.repo, self.harness, [(self.pin[:7], "0.6.98")])
+        self.assertEqual((rows[0]["pin"], rows[0]["plugin_commit"]), (self.pin[:7], self.pin))
+
+    def test_a_malformed_stop_record_unit_refuses_naming_the_pin(self):
+        (self.repo / R.STOP_RECORD_UNIT).write_text("no contract here\n")
+        git(self.repo, "commit", "-q", "-am", "bad unit")
+        bad = git(self.repo, "rev-parse", "HEAD")
+        with self.assertRaisesRegex(C.Refused, r"^pin %s: " % bad[:7]):
+            C.derive_all(R, self.repo, [(bad[:7], "0.6.98")])
+
+    def test_a_harness_without_the_unit_path_refuses(self):
+        old = self.commit_harness(
+            lambda n, t: t.replace("\nSTOP_RECORD_UNIT = ", "\n_GONE = ")
+            if n == "replicate.py" else t)
+        with self.assertRaisesRegex(C.Refused, r"lacks STOP_RECORD_UNIT; it predates #476"):
+            C.derive_at(self.repo, old, [(self.pin, "0.6.98")])
+
     def test_a_harness_without_the_shared_steps_refuses(self):
         old = self.commit_harness(
             lambda n, t: t.replace("def build_marketplace(", "def _gone(")
@@ -152,6 +199,19 @@ class HarnessCommitTests(unittest.TestCase):
                 ("rows = [derive(R, repo, c, v) for c, v in pins]; "
                  "rows[0]['extra'] = 1; return rows",
                  r"not the expected shape"),
+            "an empty pin":
+                ("rows = [derive(R, repo, c, v) for c, v in pins]; "
+                 "rows[0]['pin'] = ''; return rows", r"not the expected shape"),
+            "a version dir that is not a string":
+                ("rows = [derive(R, repo, c, v) for c, v in pins]; "
+                 "rows[0]['version_dir'] = 5; return rows", r"not the expected shape"),
+            "a plugin commit that is not a SHA":
+                ("rows = [derive(R, repo, c, v) for c, v in pins]; "
+                 "rows[0]['plugin_commit'] = 'abc'; return rows", r"not the expected shape"),
+            "a refusal beside rows":
+                ("rows = [derive(R, repo, c, v) for c, v in pins]; "
+                 "print(json.dumps({'refused': 'x', 'rows': rows})); sys.stdout.flush(); "
+                 "os._exit(0)", r"not the expected shape"),
         }
         for name, (body, msg) in cases.items():
             with self.subTest(name):
@@ -171,6 +231,32 @@ class HarnessCommitTests(unittest.TestCase):
         self.assertEqual(C.derive_all(R, self.repo, [(self.pin, "0.6.98")]), plain)
         _sha, rows = C.derive_at(self.repo, self.harness, [(self.pin, "0.6.98")])
         self.assertEqual(rows, plain)
+
+    def test_eol_config_and_the_caller_s_git_env_do_not_change_the_values(self):
+        """`core.eol` (with a `text` attribute the pin carries) and a caller's
+        `GIT_*` config are both kept out of `extract_plugin`'s archive."""
+        (self.repo / ".gitattributes").write_text("* text=auto\n")
+        git(self.repo, "add", ".gitattributes")
+        git(self.repo, "commit", "-q", "-m", "text attribute")
+        pin = git(self.repo, "rev-parse", "HEAD")
+        plain = C.derive_all(R, self.repo, [(pin, "0.6.98")])
+        git(self.repo, "config", "core.eol", "crlf")
+        self.assertEqual(C.derive_all(R, self.repo, [(pin, "0.6.98")]), plain)
+        git(self.repo, "config", "--unset", "core.eol")
+        attrs = self.tmp / "attrs"
+        attrs.write_text("* text eol=crlf\n")
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.attributesFile",
+               "GIT_CONFIG_VALUE_0": str(attrs)}
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            self.assertEqual(C.derive_all(R, self.repo, [(pin, "0.6.98")]), plain)
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
     def test_a_harness_that_will_not_import_refuses(self):
         broken = self.commit_harness(
@@ -199,7 +285,7 @@ class HarnessCommitTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def leak_file(self, terms):
-        path = self.tmp / "leak.json"
+        path = self.tmp / ("leak-%d.json" % len(list(self.tmp.glob("leak-*.json"))))
         path.write_text(json.dumps({"redaction": terms, "lever_stop_pattern": "x"}))
         return str(path)
 
@@ -237,19 +323,21 @@ class HarnessCommitTests(unittest.TestCase):
         bad_json.write_text("{not json")
         top_list = self.tmp / "list.json"
         top_list.write_text("[1]")
+        shape = "`redaction` must be a non-empty list of strings"
         cases = {
-            "empty list": ("--leak-file", self.leak_file([])),
-            "non-string entry": ("--leak-file", self.leak_file([1])),
-            "empty entry": ("--leak-file", self.leak_file([""])),
-            "top-level list": ("--leak-file", str(top_list)),
-            "not JSON": ("--leak-file", str(bad_json)),
-            "no such file": ("--leak-file", str(self.tmp / "absent.json")),
+            "empty list": (self.leak_file([]), shape),
+            "non-string entry": (self.leak_file([1]), shape),
+            "empty entry": (self.leak_file([""]), shape),
+            "top-level list": (str(top_list), shape),
+            "not JSON": (str(bad_json), "refused: cannot read leak file"),
+            "no such file": (str(self.tmp / "absent.json"), "refused: cannot read leak file"),
         }
-        for name, extra in cases.items():
+        for name, (path, msg) in cases.items():
             with self.subTest(name):
-                code, _out, err = self.run_main(*extra)
+                code, _out, err = self.run_main("--leak-file", path)
                 self.assertEqual(code, 2)
-                self.assertIn("refused:", err)
+                self.assertIn(msg, err)
+                self.assertNotIn("unexpected", err)
         for name, argv in {"unknown pin": ["--pin", "nope:0.6.98"],
                            "malformed pin": ["--pin", "abc:0.6"],
                            "unknown harness commit": ["--harness-commit", "nope"]}.items():
