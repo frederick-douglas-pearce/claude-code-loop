@@ -339,6 +339,16 @@ def parse_replicate(spec):
             Path(parts[2]).expanduser().resolve())
 
 
+def replicate_ids(capture, rid):
+    """The terms `relabel` adds to the redaction list for one replicate: its id,
+    its capture path, and `stop/branch.txt`'s branch with that branch's last
+    path segment. `redaction_list_check.py captures` reads the same list."""
+    branchp = Path(capture) / "stop" / "branch.txt"
+    branch = branchp.read_text().strip() if branchp.exists() else ""
+    return [rid, str(capture)] + ([branch] if branch else []) + \
+        ([branch.rsplit("/", 1)[-1]] if "/" in branch else [])
+
+
 def load_criteria(path, pick, dry_run):
     obj = read_json(path, "criteria list")
     check_dry_run_field(obj, "criteria list %s" % path, dry_run)
@@ -417,10 +427,7 @@ def relabel(replicates, criteria, leak_file, scope_file, out, seal, dry_run=Fals
             raise Refused("%s has no stop/diff.patch" % capture)
         diff = diffp.read_text(errors="replace")
         uncommitted = capture / "stop" / "uncommitted.patch"
-        branchp = capture / "stop" / "branch.txt"
-        branch = branchp.read_text().strip() if branchp.exists() else ""
-        ids = [rid, str(capture)] + ([branch] if branch else []) + \
-            ([branch.rsplit("/", 1)[-1]] if "/" in branch else [])
+        ids = replicate_ids(capture, rid)
         message = final_message(capture)
         leak = leak_check(diff, message, list(terms) + ids, lever_stop)
         base_sha = env.get("base_sha")

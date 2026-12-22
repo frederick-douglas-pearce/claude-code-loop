@@ -518,6 +518,28 @@ class LeakTests(Case):
         self.relabel([("a", "p1", c)], scored={"r4": True})
         self.assertTrue(self.mapping()[self.entry("r4")["opaque"]]["unblinded"])
 
+    def test_replicate_ids(self):
+        """The terms `relabel` adds: `redaction_list_check.py captures` reads the
+        same function (#476), so this pins what both see."""
+        c = self.capture("r1", branch="refs/heads/feature/1-thing")
+        self.assertEqual(b.replicate_ids(c, "r1"),
+                         ["r1", str(c), "refs/heads/feature/1-thing", "1-thing"])
+        (c / "stop" / "branch.txt").write_text("main\n")
+        self.assertEqual(b.replicate_ids(c, "r1"), ["r1", str(c), "main"])
+        (c / "stop" / "branch.txt").unlink()
+        self.assertEqual(b.replicate_ids(c, "r1"), ["r1", str(c)])
+
+    def test_relabel_adds_exactly_the_replicate_ids_terms(self):
+        """`relabel` takes its id terms from `replicate_ids`, so a term only the
+        function returns is a hit, and the branch read inline is gone."""
+        c = self.capture("r1", diff="+SENTINEL-ID\n", branch="refs/heads/feature/1-thing")
+        real = b.replicate_ids
+        with mock.patch.object(b, "replicate_ids",
+                               side_effect=lambda cap, rid: real(cap, rid) + ["SENTINEL-ID"]) as m:
+            self.relabel([("a", "p1", c)], scored={"r1": True})
+        m.assert_called_once_with(c, "r1")
+        self.assertEqual(self.mapping()[self.entry("r1")["opaque"]]["diff_hits"], ["SENTINEL-ID"])
+
 
 class CallTests(Case):
     def run_stream(self, stream, tools=b.SCORER_TOOLS, returncode=0, raw=None):

@@ -6,6 +6,7 @@ Tests here read this repo's history (`5391906`, `fe1f288`, `cdc942d`;
 them errors, naming the commit, rather than skipping.
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -285,8 +287,11 @@ class HarnessCommitTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def leak_file(self, terms):
+        return self.json_file({"redaction": terms, "lever_stop_pattern": "x"})
+
+    def json_file(self, obj):
         path = self.tmp / ("leak-%d.json" % len(list(self.tmp.glob("leak-*.json"))))
-        path.write_text(json.dumps({"redaction": terms, "lever_stop_pattern": "x"}))
+        path.write_text(json.dumps(obj))
         return str(path)
 
     def test_main_exit_codes(self):
@@ -328,9 +333,13 @@ class HarnessCommitTests(unittest.TestCase):
             "empty list": (self.leak_file([]), shape),
             "non-string entry": (self.leak_file([1]), shape),
             "empty entry": (self.leak_file([""]), shape),
-            "top-level list": (str(top_list), shape),
-            "not JSON": (str(bad_json), "refused: cannot read leak file"),
-            "no such file": (str(self.tmp / "absent.json"), "refused: cannot read leak file"),
+            "top-level list": (str(top_list), "is not an object"),
+            "not JSON": (str(bad_json), "unreadable"),
+            "no such file": (str(self.tmp / "absent.json"), "unreadable"),
+            # read as `relabel` reads it (M7): its other refusals apply too
+            "no lever-stop pattern": (self.json_file({"redaction": ["a"]}), "lever_stop_pattern"),
+            "a dry-run file": (self.json_file({"redaction": ["a"], "lever_stop_pattern": "x",
+                                               "dry_run": True}), "carries \"dry_run\""),
         }
         for name, (path, msg) in cases.items():
             with self.subTest(name):
@@ -359,6 +368,349 @@ class HarnessCommitTests(unittest.TestCase):
                     setattr(C, name, real)
                 self.assertEqual(code, 2)
                 self.assertIn("refused: unexpected RuntimeError: boom", err)
+
+
+CTL_SHA, TRT_SHA = "1" * 40, "2" * 40
+CTL_UNIT, TRT_UNIT = "a" * 64, "b" * 64
+# Sorted kinds as the two R1 pins' stop-record units give them (fe1f288,
+# cdc942d): `round-ceiling` sorts into the middle and shifts every later index.
+CTL_KINDS = ["acceptance-escalation", "budget-cap", "design-question", "gate-error",
+             "hermetic-escalation", "init-backlog", "iteration-end", "ledger-state",
+             "load-failure", "merge-escalation", "merge-gate", "plan-gate",
+             "rearm-escalation", "remote", "review-cap", "roster-drift", "run-state",
+             "stuck", "unclassified"]
+TRT_KINDS = sorted(CTL_KINDS + ["round-ceiling"])
+ARM = {"c": {"plugin_commit": CTL_SHA, "version_dir": "0.6.98", "unit": CTL_UNIT,
+             "kinds": CTL_KINDS},
+       "t": {"plugin_commit": TRT_SHA, "version_dir": "0.6.99", "unit": TRT_UNIT,
+             "kinds": TRT_KINDS}}
+REGISTERED = [CTL_SHA, CTL_SHA[:7], TRT_SHA, TRT_SHA[:7], "0.6.98", "0.6.99",
+              CTL_UNIT, CTL_UNIT[:7], TRT_UNIT, TRT_UNIT[:7], "round-ceiling"]
+
+
+class CapturesTests(unittest.TestCase):
+    """Mode `captures` over synthetic captures: two arms, two replicates each."""
+
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._t.name)
+        self.n = 0
+
+    def tearDown(self):
+        self._t.cleanup()
+
+    def env(self, arm, rid, **over):
+        a = ARM[arm]
+        self.n += 1
+        e = {"replicate": rid, "fixture": "vote-82", "harness_commit": "c" * 40,
+             "wall_clock_start": "2026-12-22T00:00:%02d+00:00" % self.n,
+             "plugin_commit": a["plugin_commit"], "version_dir": a["version_dir"],
+             "max_turns": {"fixture": 12, "applied": 12}, "parent": ["m", "high"],
+             "requires": ["uv"], "effort_env": {"X": None},
+             "stop_record_unit": {"path": "u.md", "sha256": a["unit"], "kinds": a["kinds"]},
+             "plugin_repo": "org/vote-82-%s-plugin" % rid,
+             "project_slug": "-out-%s-work-%s" % (rid, rid),
+             "plugin_cache_sha256": "d" * 64,
+             "plugin_cache_dir": "/root/%s/cache/dev-loop/%s" % (rid, a["version_dir"]),
+             "turns": [{"turn": 1, "returncode": 0, "status": "planning"}],
+             "stops": [], "stops_read": {"total": 0, "non_routine": 0},
+             "outcome_kind": "stop" if arm == "c" else "final", "invocations": 1,
+             "stop_capture": {"dir": "stop", "errors": [], "sha256": "%064x" % self.n}}
+        e.update(over)
+        return e
+
+    def capture(self, arm, rid, env=None, branch="refs/heads/feature/%(rid)s"):
+        c = self.tmp / "caps" / rid
+        (c / "stop").mkdir(parents=True)
+        (c / "environment.json").write_text(json.dumps(env if env is not None
+                                                       else self.env(arm, rid)))
+        if branch:
+            (c / "stop" / "branch.txt").write_text(branch % {"rid": rid} + "\n")
+        return "%s:p1:%s" % (arm, c)
+
+    def leak(self, terms=REGISTERED):
+        p = self.tmp / ("leak-%d.json" % len(list(self.tmp.glob("leak-*.json"))))
+        p.write_text(json.dumps({"redaction": list(terms), "lever_stop_pattern": "x"}))
+        return str(p)
+
+    def four(self, edit=None, tag=""):
+        """Two replicates per arm; `edit(arm, rid, env)` may change an env."""
+        specs = []
+        for arm in ("c", "t"):
+            for i in (1, 2):
+                rid = "%s%s-r%d" % (tag, arm, i)
+                e = self.env(arm, rid)
+                if edit:
+                    edit(arm, rid, e)
+                specs.append(self.capture(arm, rid, e))
+        return specs
+
+    def run_main(self, specs, leak=None, report=None):
+        self.n += 1
+        report = report or str(self.tmp / ("report-%d.json" % self.n))
+        argv = ["captures", "--leak-file", leak or self.leak(), "--report", report]
+        for s in specs:
+            argv += ["--replicate", s]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = C.main(argv)
+        path = pathlib.Path(report)
+        try:
+            rep = json.loads(path.read_text())
+        except (OSError, ValueError):
+            rep = None
+        return code, rep, out.getvalue(), err.getvalue()
+
+    def kept(self, rep):
+        return sorted({k["leaf"] for k in rep["kept"]})
+
+    def test_the_registered_shape_passes(self):
+        code, rep, out, err = self.run_main(self.four())
+        self.assertEqual((code, rep["result"]), (0, "pass"), out + err)
+        # plugin commit, version, unit, version in a path, and the one kind
+        # only one arm has; timestamps, outcomes and normalized ids are not kept
+        self.assertEqual(self.kept(rep), ["plugin_cache_dir", "plugin_commit",
+                                          "stop_record_unit.kinds[]",
+                                          "stop_record_unit.sha256", "version_dir"])
+        kinds = [k for k in rep["kept"] if k["leaf"] == "stop_record_unit.kinds[]"]
+        self.assertEqual([k["readings"] for k in kinds],
+                         [{"c": {"absent": True}, "t": "round-ceiling"}])   # membership (B3)
+        for f in ("missing", "not_a_string", "unequal_after_redaction", "prefix_missing"):
+            self.assertEqual(rep[f], [], f)
+        self.assertEqual(rep["rule"]["outcome_leaves"], list(C.OUTCOME_LEAVES))
+        self.assertIn("PASS", out)
+
+    def test_a_missing_short_form_fails_naming_it(self):
+        terms = [t for t in REGISTERED if t != TRT_SHA[:7]]
+        code, rep, out, _ = self.run_main(self.four(), self.leak(terms))
+        self.assertEqual((code, rep["result"]), (1, "fail"))
+        self.assertEqual(rep["missing"], [{"pick": "p1", "leaf": "plugin_commit", "arm": "t",
+                                           "term": TRT_SHA[:7]}])
+        self.assertIn("MISSING", out)
+
+    def test_positional_kinds_would_have_failed(self):
+        """B3: the membership rule over the real sort order. The list without
+        `round-ceiling` fails on that term alone, never on a shifted index."""
+        terms = [t for t in REGISTERED if t != "round-ceiling"]
+        _code, rep, _out, _ = self.run_main(self.four(), self.leak(terms))
+        self.assertEqual([m["term"] for m in rep["missing"]], ["round-ceiling"])
+
+    def test_outcome_leaves_are_left_out_and_unlisted_ones_are_checked(self):
+        def edit(arm, rid, e):
+            e["turns"] = [{"turn": 1, "returncode": 0, "status": "planning"}] * \
+                (2 if arm == "t" else 1)
+            e["stops"] = [{"turn": 1, "record": {"v": 1 if arm == "c" else 2, "kind": arm}}]
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        for leaf in ("turns[1].status", "outcome_kind", "stops[0].record.kind"):
+            self.assertNotIn(leaf, self.kept(rep))
+        self.assertIn("stops[0].record.v", self.kept(rep))        # not on the list: checked
+        self.assertEqual([(m["leaf"], m["value"]) for m in rep["not_a_string"]],
+                         [("stops[0].record.v", 1), ("stops[0].record.v", 2)])
+
+    def test_a_non_string_arm_value_fails(self):
+        def edit(arm, rid, e):
+            e["max_turns"]["applied"] = 12 if arm == "c" else 20
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual(rep["result"], "fail")
+        self.assertEqual({m["leaf"] for m in rep["not_a_string"]}, {"max_turns.applied"})
+
+    def test_an_empty_container_is_a_leaf(self):
+        def edit(arm, rid, e):
+            e["effort_env"] = {} if arm == "t" else {"X": None}
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertIn({"pick": "p1", "leaf": "effort_env", "arm": "t",
+                       "value": {"empty": "object"}}, rep["not_a_string"])
+
+    def test_bool_and_int_are_different_values(self):
+        def edit(arm, rid, e):
+            e["flag"] = 1 if arm == "c" else True
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertIn("flag", self.kept(rep))
+
+    def test_a_value_in_one_arm_only_is_kept(self):
+        def edit(arm, rid, e):
+            if arm == "c":
+                e["extra"] = "control-only"
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual(rep["missing"], [{"pick": "p1", "leaf": "extra", "arm": "c",
+                                           "term": "control-only"}])
+
+    def test_a_leaf_carried_by_one_replicate_of_a_cell_is_judged(self):
+        """B4: a refused install leaves no `plugin_cache_sha256`; the leaf is
+        not dropped for that, so the other replicate's value is judged."""
+        def edit(arm, rid, e):
+            if rid == "c-r2":
+                del e["plugin_cache_sha256"]
+            if arm == "t":
+                e["plugin_cache_sha256"] = "e" * 64
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertIn("plugin_cache_sha256", self.kept(rep))
+        self.assertEqual({m["term"] for m in rep["missing"]},
+                         {"d" * 64, "d" * 7, "e" * 64, "e" * 7})
+
+    def test_two_carriers_that_disagree_drop_the_leaf(self):
+        def edit(arm, rid, e):
+            e["oldest_event"] = "2026-12-22T00:00:0%s" % rid[-1]   # differs within each cell
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertNotIn("oldest_event", self.kept(rep))
+        self.assertNotIn("wall_clock_start", self.kept(rep))
+
+    def test_a_placeholder_residue_that_differs_fails(self):
+        """B2: the arms ran under different out roots; the run root survives
+        `relabel`'s redaction, so the slug tells the arms apart."""
+        def edit(arm, rid, e):
+            e["project_slug"] = "-out-%s-%s-work" % ("ctl" if arm == "c" else "trt", rid)
+        code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual(code, 1)
+        self.assertEqual(rep["unequal_after_redaction"],
+                         [{"pick": "p1", "leaf": "project_slug",
+                           "after_redaction": {"c": "-out-ctl-{replicate-id}-work",
+                                               "t": "-out-trt-{replicate-id}-work"}}])
+
+    def test_a_placeholder_value_in_one_arm_only_fails(self):
+        def edit(arm, rid, e):
+            if arm == "t":
+                e["sandbox_kept"] = "org/%s" % rid
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual([m["leaf"] for m in rep["unequal_after_redaction"]], ["sandbox_kept"])
+        self.assertEqual(rep["missing"], [])
+
+    def test_no_leaf_is_exempt_by_name(self):
+        def edit(arm, rid, e):
+            e["plugin_repo"] = "org-%s/vote-82-%s-plugin" % (arm, rid)
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual([m["leaf"] for m in rep["unequal_after_redaction"]], ["plugin_repo"])
+
+    def test_every_replicate_id_is_a_placeholder(self):
+        """The branch and its last segment, from `stop/branch.txt`, are
+        replaced too, so a leaf naming the replicate's own branch is not kept."""
+        def edit(arm, rid, e):
+            e["note"] = "on refs/heads/feature/%s, %s" % (rid, rid)
+            e["note2"] = "tail %s" % rid
+        code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual(code, 0)
+        self.assertNotIn("note", self.kept(rep))
+
+    def test_a_long_sha_term_without_its_short_form_fails(self):
+        terms = REGISTERED + ["f" * 64]
+        code, rep, out, _ = self.run_main(self.four(), self.leak(terms))
+        self.assertEqual(code, 1)
+        self.assertEqual(rep["prefix_missing"], [{"term": "f" * 64, "prefix": "f" * 7}])
+        self.assertIn("NO 7-CHARACTER FORM", out)
+
+    def test_the_report_records_its_provenance(self):
+        leak = self.leak()
+        _code, rep, out, _ = self.run_main(self.four(), leak)
+        self.assertEqual(rep["checker"]["commit"], git(REPO, "rev-parse", "HEAD"))
+        self.assertIsInstance(rep["checker"]["tree_clean"], bool)
+        self.assertEqual(rep["capture_harness_commits"], ["c" * 40])
+        self.assertTrue(rep["checker_commit_differs"])
+        self.assertIn("NOTE: the checker's commit is not", out)
+        self.assertEqual(rep["leak_file"]["sha256"],
+                         hashlib.sha256(pathlib.Path(leak).read_bytes()).hexdigest())
+        r = rep["replicates"][0]
+        cap = pathlib.Path(r["capture"])
+        self.assertEqual(r["environment_sha256"],
+                         hashlib.sha256((cap / "environment.json").read_bytes()).hexdigest())
+        self.assertEqual(r["replicate_ids"], [r["replicate"], str(cap),
+                                              "refs/heads/feature/" + r["replicate"],
+                                              r["replicate"]])
+        self.assertEqual(r["harness_commit"], "c" * 40)
+
+    def test_the_checker_commit_line_is_absent_when_they_agree(self):
+        head = git(REPO, "rev-parse", "HEAD")
+
+        def edit(arm, rid, e):
+            e["harness_commit"] = head
+        _code, rep, out, _ = self.run_main(self.four(edit))
+        self.assertFalse(rep["checker_commit_differs"])
+        self.assertNotIn("NOTE:", out)
+
+    def test_refusals_write_no_report(self):
+        cases = {}
+        cases["one arm"] = ([x for x in self.four(tag="a") if x.startswith("c:")],
+                            "at least two arms")
+        cases["one replicate in a cell"] = (self.four(tag="b")[:3], "1 replicate(s) of arm t")
+        p2 = [self.capture("c", "q1").replace(":p1:", ":p2:"),
+              self.capture("c", "q2").replace(":p1:", ":p2:")]
+        cases["a pick without an arm"] = (self.four(tag="c") + p2,
+                                          "pick p2 has 0 replicate(s) of arm t")
+        cases["replicate id twice"] = (
+            self.four(lambda a, r, e: e.update(replicate="same") if r in ("dc-r1", "dt-r1")
+                      else None, tag="d"), "replicate same given twice")
+        cases["a malformed spec"] = (self.four(tag="e") + ["nope"], "--replicate wants")
+        caps = self.four(tag="f")
+        cases["capture twice"] = (caps + [caps[0]], "given twice")
+        for i, (name, body, msg) in enumerate((
+                ("not an object", "[1]", "is not a JSON object"),
+                ("no replicate id", "{}", "names no replicate id"),
+                ("NaN", '{"replicate": "x", "a": NaN}', "non-JSON constant"),
+                ("not JSON", "{", "unreadable"))):
+            d = self.tmp / ("env-%d" % i)
+            d.mkdir()
+            (d / "environment.json").write_text(body)
+            cases[name] = (self.four(tag="g%d" % i) + ["c:p1:%s" % d], msg)
+        for name, (sp, msg) in cases.items():
+            with self.subTest(name):
+                report = self.tmp / ("refused-%s.json" % name.replace(" ", "-"))
+                code, rep, _out, err = self.run_main(sp, None, str(report))
+                self.assertEqual(code, 2, err)
+                self.assertIsNone(rep)
+                self.assertIn(msg, err)
+                self.assertNotIn("unexpected", err)
+
+    def test_an_existing_report_is_never_overwritten(self):
+        report = self.tmp / "report.json"
+        report.write_text("earlier")
+        code, _rep, _out, err = self.run_main(self.four(), None, str(report))
+        self.assertEqual(code, 2)
+        self.assertIn("already exists", err)
+        self.assertEqual(report.read_text(), "earlier")
+
+    def test_the_leak_file_is_read_as_relabel_reads_it(self):
+        bad = self.tmp / "nolever.json"
+        bad.write_text(json.dumps({"redaction": ["a"]}))
+        code, rep, _out, err = self.run_main(self.four(), str(bad))
+        self.assertEqual(code, 2)
+        self.assertIsNone(rep)
+        self.assertIn("lever_stop_pattern", err)
+
+    def test_the_scorer_s_own_functions_are_the_ones_called(self):
+        """One argument list and one leak file feed both commands (I2, I3)."""
+        B = C.scorer()
+        specs = self.four()
+        with mock.patch.object(B, "parse_replicate", wraps=B.parse_replicate) as pr, \
+                mock.patch.object(B, "load_leak_file", wraps=B.load_leak_file) as ll, \
+                mock.patch.object(B, "replicate_ids",
+                                  side_effect=lambda c, r: [r, str(c), "0.6.9"]) as ri, \
+                mock.patch.object(B, "leak_check", wraps=B.leak_check) as lc:
+            _code, rep, _out, _ = self.run_main(specs)
+        self.assertEqual(pr.call_count, 4)
+        self.assertEqual(ll.call_count, 1)
+        self.assertEqual(ri.call_count, 4)
+        # "0.6.9", an id only the patched function returns, became a placeholder
+        # in version_dir ("0.6.98" -> "{replicate-id}8"), which the arms then
+        # read as unequal after redaction: relabel's own leak_check judged it.
+        self.assertEqual([m["leaf"] for m in rep["unequal_after_redaction"]],
+                         ["plugin_cache_dir", "version_dir"])
+        self.assertGreater(lc.call_count, 0)
+
+    def test_pins_never_imports_the_scorer(self):
+        """I9a: the `pins` path derives without importing `blind_eval`."""
+        code = ("import sys; sys.path.insert(0, %r); import redaction_list_check as C, "
+                "replicate as R; C.derive_all(R, %r, [('5391906', '0.6.0')]); "
+                "print('blind_eval' in sys.modules, 'quality_outcomes' in sys.modules)"
+                % (str(HERE), str(REPO)))
+        out = subprocess.run([sys.executable, "-I", "-B", "-c", code], check=True,
+                             capture_output=True, text=True).stdout.split()
+        self.assertEqual(out, ["False", "False"])
+
+    def test_a_scorer_refusal_is_a_refusal(self):
+        """I9b: `blind_eval.Refused` exits 2 with its own message."""
+        code, _rep, _out, err = self.run_main(self.four() + ["a:p1"])
+        self.assertEqual(code, 2)
+        self.assertIn("refused: --replicate wants", err)
+        self.assertNotIn("unexpected", err)
 
 
 class UnitTests(unittest.TestCase):
