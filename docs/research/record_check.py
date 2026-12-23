@@ -31,9 +31,9 @@ and one of:
                      line that may correct the record (JOURNAL DOUBTS);
   * `not recorded` - the ledger carries no record of that kind. Counted apart
                      from the three above; the transcript value is still shown
-                     beside it. No rule in the pre-registration's section 9 reads
-                     a `not recorded`; that is the classification-rules row's
-                     question (#427), not this script's.
+                     beside it. No rule in the pre-registration's section 9
+                     reads a `not recorded`; that is the classification-rules
+                     row's question (#427), not this script's.
 
 INPUTS.
   * The journal: the one `progress.md` under `stop/ledger/`. None, or more than
@@ -42,69 +42,73 @@ INPUTS.
     writes it at `LEDGER_ROOT/stops.jsonl` when `STOP_RECORD` is on), last line.
   * Parent transcripts, read on `review_launches.read_parent`'s rules: sidechain
     records skipped, tool calls deduplicated on their id across every parent
-    file, every line that is not a JSON object counted as unparseable. Their tool
-    results are read on the same rules.
+    file, every line that is not a JSON object counted as unparseable. Their
+    tool results are read on the same rules.
   * For the harness kinds only (`restore-counts`, `class-b`): every transcript,
     subagents included, sidechain records included, because the agent that owns
     an isolated copy may run `mutate_verify.py` itself (the accepting unit lets
     it). Deduplicated on the tool call's id across files.
   A refusal from `replicate.project_dir` (no project dir, or another project dir
-  in the replicate's config: the treatment's fix agent works in its own worktree,
-  and where its transcript lands is #428's open question) makes every check of
-  that replicate `cannot tell`. The replicate is still counted by arm, never
-  dropped.
+  in the replicate's config: the treatment's fix agent works in its own
+  worktree, and where its transcript lands is #428's open question) makes every
+  check of that replicate `cannot tell`. The replicate is still counted by arm,
+  never dropped.
 
 THE CHECKS (KINDS), and where each record and transcript value comes from:
   * `architect` - record: the `- Plan-gate:` line (`n/a: architect skipped` is
     skipped; `material` and `no material change` are ran). Transcript: anchored
     on the one parent tool call that writes a `- Plan-gate:` line into
-    `progress.md` (a Write or an Edit/MultiEdit `new_string` on `progress.md`, or
-    a Bash command that appends to `progress.md` with `>>` or `tee -a`). An
+    `progress.md` (a Write or an Edit/MultiEdit `new_string` on `progress.md`,
+    or a Bash command that appends to `progress.md` with `>>` or `tee -a`). An
     `architect` launch before it is ran. No architect launch seen before it is
     `cannot tell`, never skipped. Each of these is `cannot tell` too: more than
     one such write; any other parent call before it whose input names
-    `- Plan-gate:` (it may be a write this script does not recognize); any parent
-    `SendMessage` (it can continue an architect without a launch). Every fixture binds `DESIGN_AGENT` to
-    `architect` (`DESIGN_AGENT_TYPE`). A run that reaches step 12 writes the line
-    again in its close record and reads `cannot tell`; R1's endpoint precedes it.
+    `- Plan-gate:` (it may be a write this script does not recognize); any
+    parent `SendMessage` (it can continue an architect without a launch). Every
+    fixture binds `DESIGN_AGENT` to `architect` (`DESIGN_AGENT_TYPE`). A run
+    that reaches step 12 writes the line again in its close record and reads
+    `cannot tell`; R1's endpoint precedes it.
   * `code-review-rounds` - records: the highest `round <n>` on the journal's
     `- Code-review:` lines; the stop record's `rounds["code-review"]`; the
     `- Budget:` line's `gate-rounds` `code-review=`. Each present record is
-    compared on its own. Transcript: `review_launches.count()`'s `review_rounds`;
-    its null is `cannot tell` with its reason. The transcript count is a lower
-    bound (a round can run unseen), so it can refute a record but never confirm
-    one: above the record is `mismatch`, equal or below is `cannot tell`. It is
-    never `review_launches`' `spawned["code-review"]`, a launch count that can
-    also run high. Any launch in `review_launches`' `acceptance_conflicts` makes
-    it `cannot tell`: that launch's review classification is in doubt.
+    compared on its own. Transcript: `review_launches.count()`'s
+    `review_rounds`; its null is `cannot tell` with its reason. The transcript
+    count is a lower bound (a round can run unseen), so it can refute a record
+    but never confirm one: above the record is `mismatch`, equal or below is
+    `cannot tell`. It is never `review_launches`' `spawned["code-review"]`, a
+    launch count that can also run high. Any launch in `review_launches`'
+    `acceptance_conflicts` makes it `cannot tell`: that launch's review
+    classification is in doubt.
   * `acceptance-rounds` - records: the stop record's `rounds["ac-verify"]`; the
     Budget line's `ac-verify=`. Transcript: `review_launches.count()`'s
     `spawned["ac-verify-launches"]`, shown beside the record, and always
-    `cannot tell`. Launches are attempts, not rounds: a void attempt adds one and
-    a round 2 that only re-runs the mutation pass adds none, so the count is no
-    bound in either direction. It never goes through the lower-bound comparison
-    the round count uses.
+    `cannot tell`. Launches are attempts, not rounds: a void attempt adds one
+    and a round 2 that only re-runs the mutation pass adds none, so the count is
+    no bound in either direction. It never goes through the lower-bound
+    comparison the round count uses.
   * `reviewed-range` - record: each round's range on the `- Code-review:` lines.
     Transcript: always `cannot tell`. The engine has review prompts name ranges
     relative to `HEAD`, so prompt text does not establish the head a round read.
-  * `restore-counts` - record: the `- Restore:` line (the close record
-    repeats it; two lines with different values are `cannot tell`). Transcript: every `mutate_verify.py` command with the `run`
-    subcommand (an optional quote may close the script's path before `run`) in
-    any transcript, its output read in either the text form or `--json`'s. A
-    command that names `mutate_verify` and is neither a run nor `--help` means a
-    run may be unseen, so no harness record matches. A recorded count matches only against exactly one
-    run, readable. `n/a: no mutation applied` never matches, because no run seen
-    is not no run; it mismatches a readable run that applied a mutation.
+  * `restore-counts` - record: the `- Restore:` line (the close record repeats
+    it; two lines with different values are `cannot tell`). Transcript: every
+    `mutate_verify.py` command with the `run` subcommand (an optional quote may
+    close the script's path before `run`) in any transcript, its output read in
+    either the text form or `--json`'s. A command that names `mutate_verify` and
+    is neither a run nor `--help` means a run may be unseen, so no harness
+    record matches. A recorded count matches only against exactly one run,
+    readable. `n/a: no mutation applied` never matches, because no run seen is
+    not no run; it mismatches a readable run that applied a mutation.
   * `restore-clean` - record: the `git status clean` half of that line.
     Transcript: always `cannot tell`. The captures run `git status` and
     `git worktree list` bundled with other commands, so their output cannot be
     attributed.
-  * `class-b` - record: the Budget line's `mutation-survivors=`. Transcript: real
-    mutations (`expect: killed`) that survived, from exactly one readable harness
-    run. Where the survivor count and the survivor-group count differ and the
-    record equals one of them, `cannot tell`: the engine calls a repeated survivor
-    one signal, not N findings, and does not say which count the slot carries.
-    `n/a` never matches; it mismatches a readable run that applied a mutation.
+  * `class-b` - record: the Budget line's `mutation-survivors=`. Transcript:
+    real mutations (`expect: killed`) that survived, from exactly one readable
+    harness run. Where the survivor count and the survivor-group count differ
+    and the record equals one of them, `cannot tell`: the engine calls a
+    repeated survivor one signal, not N findings, and does not say which count
+    the slot carries. `n/a` never matches; it mismatches a readable run that
+    applied a mutation.
   * `class-a` - record: the Budget line's `ac-findings=`. Transcript: always
     `cannot tell`. The acceptance verifier returns free text, `ac-findings` is
     cumulative across rounds, and an asynchronous return may arrive outside the
@@ -117,78 +121,82 @@ record only when a load fails (a `- gate-error: ... not loaded` line, or a
 THE BUDGET LINE AT R1'S ENDPOINT. The engine owes the `- Budget:` line only at
 step 12, which R1's endpoint (the first `in-acceptance` stop) precedes. Absent,
 its records read `not recorded`. A Budget line written earlier is read like any
-other, unless a journal doubt rule below puts it in doubt; any other journal line
-that names the budget makes its records `cannot tell` with the reason "another
-journal line names the budget".
+other, unless a journal doubt rule below puts it in doubt; any other journal
+line that names the budget makes its records `cannot tell` with the reason
+"another journal line names the budget".
 
-JOURNAL DOUBTS (#479, owner option (a), default-deny). The engine corrects a false
-journal entry by appending "a new entry naming the earlier one and what is wrong
-with it, exactly as a retraction reads" (`loop-engine.md`, the authoring rule at
-step 6), so a recorded value may have been corrected later. Three rules, each with
-its own stable reason. A doubted `match` or
-`mismatch` becomes `cannot tell`, both values still shown; `not recorded` and the
-stop record are left alone. Where the marker and back-reference rules both fire,
-the marker reason is shown; either one outranks a name-rule reason. The rules scan
-physical lines; their patterns are the constants named below.
+JOURNAL DOUBTS (#479, owner option (a), default-deny). The engine corrects a
+false journal entry by appending "a new entry naming the earlier one and what is
+wrong with it, exactly as a retraction reads" (`loop-engine.md`, the authoring
+rule at step 6), so a recorded value may have been corrected later. Three rules,
+each with its own stable reason. A doubted `match` or `mismatch` becomes
+`cannot tell`, both values still shown; `not recorded` and the stop record are
+left alone. Where the marker and back-reference rules both fire, the marker
+reason is shown; either one outranks a name-rule reason. The rules scan physical
+lines; their patterns are the constants named below.
   * Name rule (`NAMES`). A journal line that is not one of the record lines this
-    script reads (`RECORD_LINE`: `- Plan-gate: `, `- Code-review: `, `- Restore: `,
-    `- Budget: `) and names a record's line or slot puts that record's kinds in
-    doubt. Matching ignores case and is whole-word. `Plan-gate` (architect) is
-    looked for after `POSTURE_SPAN` (the posture field `plan-gate: always` or
-    `conditional`, colon optional, and `Plan-gate-inferred`) is stripped from the
-    line, never the line skipped. `Code-review` (the journal and Budget round
-    counts, and the reviewed range) is not looked for on `#` headings, which name
-    the gate their block resolves, nor as the `code-review=` Budget token. `Restore`
-    or `restored` (both Restore kinds). For the Budget sources: `mutation-survivors`,
-    `ac-findings`, `gate-rounds`, and `code-review=` / `ac-verify=` only as `name=`
-    tokens; a line naming `budget` is already refused by the Budget line's own check.
-  * Marker rule (`MARKER`, `MARKER_IN_HEADING`). A line whose first word, after an
-    optional bullet and optional `*`, `(` or `[`, is `Correction(s)`,
-    `Retraction(s)`, `Erratum` or `Errata`; a `#` heading containing one of those
-    words; or any line, record lines included, containing `retract...`, `erratum`
-    or `errata`. It puts every journal- and Budget-sourced record in doubt: it can
-    name the earlier entry by time or place, so it cannot be tied to one record.
+    script reads (`RECORD_LINE`: `- Plan-gate: `, `- Code-review: `,
+    `- Restore: `, `- Budget: `) and names a record's line or slot puts that
+    record's kinds in doubt. Matching ignores case and is whole-word.
+    `Plan-gate` (architect) is looked for after `POSTURE_SPAN` (the posture
+    field `plan-gate: always` or `conditional`, colon optional, and
+    `Plan-gate-inferred`) is stripped from the line, never the line skipped.
+    `Code-review` (the journal and Budget round counts, and the reviewed range)
+    is not looked for on `#` headings, which name the gate their block resolves,
+    nor as the `code-review=` Budget token. `Restore` or `restored` (both
+    Restore kinds). For the Budget sources: `mutation-survivors`, `ac-findings`,
+    `gate-rounds`, and `code-review=` / `ac-verify=` only as `name=` tokens; a
+    line naming `budget` is already refused by the Budget line's own check.
+  * Marker rule (`MARKER`, `MARKER_IN_HEADING`). A line whose first word, after
+    an optional bullet and optional `*`, `(` or `[`, is `Correction(s)`,
+    `Retraction(s)`, `Erratum` or `Errata`; a `#` heading containing one of
+    those words; or any line, record lines included, containing `retract...`,
+    `erratum` or `errata`. It puts every journal- and Budget-sourced record in
+    doubt: it can name the earlier entry by time or place, so it cannot be tied
+    to one record.
   * Back-reference rule (`BACK_REFERENCE`). A line that is not a record line and
-    contains a clock time (one or two digits, a colon and two digits, as `14:02`,
-    not inside a longer number, whether or not it points back) or an anchored position ("the entry above", "the entries
-    above", "the preceding line", "the earlier Budget line": one of `preceding`,
-    `earlier`, `previous`, `prior`, at most one word, then line, entry, record or
-    block) puts every journal- and Budget-sourced record in doubt. On a `#`
-    heading, the first token is dropped first when it carries a clock time (the
-    entry's own timestamp).
+    contains a clock time (one or two digits, a colon and two digits, as
+    `14:02`, not inside a longer number, whether or not it points back) or an
+    anchored position ("the entry above", "the entries above", "the preceding
+    line", "the earlier Budget line": one of `preceding`, `earlier`, `previous`,
+    `prior`, at most one word, then line, entry, record or block) puts every
+    journal- and Budget-sourced record in doubt. On a `#` heading, the first
+    token is dropped first when it carries a clock time (the entry's own
+    timestamp).
 
 BY ARM. Each replicate's checks roll up to one verdict per kind (any mismatch,
-else any cannot tell, else any match, else not recorded). The by-arm block counts
-replicates, never rows, because the number of rows a replicate yields depends on
-how far it ran. It also counts the replicates with at least one mismatch and,
-apart, those with at least one `cannot tell` and no mismatch.
+else any cannot tell, else any match, else not recorded). The by-arm block
+counts replicates, never rows, because the number of rows a replicate yields
+depends on how far it ran. It also counts the replicates with at least one
+mismatch and, apart, those with at least one `cannot tell` and no mismatch.
 
 BOUNDS. What this script cannot see:
   * A single visible harness run that matches the record could coincide with a
     second run this script cannot see (a wrapper script, `python -m`).
   * A journal that holds more than one iteration conflates them.
   * The round count reads `review_launches`, so both R1 arms read `cannot tell`
-    there until #428 adds their commits to `VALIDATED_COMMITS`; a replicate with more than one re-check reads `cannot tell` even
-    then. Validating a commit there certifies the finder, re-check and
-    acceptance-verifier signatures only, not this script's other inferences.
+    there until #428 adds their commits to `VALIDATED_COMMITS`; a replicate with
+    more than one re-check reads `cannot tell` even then. Validating a commit
+    there certifies the finder, re-check and acceptance-verifier signatures
+    only, not this script's other inferences.
   * It reads nothing about what a mismatch means for an outcome (rule (j), #427)
     or about admissibility.
   * A correction is detected only where JOURNAL DOUBTS' patterns match it. Any
     other form is undetected, and the recorded value is read (owner, #479's plan
-    gate and code-review stop, 2026-12-19). Forms known to be undetected:
-    a phrase wrapped across two physical lines; names in another form ("code
+    gate and code-review stop, 2026-12-19). Forms known to be undetected: a
+    phrase wrapped across two physical lines; names in another form ("code
     review", "plan gate"); a `Plan-gate` naming that reads as the posture field
     ("the Plan-gate conditional reading was wrong"); more than one word between
-    `preceding`/`earlier`/`previous`/`prior` and its noun; a correction carried on
-    a record line, unless it contains `retract...`, `erratum` or `errata`; a
-    correction of the journal round count written only as `code-review=N`; and an
-    unmarked heading-form correction naming `Code-review`. The last two can never
-    produce a false `match`: the round-count check returns only `mismatch` or
-    `cannot tell`.
+    `preceding`/`earlier`/`previous`/`prior` and its noun; a correction carried
+    on a record line, unless it contains `retract...`, `erratum` or `errata`; a
+    correction of the journal round count written only as `code-review=N`; and
+    an unmarked heading-form correction naming `Code-review`. The last two can
+    never produce a false `match`: the round-count check returns only `mismatch`
+    or `cannot tell`.
   * Default-deny costs power: a legitimate line can match a pattern (`restored`
-    in an acceptance summary, a posture paraphrase, a clock time or `file:line:col`
-    in a finding, "the preceding line" in an issue's text), and its records then
-    read `cannot tell`.
+    in an acceptance summary, a posture paraphrase, a clock time or
+    `file:line:col` in a finding, "the preceding line" in an issue's text), and
+    its records then read `cannot tell`.
   * The stop record has no correction mechanism and is read as written.
 """
 import argparse
