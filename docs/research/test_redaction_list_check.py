@@ -23,6 +23,8 @@ sys.path.insert(0, str(HERE))
 import redaction_list_check as C  # noqa: E402
 import replicate as R  # noqa: E402
 
+REAL_HARNESS_MATCHES = C.harness_matches     # CapturesTests stubs it in setUp
+
 REPO = HERE.parent.parent
 HARNESS_FILES = ("replicate.py", "stratum.py", "tree_cost.py", "engine_cost.py",
                  "redaction_list_check.py")
@@ -735,6 +737,70 @@ class CapturesTests(unittest.TestCase):
         self.assertEqual(rep["prefix_missing"], [{"term": "f" * 64, "prefix": "f" * 7}])
         self.assertIn("NO 7-CHARACTER FORM", out)
 
+    # --- guards added for the acceptance gate's Class B survivors -------------------
+
+    def test_a_list_item_is_read_with_its_own_ids(self):
+        """A list item, like a plain value, is judged with only its own
+        replicate's ids replaced: another replicate's id (`288`, a branch tail)
+        inside it does not hide it."""
+        branches = {"c-r1": "refs/heads/issue/288"}
+        specs = []
+        for arm in ("c", "t"):
+            for i in (1, 2):
+                rid = "%s-r%d" % (arm, i)
+                e = self.env(arm, rid, pl=["fe1f2886" if arm == "c" else "cdc942d6"])
+                specs.append(self.capture(arm, rid, e, branch=branches.get(
+                    rid, "refs/heads/feature/%(rid)s")))
+        _code, rep, _out, _ = self.run_main(specs)
+        self.assertIn({"pick": "p1", "leaf": "pl[*]", "arm": "c", "term": "fe1f2886"},
+                      rep["missing"])
+
+    def test_not_present_is_read_from_the_innermost_list(self):
+        """A replicate that carries the outer list but not the inner one is no
+        evidence about the inner list's items, so the arm does not vary."""
+        def edit(arm, rid, e):
+            e["a"] = [{"z": 1}] if rid == "c-r2" else [{"b": ["v"]}]
+        code, rep, out, err = self.run_main(self.four(edit), self.leak(REGISTERED))
+        self.assertNotIn("a[*].b[*]", self.kept(rep), out + err)
+
+    def test_an_empty_list_is_a_leaf(self):
+        def edit(arm, rid, e):
+            if arm == "c":
+                e["x"] = []
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertIn({"pick": "p1", "leaf": "x", "arm": "c", "value": {"empty": "list"}},
+                      rep["not_a_string"])
+
+    def test_a_forty_hex_term_without_its_short_form_fails(self):
+        _code, rep, _out, _ = self.run_main(self.four(), self.leak(REGISTERED + ["e" * 40]))
+        self.assertEqual(rep["prefix_missing"], [{"term": "e" * 40, "prefix": "e" * 7}])
+
+    def test_two_harness_commits_refuse(self):
+        """The real `harness_matches` is reached with every recorded commit,
+        not the first one only."""
+        def edit(arm, rid, e):
+            if arm == "t":
+                e["harness_commit"] = "d" * 40
+        with mock.patch.object(C, "harness_matches", REAL_HARNESS_MATCHES):
+            code, rep, _out, err = self.run_main(self.four(edit))
+        self.assertEqual((code, rep), (2, None))
+        self.assertIn("runs only when they record one", err)
+
+    def test_tree_clean_reads_the_research_directory(self):
+        real = C.git
+
+        def fake(repo, *args, **kw):
+            if "status" in args:
+                return " M docs/research/notes.md\n" if self.dirty else ""
+            return real(repo, *args, **kw)
+        for dirty in (True, False):
+            with self.subTest(dirty=dirty):
+                self.dirty = dirty
+                with mock.patch.object(C, "git", fake):
+                    _code, rep, out, _ = self.run_main(self.four(tag="d%d" % dirty))
+                self.assertIs(rep["checker"]["tree_clean"], not dirty)
+                self.assertEqual("(docs/research dirty)" in out, dirty)
+
     # --- the report ---------------------------------------------------------------
 
     def test_the_report_records_its_provenance(self):
@@ -819,6 +885,7 @@ class CapturesTests(unittest.TestCase):
         for i, (name, body, msg) in enumerate((
                 ("not an object", "[1]", "is not a JSON object"),
                 ("no replicate id", "{}", "names no replicate id"),
+                ("an empty replicate id", '{"replicate": ""}', "names no replicate id"),
                 ("NaN", '{"replicate": "x", "a": NaN}', "non-JSON constant"),
                 ("an infinite number", '{"replicate": "x", "a": 1e999}', "non-finite number"),
                 ("not JSON", "{", "unreadable"))):
