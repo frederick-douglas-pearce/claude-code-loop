@@ -689,6 +689,31 @@ class CapturesTests(unittest.TestCase):
                            "after_redaction": {"c": ["-out-ctl-{replicate-id}-work"],
                                                "t": ["-out-trt-{replicate-id}-work"]}}])
 
+    def test_a_varying_arm_s_carriers_must_read_the_same_after_redaction(self):
+        """N1: the placeholder rule reads every carrier, a varying arm's
+        included; arm t varies, so only its carriers show the residue."""
+        def edit(arm, rid, e):
+            e["slug2"] = ("-out-%s-work" % rid) if arm == "c" else \
+                ("-out-%s-%sz" % (rid, rid[-1] * 3))
+        code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual(code, 1)
+        self.assertEqual(rep["unequal_after_redaction"], [
+            {"pick": "p1", "leaf": "slug2",
+             "after_redaction": {"c": ["-out-{replicate-id}-work"],
+                                 "t": ["-out-{replicate-id}-111z",
+                                       "-out-{replicate-id}-222z"]}}])
+
+    def test_a_carrier_without_the_placeholder_value_fails(self):
+        """N1: a replicate carrying the list without the item (not present)
+        cannot read the same as the arm that has it."""
+        def edit(arm, rid, e):
+            e["requires"] = ["uv", "ctl-%s" % rid] if arm == "c" else ["uv"]
+        code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual(code, 1)
+        self.assertEqual(rep["unequal_after_redaction"], [
+            {"pick": "p1", "leaf": "requires[*]",
+             "after_redaction": {"c": ["ctl-{replicate-id}"], "t": None}}])
+
     def test_a_placeholder_value_in_one_arm_only_fails(self):
         def edit(arm, rid, e):
             if arm == "t":
@@ -910,6 +935,7 @@ class HarnessMatchTests(unittest.TestCase):
         finally:
             t.doCleanups()
             t.tearDown()
+
 
 class UnitTests(unittest.TestCase):
     def test_parse_pin(self):

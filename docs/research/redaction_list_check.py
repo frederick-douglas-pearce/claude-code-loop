@@ -525,10 +525,9 @@ def own_values(r, key, union):
 
 def kept_leaves(arms, rows, union):
     """-> [(pick, key, readings, cells)] for every leaf not on OUTCOME_LEAVES
-    that is judged: some arm reads as values there. An arm varies at a leaf when two replicates carrying it
-    disagree after every replicate's ids are replaced; a varying arm is not
-    judged there, and only that arm. A leaf is left unjudged only when no arm
-    varies and every arm reads the same (or no arm carries it)."""
+    that is judged: some arm reads as values there. An arm varies at a leaf
+    when two replicates carrying it disagree after every replicate's ids are
+    replaced; a varying arm is not judged there, and only that arm."""
     out = []
     for pick in sorted({r["pick"] for r in rows}):
         cells = {arm: [r for r in rows if r["pick"] == pick and r["arm"] == arm]
