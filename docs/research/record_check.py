@@ -22,7 +22,17 @@ condition on behavior after treatment.
 
 VERDICTS. Each check reports the recorded value, the value the transcript shows,
 and one of:
-  * `match`        - established by a positive comparison, and only that way;
+  * `match`        - established by a positive comparison, and only that way.
+                     Only three records can ever `match`, and only by a positive
+                     comparison: architect `ran`; `- Restore:` counts or a
+                     `finding`, against exactly one readable `mutate_verify.py`
+                     run with nothing noted beside it; and a Class B count,
+                     against the same. Every other record never matches, so its
+                     `match` count is zero by construction. Some can still read
+                     `mismatch`: the code-review round count (the transcript
+                     count is a lower bound), an architect `skipped` (no launch
+                     seen is not no launch), and `n/a` against a run that
+                     applied a mutation;
   * `mismatch`     - the transcript positively shows something else;
   * `cannot tell`  - anything else, with a reason. Default-deny: an unparseable
                      transcript line, an unreadable record, a shape this script
@@ -175,10 +185,13 @@ BOUNDS. What this script cannot see:
     second run this script cannot see (a wrapper script, `python -m`).
   * A journal that holds more than one iteration conflates them.
   * The round count reads `review_launches`, so both R1 arms read `cannot tell`
-    there until #428 adds their commits to `VALIDATED_COMMITS`; a replicate with
-    more than one re-check reads `cannot tell` even then. Validating a commit
-    there certifies the finder, re-check and acceptance-verifier signatures
-    only, not this script's other inferences.
+    there until #428 adds their commits to `VALIDATED_COMMITS`. Even then the
+    round count never reads `match`: a transcript count above the record is
+    `mismatch`, and anything else is `cannot tell` (for example a count equal to
+    or below the record, more than one re-check, or a launch in
+    `acceptance_conflicts`). Validating a commit there certifies the finder,
+    re-check and acceptance-verifier signatures only, not this script's other
+    inferences.
   * It reads nothing about what a mismatch means for an outcome (rule (j), #427)
     or about admissibility.
   * A correction is detected only where JOURNAL DOUBTS' patterns match it. Any
