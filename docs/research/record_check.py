@@ -22,13 +22,13 @@ condition on behavior after treatment.
 
 VERDICTS. Each check reports the recorded value, the value the transcript shows,
 and one of:
-  * `match`        - established by a positive comparison, and only that way.
-                     Only three records can ever `match`, and only by a positive
-                     comparison: architect `ran`; `- Restore:` counts or a
-                     `finding`, against exactly one readable `mutate_verify.py`
-                     run with nothing noted beside it; and a Class B count,
-                     against the same. Every other record never matches, so its
-                     `match` count is zero by construction. Some can still read
+  * `match`        - established by a positive comparison. Only three records
+                     can ever `match`, and only by a positive comparison:
+                     architect `ran`; `- Restore:` counts or a `finding`,
+                     against exactly one readable `mutate_verify.py` run with
+                     nothing noted beside it; and a Class B count, against the
+                     same. Every other record never matches, so its `match`
+                     count is zero by construction. Some can still read
                      `mismatch`: the code-review round count (the transcript
                      count is a lower bound), an architect `skipped` (no launch
                      seen is not no launch), and `n/a` against a run that
@@ -106,8 +106,10 @@ THE CHECKS (KINDS), and where each record and transcript value comes from:
     either the text form or `--json`'s. A command that names `mutate_verify` and
     is neither a run nor `--help` means a run may be unseen, so no harness
     record matches. A recorded count matches only against exactly one run,
-    readable. `n/a: no mutation applied` never matches, because no run seen is
-    not no run; it mismatches a readable run that applied a mutation.
+    readable. A `finding` record matches only against the same, when that run's
+    applied and restored counts differ. `n/a: no mutation applied` never
+    matches, because no run seen is not no run; it mismatches a readable run
+    that applied a mutation.
   * `restore-clean` - record: the `git status clean` half of that line.
     Transcript: always `cannot tell`. The captures run `git status` and
     `git worktree list` bundled with other commands, so their output cannot be
@@ -186,12 +188,9 @@ BOUNDS. What this script cannot see:
   * A journal that holds more than one iteration conflates them.
   * The round count reads `review_launches`, so both R1 arms read `cannot tell`
     there until #428 adds their commits to `VALIDATED_COMMITS`. Even then the
-    round count never reads `match`: a transcript count above the record is
-    `mismatch`, and anything else is `cannot tell` (for example a count equal to
-    or below the record, more than one re-check, or a launch in
-    `acceptance_conflicts`). Validating a commit there certifies the finder,
-    re-check and acceptance-verifier signatures only, not this script's other
-    inferences.
+    round count never reads `match`. Validating a commit there certifies the
+    finder, re-check and acceptance-verifier signatures only, not this script's
+    other inferences.
   * It reads nothing about what a mismatch means for an outcome (rule (j), #427)
     or about admissibility.
   * A correction is detected only where JOURNAL DOUBTS' patterns match it. Any

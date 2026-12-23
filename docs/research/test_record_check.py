@@ -499,7 +499,8 @@ class Restore(Base):
 
     def test_finding_with_a_note_beside_a_disagreeing_run_cannot_tell(self):
         # The one readable run's counts disagree, so alone it would match; the
-        # line-continued second run is noted, so it is not the only run seen.
+        # line-continued second run is noted, not read as a run, so it may not
+        # be the only run.
         self.journal("- Restore: finding — x.py still mutated")
         self.parent(*flat(harness(10, "h1", out=TEXT_REPORT.replace("restored: 7",
                                                                      "restored: 6")),
