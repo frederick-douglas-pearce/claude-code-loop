@@ -497,6 +497,20 @@ class Restore(Base):
         self.parent(*harness(10, "h1"))
         self.assertEqual(self.one("restore-counts")["verdict"], "cannot tell")
 
+    def test_finding_with_a_note_beside_a_disagreeing_run_cannot_tell(self):
+        # The one readable run's counts disagree, so alone it would match; the
+        # line-continued second run is noted, not read as a run, so it may not
+        # be the only run.
+        self.journal("- Restore: finding — x.py still mutated")
+        self.parent(*flat(harness(10, "h1", out=TEXT_REPORT.replace("restored: 7",
+                                                                     "restored: 6")),
+                          bash(20, "h2", 'python3 "$P/tools/mutate_verify.py" \\\n run --spec s',
+                               TEXT_REPORT)))
+        c = self.one("restore-counts")
+        self.assertEqual(c["verdict"], "cannot tell")
+        self.assertIn("does not read", c["reason"])
+        self.assertEqual(self.one("restore-clean")["verdict"], "not recorded")
+
     def test_clean_half_is_fixed_cannot_tell(self):
         self.journal(REC)
         self.parent(*flat(harness(10, "h1"), bash(20, "s1", "git status --porcelain", ""),
