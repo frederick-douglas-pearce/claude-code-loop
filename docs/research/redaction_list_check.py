@@ -60,9 +60,9 @@ every replicate of an arm and differs between the arms, judged within each pick.
     is a leaf of its own (`stop_record_unit.kinds[*]`). A replicate that
     carries the list but not the value reads as not present there. An empty
     object or list is a leaf of its own. Outside any list, a replicate that
-    holds a path as a non-empty object or list reads as not present there
-    when another replicate of its arm holds an empty one, so that arm varies
-    there.
+    holds a path as a non-empty object or list, of either kind, reads as not
+    present there when another replicate of its arm and pick holds an empty
+    object or list, so that arm varies there.
   * The ids of a replicate are the terms `relabel` adds
     (`blind_eval.replicate_ids`). An arm varies at a leaf when two of its
     replicates that carry it differ once every replicate's ids, longest first,
@@ -338,7 +338,8 @@ class Tok:
 LIST = Tok("[*]")          # a list level in a path; position never counts
 EMPTY_OBJECT, EMPTY_LIST = Tok("{}"), Tok("[]")
 ABSENT = Tok("absent")     # no replicate of the arm carries the leaf
-NOT_PRESENT = Tok("not present")   # carries the item's list, not the item
+NOT_PRESENT = Tok("not present")   # carries the item's list, not the item; or, outside
+                                   # any list, a non-empty container beside an empty one
 VARIES = Tok("varies")     # two carriers of the arm disagree
 MISSING = Tok("missing")   # this replicate does not carry the leaf
 

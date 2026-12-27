@@ -141,7 +141,7 @@ the `ba` agent's and awaits the owner.
   - architect review issuecomment-7944972563 (B3, B4);
   - the owner's ruling at the slice B plan gate, 2026-12-22;
   - the architect's scope ruling issuecomment-7946135980 (the restated rule: union of ids, per-arm variation, position never counts, empty-id refusal), approved by the owner on 2026-12-22 ("approve as recommended").
-  Also #495: the architect's ruling issuecomment-8108040891 (an empty object or list outside any list, decided per arm and pick, of either kind), approved by the owner at the plan gate on 2026-12-26. And `docs/research/r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); `docs/research/redaction_list_check.py` (docstring, MODE `captures`; `kept_leaves`, `judge`); `docs/research/blind_eval.py` (`replicate_ids`, `leak_check`).
+  Also #495: the architect's ruling issuecomment-8108040891 (an empty object or list outside any list, decided per arm and pick, of either kind), approved by the owner at the plan gate on 2026-12-26. And `docs/research/r1-preregistration.md` section 2 (*Redaction list and lever-stop pattern* row); `docs/research/redaction_list_check.py` (docstring, MODE `captures`; `reading`, `kept_leaves`, `judge`); `docs/research/blind_eval.py` (`replicate_ids`, `leak_check`).
 - **Not:**
   - Not every value that differs between two runs. A value that two runs of one version record differently (a timestamp) identifies no version and is not checked for that version.
   - Not an outcome leaf, even one that differs by version.

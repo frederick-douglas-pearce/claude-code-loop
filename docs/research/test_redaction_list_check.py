@@ -626,7 +626,7 @@ class CapturesTests(unittest.TestCase):
         """The issue's scenario: c-r1 holds `errors` empty, c-r2 non-empty.
         c-r2 reads not present there, so c varies; t does not carry it."""
         def edit(arm, rid, e):
-            e["errors"] = {"c-r1": [], "c-r2": ["audit: x"]}.get(rid, ["audit: y"])
+            e["errors"] = {"c-r1": [], "c-r2": ["audit: x"]}.get(rid[-4:], ["audit: y"])
         _code, rep, _out, _ = self.run_main(self.four(edit))
         self.assertEqual(rep["not_a_string"], [])
         self.assertNotIn("errors", self.kept(rep))
