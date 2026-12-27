@@ -339,7 +339,7 @@ LIST = Tok("[*]")          # a list level in a path; position never counts
 EMPTY_OBJECT, EMPTY_LIST = Tok("{}"), Tok("[]")
 ABSENT = Tok("absent")     # no replicate of the arm carries the leaf
 NOT_PRESENT = Tok("not present")   # carries the item's list, not the item; or, outside
-                                   # any list, a non-empty container beside an empty one
+                                   # any list, a non-empty container beside an empty one in its arm and pick
 VARIES = Tok("varies")     # two carriers of the arm disagree
 MISSING = Tok("missing")   # this replicate does not carry the leaf
 
