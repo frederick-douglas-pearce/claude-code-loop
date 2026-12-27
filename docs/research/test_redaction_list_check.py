@@ -617,6 +617,72 @@ class CapturesTests(unittest.TestCase):
                          [{"pick": "p1", "leaf": "errors[*]", "arm": "t", "term": "audit: b"}])
         self.assertEqual([k["readings"] for k in rep["kept"] if k["leaf"] == "errors[*]"],
                          [{"c": {"not_present": True}, "t": ["audit: b"]}])
+        # c-r2's `[]` beside c-r1's non-empty list: c varies at `errors` (#495).
+        self.assertNotIn("errors", self.kept(rep))
+
+    # --- an empty container outside any list (#495) ---------------------------
+
+    def test_an_empty_container_beside_a_non_empty_one_is_not_judged(self):
+        """The issue's scenario: c-r1 holds `errors` empty, c-r2 non-empty.
+        c-r2 reads not present there, so c varies; t does not carry it."""
+        def edit(arm, rid, e):
+            e["errors"] = {"c-r1": [], "c-r2": ["audit: x"]}.get(rid[-4:], ["audit: y"])
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual(rep["not_a_string"], [])
+        self.assertNotIn("errors", self.kept(rep))
+        code, rep, out, err = self.run_main(self.four(edit, tag="b"),
+                                            self.leak(REGISTERED + ["audit: y"]))
+        self.assertEqual((code, rep["result"]), (0, "pass"), out + err)
+
+    def test_emptiness_that_differs_between_arms_still_fails(self):
+        def edit(arm, rid, e):
+            e["errors"] = [] if arm == "c" else ["audit: y"]
+        code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertEqual(code, 1)
+        self.assertIn({"pick": "p1", "leaf": "errors", "arm": "c", "value": {"empty": "list"}},
+                      rep["not_a_string"])
+        self.assertEqual([k["readings"] for k in rep["kept"] if k["leaf"] == "errors"],
+                         [{"c": [{"empty": "list"}], "t": {"absent": True}}])
+
+    def test_a_scalar_beside_a_container_is_still_judged(self):
+        """Only an empty marker in the same arm makes a container read not
+        present: c's scalar is judged beside c-r2's object, whether t holds a
+        scalar or an empty object there."""
+        for tag, t_value in (("a", "s2"), ("b", {})):
+            def edit(arm, rid, e):
+                e["z"] = {"c-r1": "s", "c-r2": {"k": "s"}}.get(rid[-4:], t_value)
+            _code, rep, _out, _ = self.run_main(self.four(edit, tag=tag))
+            self.assertIn({"pick": "p1", "leaf": "z", "arm": "c", "term": "s"}, rep["missing"],
+                          t_value)
+
+    def test_an_empty_stop_capture_files_beside_a_full_one_is_not_judged(self):
+        """The reachable trigger: every capture part failed in c-r1. The
+        path's children are outcome leaves; the path itself is not."""
+        def edit(arm, rid, e):
+            e["stop_capture"]["files"] = {} if rid == "c-r1" else {"diff": "d-%s" % rid}
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertNotIn("stop_capture.files", self.kept(rep))
+        self.assertEqual(rep["not_a_string"], [])
+
+    def test_a_replicate_without_the_path_is_still_no_evidence(self):
+        """B4: c-r2 carries no `files` at all, so it is no evidence and c's
+        empty object is judged."""
+        def edit(arm, rid, e):
+            if rid == "c-r1":
+                e["stop_capture"]["files"] = {}
+            elif arm == "t":
+                e["stop_capture"]["files"] = {"diff": "d-%s" % rid}
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertIn({"pick": "p1", "leaf": "stop_capture.files", "arm": "c",
+                       "value": {"empty": "object"}}, rep["not_a_string"])
+
+    def test_a_container_of_the_other_kind_also_reads_not_present(self):
+        def edit(arm, rid, e):
+            if arm == "c":
+                e["x"] = {} if rid == "c-r1" else [1]
+        _code, rep, _out, _ = self.run_main(self.four(edit))
+        self.assertNotIn("x", self.kept(rep))
+        self.assertNotIn("x", {m["leaf"] for m in rep["not_a_string"]})
 
     def test_an_id_inside_a_value_does_not_hide_it(self):
         """correctness-3 and robustness-1: a short id of one replicate (the

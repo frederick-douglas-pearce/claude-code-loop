@@ -59,7 +59,10 @@ every replicate of an arm and differs between the arms, judged within each pick.
     any list: a list level is written `[*]`, and each distinct value under it
     is a leaf of its own (`stop_record_unit.kinds[*]`). A replicate that
     carries the list but not the value reads as not present there. An empty
-    object or list is a leaf of its own.
+    object or list is a leaf of its own. Outside any list, a replicate that
+    holds a path as a non-empty object or list, of either kind, reads as not
+    present there when another replicate of its arm and pick holds an empty
+    object or list, so that arm varies there.
   * The ids of a replicate are the terms `relabel` adds
     (`blind_eval.replicate_ids`). An arm varies at a leaf when two of its
     replicates that carry it differ once every replicate's ids, longest first,
@@ -335,7 +338,8 @@ class Tok:
 LIST = Tok("[*]")          # a list level in a path; position never counts
 EMPTY_OBJECT, EMPTY_LIST = Tok("{}"), Tok("[]")
 ABSENT = Tok("absent")     # no replicate of the arm carries the leaf
-NOT_PRESENT = Tok("not present")   # carries the item's list, not the item
+NOT_PRESENT = Tok("not present")   # carries the item's list, not the item; or, outside
+                                   # any list, a non-empty container beside an empty one in its arm and pick
 VARIES = Tok("varies")     # two carriers of the arm disagree
 MISSING = Tok("missing")   # this replicate does not carry the leaf
 
@@ -400,13 +404,14 @@ def replacer(ids):
 
 
 def flatten(env):
-    """`environment.json` -> (plain, members, lists). A leaf under no list is
-    plain: {path: value}. A leaf under a list is a member: {path: [values]},
-    the list levels written LIST, so position never counts. `lists` holds the
-    path of every list the file carries, empty ones included. An empty object
-    or list is a leaf of its own. Keys and values are as written: nothing is
-    normalized here."""
-    plain, members, lists = {}, {}, set()
+    """`environment.json` -> (plain, members, lists, containers). A leaf under
+    no list is plain: {path: value}. A leaf under a list is a member: {path:
+    [values]}, the list levels written LIST, so position never counts. `lists`
+    holds the path of every list the file carries, empty ones included.
+    `containers` holds the path of every non-empty object or list. An empty
+    object or list is a leaf of its own. Keys and values are as written:
+    nothing is normalized here."""
+    plain, members, lists, containers = {}, {}, set(), set()
 
     def record(path, v):
         if LIST in path:
@@ -418,19 +423,23 @@ def flatten(env):
         if isinstance(o, dict):
             if not o:
                 record(path, EMPTY_OBJECT)
+            else:
+                containers.add(path)
             for k, v in o.items():
                 walk(v, path + (k,))
         elif isinstance(o, list):
             lists.add(path)
             if not o:
                 record(path, EMPTY_LIST)
+            else:
+                containers.add(path)
             for x in o:
                 walk(x, path + (LIST,))
         else:
             record(path, o)
 
     walk(env, ())
-    return plain, members, lists
+    return plain, members, lists, containers
 
 
 def read_env(capture):
@@ -489,7 +498,7 @@ def load_replicates(specs):
     union = replacer([i for r in rows for i in r["replicate_ids"]])
     for r in rows:
         r["own"] = replacer(r["replicate_ids"])
-        r["plain"], r["members"], r["lists"] = flatten(r["env"])
+        r["plain"], r["members"], r["lists"], r["containers"] = flatten(r["env"])
     return arms, rows, union
 
 
@@ -514,6 +523,20 @@ def reading_u(r, key, union):
     return NOT_PRESENT if inner in r["lists"] else MISSING
 
 
+def reading(r, key, union, cell):
+    """`reading_u` within the replicate's arm cell (its arm and pick): outside
+    any list, a replicate that holds the path as a non-empty object or list,
+    of either kind, reads NOT_PRESENT there when another replicate of the cell
+    holds an empty one. Otherwise as `reading_u`."""
+    u = reading_u(r, key, union)
+    path, item = key
+    if (u is MISSING and item is None and path in r["containers"]
+            and any(o["plain"].get(path) is EMPTY_OBJECT or o["plain"].get(path) is EMPTY_LIST
+                    for o in cell)):
+        return NOT_PRESENT
+    return u
+
+
 def own_values(r, key, union):
     """One replicate's values of a leaf with only its own ids replaced:
     what `relabel` sees of it."""
@@ -536,7 +559,7 @@ def kept_leaves(arms, rows, union):
         for key in sorted((k for k in keys if k[0] not in OUTCOME_PATHS), key=repr):
             readings = {}
             for arm, cell in cells.items():
-                rs = [(r, reading_u(r, key, union)) for r in cell]
+                rs = [(r, reading(r, key, union, cell)) for r in cell]
                 carried = [(r, u) for r, u in rs if u is not MISSING]
                 us = {u if isinstance(u, str) else u.text for _r, u in carried}
                 if len(us) > 1:
@@ -593,12 +616,12 @@ def judge(kept, terms, lever_stop, union):
             for arm, cell in cells.items():
                 seen, carriers = set(), 0
                 for r in cell:
-                    if reading_u(r, key, union) is MISSING:
+                    if reading(r, key, union, cell) is MISSING:
                         continue                  # B4: a non-carrier is no evidence
                     carriers += 1
                     vals = own_values(r, key, union)
                     if not vals or not all(isinstance(v, str) for v in vals):
-                        ok = False                # carries the list, not the item
+                        ok = False                # not present there, or not a string
                     seen.update(redacted(v) for v in vals if isinstance(v, str))
                 if not carriers:
                     ok = False                    # an arm that does not carry it
