@@ -980,7 +980,20 @@ describes direction; it deliberately does not restate what is in each milestone.
   ([#271](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/271)) found the bill
   is driven by turns, and the largest lever on turns is the review round that exists because the
   previous round's fix introduced a new defect. v0.4.0 and v0.5.0 shipped the review's deletions
-  unmeasured. Next comes a paired benchmark, and then the levers that act on rounds.
+  unmeasured. The paired benchmark that measures a lever is built
+  ([#332](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/332)). Its first
+  experiment, R1 ([#288](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/288)),
+  tests the first lever on rounds: review fixes applied by a fresh agent, under a ceiling on review
+  rounds. Its pre-registration is being completed
+  ([#424](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/424)), and R1 reaches
+  consumers only after it is measured against that pre-registration.
+- **Model and effort, measured.** `MODEL_TIERS` (v0.6.0) is the first phase of the model-tiers
+  epic ([#308](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/308)); measured
+  per-role presets and a bring-your-own-models profile come next. A separate epic
+  ([#410](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/410)) measures what
+  you get from `/model` and `/effort` alone, on closed issues of different complexity. Only if the
+  differences beat run-to-run noise, and the experiment finds a best choice for some kind of work,
+  does it become an opt-in plugin that runs the same experiment on your own issues.
 - **Cost attribution per iteration.** Recording session IDs in the journal
   ([#234](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/234)) would let an
   iteration's token usage be tied to its PR.
@@ -1005,9 +1018,11 @@ describes direction; it deliberately does not restate what is in each milestone.
   ([#37](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/37)), and whether the
   engine gets a semantic eval harness
   ([#69](https://github.com/frederick-douglas-pearce/claude-code-loop/issues/69)).
-- **Toward stable.** The status block says why this is not yet called stable, and porting to
-  repos unlike the ones above is what surfaces the rough edges — which is where you come in. If you
-  try it, findings are welcome in the
+- **Toward stable.** The status block says why this is not yet called stable, and the
+  [v1.0.0 milestone](https://github.com/frederick-douglas-pearce/claude-code-loop/milestone/11)
+  says what stable will mean: the config vocabulary frozen and reviewed, R1 measured, and a
+  measured cost per issue, among other things. Porting to repos unlike the ones above is what
+  surfaces the rough edges — which is where you come in. If you try it, findings are welcome in the
   [tracker](https://github.com/frederick-douglas-pearce/claude-code-loop/issues). A slimmer
   consumer-facing README is also deferred (see *Layout*).
 
