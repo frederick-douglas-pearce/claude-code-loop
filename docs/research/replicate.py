@@ -1309,6 +1309,13 @@ def _body(lines, i):
     return "\n".join(body)
 
 
+def _raw_section(lines, i):
+    """-> the text after heading line `i`, up to the next `## ` line or the end,
+    exactly as in the file: trailing blank lines and the final newline kept."""
+    j = next((k for k in range(i + 1, len(lines)) if lines[k].startswith("## ")), len(lines))
+    return "\n".join(lines[i + 1:j]) + ("\n" if j < len(lines) else "")
+
+
 def material_plan_gate(rec, reason, live, delta, plan, answered):
     """-> (True, evidence) or (False, why): whether a stop gets the
     material-plan-gate answer (#503). `delta` is `AppendLog.next_suffix()` on
@@ -1318,12 +1325,12 @@ def material_plan_gate(rec, reason, live, delta, plan, answered):
     anything unreadable, and any shape not named here, is False.
 
     The qualifying line is matched narrowly and the disqualifying ones broadly:
-    `Plan-gate:` may occur exactly once in the delta, on a line that is the
+    `Plan-gate:` must occur exactly once in the delta, on a line that is the
     material spelling with no `pre-image` in its parenthetical; any line
     containing `gate-error:` refuses. The plan must hold the frozen and the live
     Approach blocks once each, and their bodies (headings and trailing blank
     lines excluded) must differ; it may hold at most one Risks heading, whose
-    whole body is recorded. This checks presence and difference, never
+    section is recorded raw (`_raw_section`): uncut, trailing blank lines kept. This checks presence and difference, never
     materiality."""
     if reason is not None:
         return False, "the record is unknown: %s" % reason
@@ -1381,7 +1388,7 @@ def material_plan_gate(rec, reason, live, delta, plan, answered):
         "plan_sha256": hashlib.sha256(raw).hexdigest(),
         "frozen_sha256": hashlib.sha256(fbody.encode()).hexdigest(),
         "live_sha256": hashlib.sha256(lbody.encode()).hexdigest(),
-        "risks_raw": _body(plines, risks[0]) if risks else None}
+        "risks_raw": _raw_section(plines, risks[0]) if risks else None}
 
 
 def sandbox_merged(ops, henv, sandbox):

@@ -5584,13 +5584,20 @@ class MaterialPlanGateTests(unittest.TestCase):
         self.assertEqual(ev["live_sha256"],
                          hashlib.sha256(b"1. live step\n2. another").hexdigest())
         self.assertEqual(ev["frozen_sha256"], hashlib.sha256(b"1. frozen step").hexdigest())
-        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?")
+        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?\n")
+
+    def test_the_risks_section_is_recorded_raw(self):
+        """Trailing blank lines are kept, unlike the compared Approach bodies."""
+        plan = PLAN_OK.replace("cleanup?\n", "cleanup?\n\n  \n") + "## Next\nx\n"
+        ok, ev = self.judge(plan=plan)
+        self.assertTrue(ok, ev)
+        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?\n\n  \n")
 
     def test_a_long_risks_body_is_recorded_whole(self):
         long = "- " + "q" * (R.RAW_CAP + 500)
         ok, ev = self.judge(plan=PLAN_OK.replace("- Still worth doing as DRY cleanup?", long))
         self.assertTrue(ok, ev)
-        self.assertEqual(ev["risks_raw"], long)
+        self.assertEqual(ev["risks_raw"], long + "\n")
 
     def test_two_risks_headings_refuse(self):
         self.refused("2 Risks headings",
@@ -5777,7 +5784,7 @@ class MaterialDriveTests(StopRecordRunBase):
                                              "material_plan_gate": 1})
         ev = env["stops"][1]["material_plan_gate"]
         self.assertEqual(ev["plan_gate_line"], MAT_LINE)
-        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?")
+        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?\n")
         self.assertEqual(set(ev), {"plan_gate_line", "plan_sha256", "frozen_sha256",
                                    "live_sha256", "risks_raw"})
         self.assertNotIn("material_plan_gate", env["stops"][0])
