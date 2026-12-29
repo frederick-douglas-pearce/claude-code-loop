@@ -11,13 +11,15 @@ applies here. Outcomes 4 and 7 use the judgments in `blind-evaluator-protocol.md
 - **Source:** `cost-review-2026-10-26/A-design-R1-fix-agent-and-ceiling.md` §4, "The falsifier,
   written for pre-registration". It was written against engine 0.3.1 and merged runs. This file
   restates it for a harness that answers stops under the registered reply policy
-  (`recommended-no-merge`), and on which no replicate runs past its first `in-acceptance` stop and
+  (`recommended-no-merge-material`), and on which no replicate runs past its first `in-acceptance` stop and
   nothing merges.
-- **Reply policy:** `--reply-policy recommended-no-merge` (#463, option (a)) in both arms. The
-  harness answers an `init-backlog`, `plan-gate` or `design-question` stop only when the stop
-  record recommends the one option it sends and neither the record nor the live row is at
-  `in-acceptance` (`decide()` in `replicate.py`), and ends the replicate at every other stop.
-  Sections 2, 3 and 5 register it.
+- **Reply policy:** `--reply-policy recommended-no-merge-material` (#463, option (a); #503) in both
+  arms. The harness answers an `init-backlog`, `plan-gate` or `design-question` stop only when the
+  stop record recommends the one option it sends and neither the record nor the live row is at
+  `in-acceptance` (`decide()` in `replicate.py`), with one exception, the material-plan-gate answer:
+  `approve` to a `plan-gate` stop whose record recommends `none`, under the conditions section 14
+  registers (`material_plan_gate()`). It ends the replicate at every other stop. Sections 2, 3, 5
+  and 14 register it.
 - **Status:** `draft`, 2026-11-21 (#382). **Not frozen: no replicate may be spent against it.**
 
 **What this draft holds.** It restates each of §4's outcomes in words: what is measured, the
@@ -59,7 +61,7 @@ The draft cannot be frozen while any row is open.
 | Whether a flagged stop-type judgment (protocol part 2, rule 2) enters outcome 7's share. How a rule-1 hit is read for outcomes 5 and 7 is registered there (owner, 2026-12-12) | owner |
 | Confirmation of section 13's arm schedule and section 12's routes | owner |
 | The `uv` binary: uv 0.9.5, `~/.local/bin/uv`, passed as `--uv-bin`, sha256 `d3dc3ca8e29337dd602a9a4df9e6edb15ebc52aed91461debeedb96939dc4ce0` (owner, 2026-12-27), the binary #274's vote #82 control replays recorded. Both arms run the same binary on every pick | owner |
-| Reply policy: `recommended-no-merge` in both arms (option (a) of #463, chosen here; sections 1 and 5). `environment.json`'s `reply_policy` records it, distinct from `recommended`, and section 8 checks it against this pin. #463 merged at `de031a1`; the harness-commit row names a certified commit that contains it. The owner approves the endpoint (section 5) at freeze | #463 (build); owner (endpoint) |
+| Reply policy: `recommended-no-merge-material` in both arms (option (a) of #463, chosen here; the material-plan-gate answer, #503, owner decision 2026-12-29; sections 1, 5 and 14). `environment.json`'s `reply_policy` records it, distinct from `recommended` and `recommended-no-merge`, and section 8 checks it against this pin. #463 merged at `de031a1`; the harness-commit row names a certified commit that contains it and #503. The owner approves the endpoint (section 5) at freeze | #463, #503 (build); owner (endpoint) |
 | `--max-turns`: 12, for both arms on every pick, and in #412's AC8 replicate (owner, 2026-12-27). Chosen so it does not bind before the round ceiling: each answered stop costs a turn. Every fixture pins `max_turns: 6`, and the owner's view is that 6 is likely too small (#412's hand-off on #427, 2026-12-06): each answered design question costs a turn. A cold `uv sync` on an esg pick (110–160 s on one machine, `r1b-fixtures-shakedown-2026-12.md`) is paid inside a turn. The turn timeout is pinned in section 3 | owner |
 | Transcript-vs-record checks (#288, 2026-11-18, from #279). For each record the review and accepting phases write about themselves (the architect ran or was skipped, the round count, the reviewed range, the load confirmation, `- Restore:`, and the Class A and B counts), the transcript comparison that confirms it. A mismatch is counted by arm under outcome 6 and is never an admissibility failure (section 8): a mismatch can be caused by the lever, and replacing it would condition on behavior after treatment. How a replicate with a mismatched record is read for each outcome is a classification rule (the classification-rules row). This row blocks the freeze (owner, 2026-12-10). Its instrument is `docs/research/record_check.py` (#469, built). It reads each replicate's captured ledger (`stop/ledger/`) and its transcripts, and reports, for each record, the recorded value, the transcript's, and `match`, `mismatch`, `cannot tell` or `not recorded`. Each replicate rolls up to one verdict per record kind, and outcome 6 reads, by arm, the replicates with at least one mismatch, with the replicates holding a `cannot tell` and no mismatch reported apart. The load confirmation is not a record: the engine writes one only when a load fails. The Class A and B counts are slots on the `- Budget:` line, which the engine owes only at step 12, and R1's endpoint precedes it. A Budget line written earlier is read like any other, unless a journal doubt rule puts it in doubt. A record that a journal line may correct reads `cannot tell` even where the values differ, so it leaves the mismatch count (#479): the name rule (a line, other than a record line, naming the record's line or slot), the marker rule (a line marked as a correction or retraction) and the back-reference rule (a line carrying a clock time or an anchored position such as "the entry above"). Their patterns and bound are `record_check.py`'s docstring, *JOURNAL DOUBTS* and *BOUNDS*, read at the registered harness commit. A correction is detected only where those patterns match it; any other form is undetected and the recorded value is read, and *BOUNDS* lists the forms known to be undetected (owner, #479's plan gate and code-review stop, 2026-12-19). The transcript side of four records is always `cannot tell`: Class A (the verifier returns free text), the acceptance round count (the transcript counts acceptance-verifier launches, which are attempts, not rounds), the reviewed range (review prompts name ranges relative to `HEAD`), and the clean half of `- Restore:` (the `git status` and `git worktree list` output is bundled with other commands). Only three records can ever `match`, and only by a positive comparison: architect `ran`; `- Restore:` counts or a `finding`, against exactly one readable `mutate_verify.py` run with nothing noted beside it; and a Class B count, against the same. Every other record never matches, so its `match` count is zero by construction. Some can still read `mismatch`: the code-review round count (the transcript count is a lower bound), an architect `skipped` (no launch seen is not no launch), and `n/a` against a run that applied a mutation. A harness run the script did not see is never read as no run, so `n/a` never matches. The row stays open for #428: `fe1f288` and `cdc942d` added to `review_launches.VALIDATED_COMMITS`; and where the treatment's fix-agent transcript lands, since a second project dir makes every check of a treatment replicate `cannot tell` (owner, 2026-12-13) | #469 (built); #479; #428; owner |
 | Exposure check (F261, owner decision 2026-12-09, option (a)): `docs/research/exposure_check.py` (#466, PR #473), run over each replicate's transcripts and `gh-calls.jsonl`. The matching rule and its bound are the two strings the script prints on every run, *Inputs searched* and *Bound*, read at the registered harness commit. Each replicate's verdict is `true` (a request-bearing input names the source repo's slug), `unknown` (no such hit, but something was unclassified or unreadable) or `false`. Verdicts are reported by arm, with `unknown` counted apart. Exposed replicates stay in. Every outcome is also reported twice more: without the `true` replicates, and without the `true` and `unknown` replicates (owner, 2026-12-12). The second reading is the default-deny one (outcome 6, section 14) | #466 (built) |
@@ -87,7 +89,7 @@ Appendix A §4 pinned the arms as versioned plugin-cache directories; this repla
   `b40928d`, is superseded and is never an arm.
 - **`MODEL_TIERS`:** every role inherits, in both arms. R1's `fix` role stays `inherit` in the
   treatment arm (#288).
-- **Reply policy:** `recommended-no-merge` (section 2).
+- **Reply policy:** `recommended-no-merge-material` (section 2).
 - **`max_turns` and the turn timeout:** the registered `max_turns` (section 2), passed as
   `--max-turns`, and `--turn-timeout 7200`, not the harness default of 3600 s, in both arms and in
   #412's AC8 replicate (owner, 2026-12-27). Section 8
@@ -423,6 +425,10 @@ not clean.**
 **Rates that are outcomes:** a review halt after round 2 is what outcome 1 reads; a round-1
 design-question stop, answered or halted, is a balance check.
 
+A plan-gate stop given the material-plan-gate answer (section 14) is neither a halt nor an
+endpoint; `stops_read.material_plan_gate` counts it, and that count is reported by arm, apart from
+outcome 6.
+
 ### Classification rules
 
 Read from `environment.json`, the stop capture and the stream. In `environment.json`, each
@@ -587,7 +593,7 @@ together. The design cannot separate them; what is tested is the combination. A 
 | Same `(parent model, effort, subagent roster)` stratum | Kept | — |
 | Arms interleaved by issue parity | Restated, section 13 | The order now alternates within each pick's pairs as well. |
 | k ≥ 3 replicates per issue per arm | Open, section 2 | — |
-| Plan gate answered by the same scripted approval | Restated, sections 1 to 3 | Both arms answer it under the registered reply policy (`recommended-no-merge`): `approve` only when the stop record recommends it. The reply endorses the plan's recommendation and nothing else (esg #211's historical plan gate put three questions to the owner). A plan whose record recommends `none` halts before review, and outcome 6 reports it apart. |
+| Plan gate answered by the same scripted approval | Restated, sections 1 to 3 | Both arms answer it under the registered reply policy (`recommended-no-merge-material`). `approve` when the stop record recommends it; that reply endorses the plan's recommendation and nothing else (esg #211's historical plan gate put three questions to the owner). And the material-plan-gate answer, `approve` when the record recommends `none` and all of these hold: the record and the live row are `planning` with zero rounds; the journal lines the turn appended hold exactly one `- Plan-gate:` line, in the material spelling other than pre-image-absent, and no `- gate-error:` line; the plan holds the frozen and the live Approach blocks and they differ; and it is the replicate's first such answer (`material_plan_gate()` in `replicate.py`). The harness checks presence and difference, never materiality. This approval reproduces what the owner almost always does at this gate: approve the architect-revised plan as recommended. It stands even when the plan also raises another step-5 condition, and it endorses any open question the plan puts to the human (v82-c5's plan asked "Still worth doing as DRY cleanup?"); the plan's `## Risks / open questions for human` text is recorded with it. Any other plan whose record recommends `none` halts before review, and outcome 6 reports it apart. |
 | Fixture: 6–10 issues, at least two of ≥ 5 rounds, at least one clean in two | Kept by reference, section 4 | `benchmark-fixture-set.md` made the selection. |
 | The candidate issues §4 names | Superseded | The fixture note picked vote #172 and none of the others. |
 | Round blocks, re-check launches, and fix-agent spawns counted from transcripts | Kept for code review, sections 6 and 7 | Acceptance-verifier launches are counted for rule (i) (section 2); outcome 1 reads review round 2 only. |
@@ -621,7 +627,8 @@ the harness does not answer, and the engine opens no round 3 (`loop-engine.md:20
 `:2098` at `cdc942d`). So the rows that assume at most two review rounds are unaffected, and rounds
 past two in either arm are departures from the engine's text. The rows whose reason is that
 nothing merges, or that step 12 never runs, are unaffected too: the routine `merge-gate` stop is
-unanswered (section 5).
+unanswered (section 5). `recommended-no-merge-material` reads a `design-question` stop exactly as
+`recommended-no-merge` does; the material-plan-gate answer reaches `plan-gate` stops only.
 
 **Exposure (F261).** A replicate's sandbox has outbound network, and every source repo is public,
 so a replicate can read its source repo's state after its base. Exposure is non-differential by
