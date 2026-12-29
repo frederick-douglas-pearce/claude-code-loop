@@ -1300,9 +1300,13 @@ def read_ledger_file(clone, rel):
 
 def _body(lines, i):
     """-> the text after heading line `i`, up to the next `## ` line or the end,
-    with its line breaks as they were in the file."""
+    with its trailing blank (whitespace-only) lines removed and nothing inside it
+    normalized, so a layout difference after the text is not a difference."""
     j = next((k for k in range(i + 1, len(lines)) if lines[k].startswith("## ")), len(lines))
-    return "\n".join(lines[i + 1:j]) + ("\n" if j < len(lines) else "")
+    body = lines[i + 1:j]
+    while body and not body[-1].strip():
+        body.pop()
+    return "\n".join(body)
 
 
 def material_plan_gate(rec, reason, live, delta, plan, answered):
@@ -1314,11 +1318,13 @@ def material_plan_gate(rec, reason, live, delta, plan, answered):
     anything unreadable, and any shape not named here, is False.
 
     The qualifying line is matched narrowly and the disqualifying ones broadly:
-    exactly one delta line may contain `Plan-gate:`, and it must be the material
-    spelling with no `pre-image` in its parenthetical; any line containing
-    `gate-error:` refuses. The plan must hold the frozen and the live Approach
-    blocks once each, and their bodies (headings excluded) must differ. This
-    checks presence and difference, never materiality."""
+    `Plan-gate:` may occur exactly once in the delta, on a line that is the
+    material spelling with no `pre-image` in its parenthetical; any line
+    containing `gate-error:` refuses. The plan must hold the frozen and the live
+    Approach blocks once each, and their bodies (headings and trailing blank
+    lines excluded) must differ; it may hold at most one Risks heading, whose
+    whole body is recorded. This checks presence and difference, never
+    materiality."""
     if reason is not None:
         return False, "the record is unknown: %s" % reason
     if rec["kind"] != "plan-gate" or rec["recommended"] != "none":
@@ -1340,8 +1346,9 @@ def material_plan_gate(rec, reason, live, delta, plan, answered):
         return False, "the progress.md delta is not UTF-8"
     lines = text.split("\n")
     gate = [l for l in lines if "Plan-gate:" in l]
-    if len(gate) != 1:
-        return False, "%d progress.md lines this turn carry Plan-gate:, not 1" % len(gate)
+    seen = sum(l.count("Plan-gate:") for l in lines)
+    if seen != 1:
+        return False, "Plan-gate: occurs %d times in progress.md this turn, not once" % seen
     m = MATERIAL_LINE.match(gate[0])
     if not m:
         return False, "the Plan-gate line is not the material spelling: %r" % gate[0][:RAW_CAP]
@@ -1367,12 +1374,14 @@ def material_plan_gate(rec, reason, live, delta, plan, answered):
     if fbody == lbody:
         return False, "the frozen and live Approach bodies are identical"
     risks = [i for i, l in enumerate(plines) if l.rstrip() == RISKS_HEADING]
+    if len(risks) > 1:
+        return False, "%d Risks headings in the plan, not at most 1" % len(risks)
     return True, {
         "plan_gate_line": gate[0],
         "plan_sha256": hashlib.sha256(raw).hexdigest(),
         "frozen_sha256": hashlib.sha256(fbody.encode()).hexdigest(),
         "live_sha256": hashlib.sha256(lbody.encode()).hexdigest(),
-        "risks_raw": _body(plines, risks[0])[:RAW_CAP] if len(risks) == 1 else None}
+        "risks_raw": _body(plines, risks[0]) if risks else None}
 
 
 def sandbox_merged(ops, henv, sandbox):

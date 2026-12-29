@@ -5562,7 +5562,7 @@ def mrec(**over):
 
 
 class MaterialPlanGateTests(unittest.TestCase):
-    """#503 AC2, AC4: the predicate, one change at a time to a passing input."""
+    """#503 AC2, AC4: the predicate."""
 
     def judge(self, rec=None, reason=None, live="planning", delta=DELTA_OK, plan=PLAN_OK,
               answered=0, delta_why=None, plan_why=None):
@@ -5582,9 +5582,19 @@ class MaterialPlanGateTests(unittest.TestCase):
         self.assertEqual(ev["plan_gate_line"], MAT_LINE)
         self.assertEqual(ev["plan_sha256"], hashlib.sha256(PLAN_OK.encode()).hexdigest())
         self.assertEqual(ev["live_sha256"],
-                         hashlib.sha256(b"1. live step\n2. another\n\n").hexdigest())
-        self.assertEqual(ev["frozen_sha256"], hashlib.sha256(b"1. frozen step\n\n").hexdigest())
-        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?\n")
+                         hashlib.sha256(b"1. live step\n2. another").hexdigest())
+        self.assertEqual(ev["frozen_sha256"], hashlib.sha256(b"1. frozen step").hexdigest())
+        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?")
+
+    def test_a_long_risks_body_is_recorded_whole(self):
+        long = "- " + "q" * (R.RAW_CAP + 500)
+        ok, ev = self.judge(plan=PLAN_OK.replace("- Still worth doing as DRY cleanup?", long))
+        self.assertTrue(ok, ev)
+        self.assertEqual(ev["risks_raw"], long)
+
+    def test_two_risks_headings_refuse(self):
+        self.refused("2 Risks headings",
+                     plan=PLAN_OK + "\n## Risks / open questions for human\n- another\n")
 
     def test_the_real_ledgers_shape_is_answered(self):
         """A delta that is the whole file (progress.md absent before the turn), the
@@ -5626,12 +5636,20 @@ class MaterialPlanGateTests(unittest.TestCase):
         self.refused("not UTF-8", delta=b"\xff" + DELTA_OK)
 
     def test_exactly_one_plan_gate_line_matched_broadly(self):
-        self.refused("0 progress.md lines", delta=b"- Architect: ran\n")
+        self.refused("occurs 0 times", delta=b"- Architect: ran\n")
         for second in ("- Plan-gate: no material change (frozen-vs-live diff taken)\n",
                        "  - Plan-gate: material (again) → STOPPED\n",
                        "* Plan-gate: n/a: architect skipped (docs)\n"):
             with self.subTest(second):
-                self.refused("2 progress.md lines", delta=DELTA_OK + second.encode())
+                self.refused("occurs 2 times", delta=DELTA_OK + second.encode())
+        for before in (b"- Plan-gate: no material change (frozen-vs-live diff taken)\n",
+                       b"## t - earlier\n- Plan-gate: no material change (taken)\n"):
+            with self.subTest(before):
+                self.refused("occurs 2 times", delta=before + DELTA_OK)
+
+    def test_two_spellings_joined_on_one_line_refuse(self):
+        joined = MAT_LINE + " - Plan-gate: material (y) → STOPPED"
+        self.refused("occurs 2 times", delta=DELTA_OK.replace(MAT_LINE.encode(), joined.encode()))
 
     def test_plan_gate_inferred_is_not_a_plan_gate_line(self):
         ok, why = self.judge(delta=DELTA_OK + b"- Plan-gate-inferred: always (absent)\n")
@@ -5657,6 +5675,9 @@ class MaterialPlanGateTests(unittest.TestCase):
                      "note: gate-error: y\n"):
             with self.subTest(line):
                 self.refused("a gate-error line", delta=DELTA_OK + line.encode())
+        for before in (b"- gate-error: x\n", b"## t - earlier\n- gate-error: x\n"):
+            with self.subTest(before):
+                self.refused("a gate-error line", delta=before + DELTA_OK)
 
     def test_the_plan_file_must_be_readable(self):
         self.refused("issue-1.plan.md absent", plan_why="issue-1.plan.md absent")
@@ -5675,6 +5696,11 @@ class MaterialPlanGateTests(unittest.TestCase):
             "two live blocks": (PLAN_OK + "## Approach \nmore\n", "2 live Approach headings"),
             "identical bodies": (PLAN_OK.replace("1. frozen step\n", "1. live step\n2. another\n"),
                                  "identical"),
+            "same text, an extra blank line before the next heading": (
+                PLAN_OK.replace("1. frozen step\n", "1. live step\n2. another\n\n\n"),
+                "identical"),
+            "same text, the frozen block last in the file": (
+                "# Plan\n\n## Approach\n1. a\n\n" + FROZEN_H + "\n1. a\n", "identical"),
         }
         for name, (plan, want) in cases.items():
             with self.subTest(name):
@@ -5701,7 +5727,8 @@ class ReadLedgerFileTests(Tmp):
 
 class MaterialOps(RecommendedOps):
     """RecommendedOps whose script steps may carry two more items: bytes to append
-    to the run's progress.md and text to write as its issue-1.plan.md."""
+    to the run's progress.md (or a 1-tuple of bytes to rewrite it with) and text
+    to write as its issue-1.plan.md."""
 
     def sandboxed(self, rdir, claude_real, cwd, cmd, env, stdout=None, timeout=None):
         extra = (None, None)
@@ -5713,8 +5740,9 @@ class MaterialOps(RecommendedOps):
         run = pathlib.Path(cwd) / ".loop-ledger" / "fixture"
         if progress is not None:
             run.mkdir(parents=True, exist_ok=True)
-            with open(run / "progress.md", "ab") as f:
-                f.write(progress)
+            rewrite = isinstance(progress, tuple)
+            with open(run / "progress.md", "wb" if rewrite else "ab") as f:
+                f.write(progress[0] if rewrite else progress)
         if plan is not None:
             run.mkdir(parents=True, exist_ok=True)
             (run / "issue-1.plan.md").write_text(plan)
@@ -5749,7 +5777,7 @@ class MaterialDriveTests(StopRecordRunBase):
                                              "material_plan_gate": 1})
         ev = env["stops"][1]["material_plan_gate"]
         self.assertEqual(ev["plan_gate_line"], MAT_LINE)
-        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?\n")
+        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?")
         self.assertEqual(set(ev), {"plan_gate_line", "plan_sha256", "frozen_sha256",
                                    "live_sha256", "risks_raw"})
         self.assertNotIn("material_plan_gate", env["stops"][0])
@@ -5782,9 +5810,25 @@ class MaterialDriveTests(StopRecordRunBase):
         env = self.go(ops)
         self.assertEqual((env["outcome_kind"], env["outcome"]),
                          ("stop", "plan-gate recommends 'none'"))
-        self.assertIn("0 progress.md lines", env["stops"][1]["material_plan_gate"]["fallback"])
+        self.assertIn("occurs 0 times", env["stops"][1]["material_plan_gate"]["fallback"])
         self.assertIsNone(env["stops"][1]["answered_by"])
         self.assertEqual(env["stops_read"]["material_plan_gate"], 0)
+
+    def test_the_drive_reads_progress_md_with_the_append_only_discipline(self):
+        """A rewritten progress.md, or one whose last line had no newline, is an
+        unknown delta in the drive, so the plan gate is not answered."""
+        for name, first, second, want in (
+                ("rewritten", b"- a\n", (DELTA_OK,), "progress.md: earlier lines changed"),
+                ("no newline", b"- a", DELTA_OK,
+                 "progress.md: the previous last line has no newline")):
+            with self.subTest(name):
+                shutil.rmtree(self.tmp / "out", ignore_errors=True)
+                ops = MaterialOps([(None, record("init-backlog"), first, None),
+                                   ("planning", mrec(), second, PLAN_OK), GATE])
+                env = self.go(ops)
+                self.assertEqual(env["outcome_kind"], "stop")
+                self.assertIn(want, env["stops"][1]["material_plan_gate"]["fallback"])
+                self.assertEqual(len(ops.prompts), 2)
 
     def test_a_second_material_plan_gate_halts(self):
         second = ("planning", mrec(), DELTA_OK, PLAN_OK.replace("another", "a third"))
