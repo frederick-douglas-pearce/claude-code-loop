@@ -1121,11 +1121,11 @@ class ReaderWording(unittest.TestCase):
 
     def test_the_scan_catches_inline_and_f_string_reasons(self):
         source = ('def why(n):\n'
-                  '    a = "the count can refute a record"\n'
-                  '    b = f"{n} rounds, so it confirms the record"\n'
+                  '    a = "Refuted if the count disagrees"\n'
+                  '    b = f"{n} rounds, so it Confirms the record"\n'
                   '    c = "the unit load confirmation"\n')
         self.assertEqual(self.says_refute_or_confirm(self.strings_of(source)),
-                         ["the count can refute a record", " rounds, so it confirms the record"])
+                         ["Refuted if the count disagrees", " rounds, so it Confirms the record"])
 
 
 if __name__ == "__main__":
