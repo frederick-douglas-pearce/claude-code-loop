@@ -243,7 +243,7 @@ class ReviewRounds(Base):
             "correctness", "guard-efficacy")), launch(30, "r1", RECHECK_P))
 
     def test_equal_counts_cannot_tell(self):
-        # The transcript count is a lower bound: it can refute, never confirm.
+        # The transcript count is a lower bound: it can show a record is wrong, never that it is right.
         self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings",
                      "- Code-review: round 2 (f6c1af1..403b11d) — 0 findings")
         self.parent(*self.shape())
@@ -1086,6 +1086,46 @@ class Corrections(Base):
     def test_an_identical_repeat_of_the_restore_line_still_matches(self):
         self.full(REC)
         self.assert_doubted(None, [])
+
+
+class ReaderWording(unittest.TestCase):
+    """#497: no reason string or docstring calls a record refuted or confirmed.
+
+    "Refute" names an outcome's prediction failing ("Refuted if"); for a record the glossary's
+    Say instead row has "can show the record is wrong, never that it is right". The one permitted
+    use is the docstring's "the unit load confirmation", which is about the engine, not a record.
+    """
+    ALLOWED = "load confirmation"
+
+    @staticmethod
+    def strings_of(source):
+        # Every str constant the parser sees: docstrings, plain and implicitly concatenated
+        # literals (one value each), and the literal parts of f-strings.
+        import ast
+        return [n.value for n in ast.walk(ast.parse(source))
+                if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+
+    def says_refute_or_confirm(self, strings):
+        return [s for s in strings
+                if "refut" in s.lower() or "confirm" in s.lower().replace(self.ALLOWED, "")]
+
+    def test_no_string_in_record_check_says_refute_or_confirm(self):
+        strings = self.strings_of(pathlib.Path(R.__file__).read_text(encoding="utf-8"))
+        self.assertEqual(self.says_refute_or_confirm(strings), [])
+
+    def test_the_scan_sees_the_reason_constants_and_the_docstring(self):
+        strings = self.strings_of(pathlib.Path(R.__file__).read_text(encoding="utf-8"))
+        self.assertIn(R.LOWER_BOUND_WHY, strings)
+        self.assertIn(R.ATTEMPTS_WHY, strings)
+        self.assertIn(R.__doc__, strings)
+
+    def test_the_scan_catches_inline_and_f_string_reasons(self):
+        source = ('def why(n):\n'
+                  '    a = "Refuted if the count disagrees"\n'
+                  '    b = f"{n} rounds, so it Confirms the record"\n'
+                  '    c = "the unit load confirmation"\n')
+        self.assertEqual(self.says_refute_or_confirm(self.strings_of(source)),
+                         ["Refuted if the count disagrees", " rounds, so it Confirms the record"])
 
 
 if __name__ == "__main__":
