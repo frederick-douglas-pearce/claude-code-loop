@@ -5544,5 +5544,362 @@ class NoMergeDriveTests(StopRecordRunBase):
         self.assertEqual(env["stops"][-1]["reply"], None)
 
 
+# ------------------------------------------------------- material-plan-gate answer (#503)
+
+MAT_LINE = "- Plan-gate: material (files-to-touch set widened; tests added) → STOPPED"
+DELTA_OK = ("\n## 2026-12-28T21:37:00-08:00 — #1 plan\n- Architect: ran\n%s\n" % MAT_LINE).encode()
+FROZEN_H = "## Approach as reviewed (frozen before the design gate) — write-once, do not edit"
+PLAN_OK = ("# Plan: #1 — x\n\n## Value framing\nwho\n\n## Approach\n1. live step\n2. another\n\n"
+           "%s\n1. frozen step\n\n## Architect triggers hit\nnone\n\n"
+           "## Risks / open questions for human\n- Still worth doing as DRY cleanup?\n" % FROZEN_H)
+
+
+def mrec(**over):
+    """A readable plan-gate record recommending none, at planning, rounds 0."""
+    kw = dict(recommended="none", status="planning", cr=0, av=0)
+    kw.update(over)
+    return record("plan-gate", **kw)
+
+
+class MaterialPlanGateTests(unittest.TestCase):
+    """#503 AC2, AC4: the predicate."""
+
+    def judge(self, rec=None, reason=None, live="planning", delta=DELTA_OK, plan=PLAN_OK,
+              answered=0, delta_why=None, plan_why=None):
+        plan = plan.encode() if isinstance(plan, str) else plan
+        return R.material_plan_gate(mrec() if rec is None else rec, reason, live,
+                                    (None if delta_why else delta, delta_why),
+                                    (None if plan_why else plan, plan_why), answered)
+
+    def refused(self, want, **kw):
+        ok, why = self.judge(**kw)
+        self.assertFalse(ok, why)
+        self.assertIn(want, why)
+
+    def test_the_answer_and_its_evidence(self):
+        ok, ev = self.judge()
+        self.assertTrue(ok, ev)
+        self.assertEqual(ev["plan_gate_line"], MAT_LINE)
+        self.assertEqual(ev["plan_sha256"], hashlib.sha256(PLAN_OK.encode()).hexdigest())
+        self.assertEqual(ev["live_sha256"],
+                         hashlib.sha256(b"1. live step\n2. another").hexdigest())
+        self.assertEqual(ev["frozen_sha256"], hashlib.sha256(b"1. frozen step").hexdigest())
+        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?\n")
+
+    def test_the_risks_section_is_recorded_raw(self):
+        """Trailing blank lines are kept, unlike the compared Approach bodies."""
+        plan = PLAN_OK.replace("cleanup?\n", "cleanup?\n\n  \n") + "## Next\nx\n"
+        ok, ev = self.judge(plan=plan)
+        self.assertTrue(ok, ev)
+        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?\n\n  \n")
+
+    def test_an_empty_risks_section_before_another_heading_is_empty(self):
+        plan = PLAN_OK.replace("- Still worth doing as DRY cleanup?\n", "") + "## Next\nx\n"
+        ok, ev = self.judge(plan=plan)
+        self.assertTrue(ok, ev)
+        self.assertEqual(ev["risks_raw"], "")
+
+    def test_a_long_risks_section_is_recorded_uncut(self):
+        long = "- " + "q" * (R.RAW_CAP + 500)
+        ok, ev = self.judge(plan=PLAN_OK.replace("- Still worth doing as DRY cleanup?", long))
+        self.assertTrue(ok, ev)
+        self.assertEqual(ev["risks_raw"], long + "\n")
+
+    def test_two_risks_headings_refuse(self):
+        self.refused("2 Risks headings",
+                     plan=PLAN_OK + "\n## Risks / open questions for human\n- another\n")
+
+    def test_the_real_ledgers_shape_is_answered(self):
+        """A delta that is the whole file (progress.md absent before the turn), the
+        frozen block after the live one, a parenthetical with semicolons."""
+        ok, ev = self.judge(delta=b"# Progress\n\n## t \xe2\x80\x94 init\n- x\n" + DELTA_OK)
+        self.assertTrue(ok, ev)
+
+    def test_risks_absent_records_null(self):
+        plan = PLAN_OK.split("## Risks")[0]
+        ok, ev = self.judge(plan=plan)
+        self.assertTrue(ok, ev)
+        self.assertIsNone(ev["risks_raw"])
+
+    def test_the_record_must_be_a_readable_planning_plan_gate_recommending_none(self):
+        self.refused("the record is unknown", reason="record v is 2, not 1")
+        self.refused("not plan-gate recommending 'none'", rec=record(
+            "plan-gate", status="planning", cr=0, av=0))
+        self.refused("not plan-gate recommending 'none'", rec=record(
+            "design-question", recommended="none", status="planning", cr=0, av=0))
+        self.refused("not both planning", rec=mrec(status="plan-approved"))
+        self.refused("not both planning", live="plan-approved")
+        self.refused("not both planning", live="Planning")       # exact, no _status_key
+        self.refused("not both planning", live=R.ROW_UNREADABLE)
+
+    def test_rounds_must_both_be_the_integer_zero(self):
+        for rounds in ({"code-review": 1, "ac-verify": 0}, {"code-review": 0, "ac-verify": 1},
+                       {"code-review": False, "ac-verify": 0}, {"code-review": None, "ac-verify": 0}):
+            with self.subTest(rounds):
+                self.refused("are not both 0", rec=mrec(rounds=rounds))
+
+    def test_only_the_first_answer_in_a_replicate(self):
+        self.refused("an earlier material-plan-gate answer", answered=1)
+
+    def test_the_delta_must_be_known(self):
+        for why in ("progress.md got shorter", "progress.md: earlier lines changed",
+                    "progress.md: the previous last line has no newline", "progress.md unreadable"):
+            with self.subTest(why):
+                self.refused(why, delta_why=why)
+        self.refused("not UTF-8", delta=b"\xff" + DELTA_OK)
+
+    def test_exactly_one_plan_gate_line_matched_broadly(self):
+        self.refused("occurs 0 times", delta=b"- Architect: ran\n")
+        for second in ("- Plan-gate: no material change (frozen-vs-live diff taken)\n",
+                       "  - Plan-gate: material (again) → STOPPED\n",
+                       "* Plan-gate: n/a: architect skipped (docs)\n"):
+            with self.subTest(second):
+                self.refused("occurs 2 times", delta=DELTA_OK + second.encode())
+        for before in (b"- Plan-gate: no material change (frozen-vs-live diff taken)\n",
+                       b"## t - earlier\n- Plan-gate: no material change (taken)\n"):
+            with self.subTest(before):
+                self.refused("occurs 2 times", delta=before + DELTA_OK)
+
+    def test_two_spellings_joined_on_one_line_refuse(self):
+        joined = MAT_LINE + " - Plan-gate: material (y) → STOPPED"
+        self.refused("occurs 2 times", delta=DELTA_OK.replace(MAT_LINE.encode(), joined.encode()))
+
+    def test_plan_gate_inferred_is_not_a_plan_gate_line(self):
+        ok, why = self.judge(delta=DELTA_OK + b"- Plan-gate-inferred: always (absent)\n")
+        self.assertTrue(ok, why)
+
+    def test_only_the_material_spelling_and_never_pre_image_absent(self):
+        for line in ("- Plan-gate: material (pre-image absent, architect ran) → STOPPED",
+                     "- Plan-gate: material (Pre-image absent; architect ran) → STOPPED"):
+            with self.subTest(line):
+                self.refused("pre-image-absent spelling",
+                             delta=DELTA_OK.replace(MAT_LINE.encode(), line.encode()))
+        for line in ("- Plan-gate: no material change (frozen-vs-live diff taken)",
+                     "- Plan-gate: n/a: architect skipped (docs route)",
+                     "- Plan-gate: material (x) → STOPPED ",
+                     "  - Plan-gate: material (x) → STOPPED",
+                     "- Plan-gate: material () → STOPPED"):
+            with self.subTest(line):
+                self.refused("not the material spelling",
+                             delta=DELTA_OK.replace(MAT_LINE.encode(), line.encode()))
+
+    def test_a_gate_error_line_refuses_however_it_is_bulleted(self):
+        for line in ("- gate-error: value-line — ba — x\n", "   - gate-error: x\n",
+                     "note: gate-error: y\n"):
+            with self.subTest(line):
+                self.refused("a gate-error line", delta=DELTA_OK + line.encode())
+        for before in (b"- gate-error: x\n", b"## t - earlier\n- gate-error: x\n"):
+            with self.subTest(before):
+                self.refused("a gate-error line", delta=before + DELTA_OK)
+
+    def test_the_plan_file_must_be_readable(self):
+        self.refused("issue-1.plan.md absent", plan_why="issue-1.plan.md absent")
+        self.refused("unreadable", plan_why="issue-1.plan.md unreadable: link")
+        self.refused("the plan file is not UTF-8", plan=b"\xff" + PLAN_OK.encode())
+
+    def test_both_blocks_once_each(self):
+        cases = {
+            "frozen block missing": (PLAN_OK.replace(FROZEN_H + "\n1. frozen step\n\n", ""),
+                                     "0 frozen Approach headings"),
+            "frozen heading short": (PLAN_OK.replace(FROZEN_H, "## Approach as reviewed"),
+                                     "1 frozen Approach headings"),
+            "two frozen blocks": (PLAN_OK + FROZEN_H + "\nagain\n", "2 frozen Approach headings"),
+            "live block missing": (PLAN_OK.replace("## Approach\n", "## Plan\n"),
+                                   "0 live Approach headings"),
+            "two live blocks": (PLAN_OK + "## Approach \nmore\n", "2 live Approach headings"),
+            "identical bodies": (PLAN_OK.replace("1. frozen step\n", "1. live step\n2. another\n"),
+                                 "identical"),
+            "same text, an extra blank line before the next heading": (
+                PLAN_OK.replace("1. frozen step\n", "1. live step\n2. another\n\n\n"),
+                "identical"),
+            "same text, a whitespace-only line before the next heading": (
+                PLAN_OK.replace("1. frozen step\n", "1. live step\n2. another\n  \n"),
+                "identical"),
+            "same text, the frozen block last in the file": (
+                "# Plan\n\n## Approach\n1. a\n\n" + FROZEN_H + "\n1. a\n", "identical"),
+        }
+        for name, (plan, want) in cases.items():
+            with self.subTest(name):
+                self.refused(want, plan=plan)
+
+
+class ReadLedgerFileTests(Tmp):
+    """#503: the plan file is read with `read_plain`'s discipline."""
+
+    def test_absent_linked_and_plain(self):
+        run = self.tmp / ".loop-ledger" / "fixture"
+        run.mkdir(parents=True)
+        rel = ".loop-ledger/fixture/issue-1.plan.md"
+        self.assertEqual(R.read_ledger_file(self.tmp, rel), (None, "issue-1.plan.md absent"))
+        (self.tmp / "elsewhere").write_text(PLAN_OK)
+        os.symlink(self.tmp / "elsewhere", run / "issue-1.plan.md")
+        data, why = R.read_ledger_file(self.tmp, rel)
+        self.assertIsNone(data)
+        self.assertTrue(why.startswith("issue-1.plan.md unreadable"), why)
+        os.unlink(run / "issue-1.plan.md")
+        (run / "issue-1.plan.md").write_text(PLAN_OK)
+        self.assertEqual(R.read_ledger_file(self.tmp, rel), (PLAN_OK.encode(), None))
+
+
+class MaterialOps(RecommendedOps):
+    """RecommendedOps whose script steps may carry two more items: bytes to append
+    to the run's progress.md (or a 1-tuple of bytes to rewrite it with) and text
+    to write as its issue-1.plan.md."""
+
+    def sandboxed(self, rdir, claude_real, cwd, cmd, env, stdout=None, timeout=None):
+        extra = (None, None)
+        if "-p" in cmd and self.script and len(self.script[0]) == 4:
+            step = self.script[0]
+            self.script[0], extra = step[:2], step[2:]
+        rc = super().sandboxed(rdir, claude_real, cwd, cmd, env, stdout, timeout)
+        progress, plan = extra
+        run = pathlib.Path(cwd) / ".loop-ledger" / "fixture"
+        if progress is not None:
+            run.mkdir(parents=True, exist_ok=True)
+            rewrite = isinstance(progress, tuple)
+            with open(run / "progress.md", "wb" if rewrite else "ab") as f:
+                f.write(progress[0] if rewrite else progress)
+        if plan is not None:
+            run.mkdir(parents=True, exist_ok=True)
+            (run / "issue-1.plan.md").write_text(plan)
+        return rc
+
+
+INIT = (None, record("init-backlog"))
+MAT = ("planning", mrec(), DELTA_OK, PLAN_OK)
+GATE = ("in-acceptance", record("merge-gate"))
+ENTRY_KEYS = {"turn", "reader", "record", "raw", "routine", "decision", "reply"}
+
+
+class MaterialDriveTests(StopRecordRunBase):
+    """#503 through `cmd_run`: `recommended-no-merge-material`."""
+
+    POLICY = R.MATERIAL_POLICY
+
+    def test_the_policy_is_a_no_merge_stop_record_policy(self):
+        self.assertIn(R.MATERIAL_POLICY, R.REPLY_POLICIES)
+        self.assertIn(R.MATERIAL_POLICY, R.STOP_RECORD_POLICIES)
+
+    def test_a_material_plan_gate_is_approved_and_the_run_ends_at_the_endpoint(self):
+        ops = MaterialOps([INIT, MAT, GATE], merged=())
+        env = self.go(ops)
+        self.assertEqual((env["outcome_kind"], env["unattended"]), ("final", True))
+        self.assertEqual(ops.prompts, ["/dev-loop:dev-loop 1", R.ANSWERABLE["init-backlog"][1],
+                                       "approve"])
+        self.assertEqual([(s["decision"], s["answered_by"]) for s in env["stops"]],
+                         [("reply", "record"), ("reply", "material-plan-gate"),
+                          ("endpoint", None)])
+        self.assertEqual(env["stops_read"], {"total": 3, "non_routine": 0,
+                                             "material_plan_gate": 1})
+        ev = env["stops"][1]["material_plan_gate"]
+        self.assertEqual(ev["plan_gate_line"], MAT_LINE)
+        self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?\n")
+        self.assertEqual(set(ev), {"plan_gate_line", "plan_sha256", "frozen_sha256",
+                                   "live_sha256", "risks_raw"})
+        self.assertNotIn("material_plan_gate", env["stops"][0])
+        self.assertEqual(env["reply_policy"], R.MATERIAL_POLICY)
+
+    def test_the_existing_policies_are_unchanged_on_the_same_inputs(self):
+        for policy in ("recommended", "recommended-no-merge"):
+            with self.subTest(policy):
+                shutil.rmtree(self.tmp / "out", ignore_errors=True)
+                ops = MaterialOps([INIT, MAT, GATE], merged=())
+                env = self.go(ops, reply_policy=policy)
+                self.assertEqual((env["outcome_kind"], env["outcome"]),
+                                 ("stop", "plan-gate recommends 'none'"))
+                self.assertEqual(env["stops_read"], {"total": 2, "non_routine": 0})
+                self.assertEqual([set(s) for s in env["stops"]], [ENTRY_KEYS, ENTRY_KEYS])
+                self.assertEqual(len(ops.prompts), 2)
+
+    def test_a_record_recommended_reply_is_answered_by_record(self):
+        env = self.go(MaterialOps(HAPPY, merged=()))
+        self.assertEqual(env["outcome_kind"], "final")
+        self.assertEqual([s["answered_by"] for s in env["stops"]], ["record", "record", None])
+        self.assertEqual(env["stops_read"]["material_plan_gate"], 0)
+        self.assertFalse(any("material_plan_gate" in s for s in env["stops"]))
+
+    def test_the_journal_is_read_per_turn(self):
+        """The material line lands in turn 1's bytes; turn 2's plan gate brings
+        none of its own, so it is not answered."""
+        ops = MaterialOps([(None, record("init-backlog"), DELTA_OK, PLAN_OK),
+                           ("planning", mrec(), b"- Architect: ran\n", None), GATE])
+        env = self.go(ops)
+        self.assertEqual((env["outcome_kind"], env["outcome"]),
+                         ("stop", "plan-gate recommends 'none'"))
+        self.assertIn("occurs 0 times", env["stops"][1]["material_plan_gate"]["fallback"])
+        self.assertIsNone(env["stops"][1]["answered_by"])
+        self.assertEqual(env["stops_read"]["material_plan_gate"], 0)
+
+    def test_the_drive_reads_progress_md_with_the_append_only_discipline(self):
+        """A rewritten progress.md, or one whose last line had no newline, is an
+        unknown delta in the drive, so the plan gate is not answered."""
+        for name, first, second, want in (
+                ("rewritten", b"- a\n", (DELTA_OK,), "progress.md: earlier lines changed"),
+                ("no newline", b"- a", DELTA_OK,
+                 "progress.md: the previous last line has no newline")):
+            with self.subTest(name):
+                shutil.rmtree(self.tmp / "out", ignore_errors=True)
+                ops = MaterialOps([(None, record("init-backlog"), first, None),
+                                   ("planning", mrec(), second, PLAN_OK), GATE])
+                env = self.go(ops)
+                self.assertEqual(env["outcome_kind"], "stop")
+                self.assertIn(want, env["stops"][1]["material_plan_gate"]["fallback"])
+                self.assertEqual(len(ops.prompts), 2)
+
+    def test_a_second_material_plan_gate_halts(self):
+        second = ("planning", mrec(), DELTA_OK, PLAN_OK.replace("another", "a third"))
+        ops = MaterialOps([INIT, MAT, second, GATE])
+        env = self.go(ops)
+        self.assertEqual(env["outcome_kind"], "stop")
+        self.assertIn("an earlier material-plan-gate answer",
+                      env["stops"][2]["material_plan_gate"]["fallback"])
+        self.assertEqual(env["stops_read"]["material_plan_gate"], 1)
+        self.assertEqual(len(ops.prompts), 3)
+
+    def test_a_plan_gate_past_planning_is_not_answered(self):
+        late = ("plan-approved", mrec(status="plan-approved"), DELTA_OK, PLAN_OK)
+        env = self.go(MaterialOps([INIT, late, GATE]))
+        self.assertEqual(env["outcome_kind"], "stop")
+        self.assertEqual(env["stops"][1]["reader"], "readable")
+        self.assertIn("not both planning", env["stops"][1]["material_plan_gate"]["fallback"])
+
+    def test_a_design_question_recommending_none_is_not_answered(self):
+        dq = ("planning", record("design-question", recommended="none", status="planning",
+                                 cr=0, av=0), DELTA_OK, PLAN_OK)
+        env = self.go(MaterialOps([INIT, dq, GATE]))
+        self.assertEqual((env["outcome_kind"], env["outcome"]),
+                         ("stop", "design-question recommends 'none'"))
+        self.assertNotIn("material_plan_gate", env["stops"][1])
+
+    def test_an_unknown_record_is_never_converted(self):
+        bad = ("planning", dict(mrec(), v=2), DELTA_OK, PLAN_OK)
+        env = self.go(MaterialOps([INIT, bad, GATE]))
+        self.assertEqual(env["outcome_kind"], "stop_unknown")
+        self.assertNotIn("material_plan_gate", env["stops"][1])
+
+    def test_max_turns_sends_nothing_and_counts_nothing(self):
+        ops = MaterialOps([INIT, MAT, GATE], merged=())
+        env = self.go(ops, max_turns=2)
+        self.assertEqual(env["outcome_kind"], "max_turns")
+        last = env["stops"][1]
+        self.assertEqual((last["decision"], last["reply"], last["answered_by"]),
+                         ("halt", None, None))
+        self.assertEqual(last["material_plan_gate"]["plan_gate_line"], MAT_LINE)
+        self.assertEqual(env["stops_read"]["material_plan_gate"], 0)
+        self.assertEqual(len(ops.prompts), 2)
+
+    def test_every_new_key_is_an_outcome_leaf(self):
+        """#503 AC3: the keys this policy adds are left out of the redaction check."""
+        import redaction_list_check as C
+        env = self.go(MaterialOps([INIT, MAT, (
+            "planning", mrec(), DELTA_OK, PLAN_OK.replace("another", "a third"))]))
+        plain, members, _lists, containers = C.flatten(
+            {"stops": env["stops"], "stops_read": env["stops_read"]})
+        new = [p for p in set(plain) | set(members) | containers
+               if "answered_by" in p or "material_plan_gate" in p]
+        self.assertTrue(any("fallback" in p for p in new) and any("risks_raw" in p for p in new))
+        self.assertEqual([p for p in new if p not in C.OUTCOME_PATHS], [])
+
+
 if __name__ == "__main__":
     unittest.main()

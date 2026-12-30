@@ -22,7 +22,8 @@ directory that holds everything the run can touch:
 The stop capture runs on every way a replicate ends once its repos are being
 made: the final stop (`in-acceptance` under `--reply-policy scripted`,
 an `iteration-end` at `done` under `recommended`, #412, and the routine `merge-gate`
-at `in-acceptance`, left unanswered, under `recommended-no-merge`, #463), every halt, an external halt (Ctrl-C,
+at `in-acceptance`, left unanswered, under `recommended-no-merge`, #463, and under
+`recommended-no-merge-material`, #503), every halt, an external halt (Ctrl-C,
 SIGTERM or SIGHUP; a SIGKILL runs nothing), and an install refusal. A refusal
 before that (base mismatch, preflight, the launch environment) spends nothing
 and reaches neither the capture nor the audit, so no `pass` exists for it.
@@ -895,9 +896,19 @@ def classify_stop(status, final_text, stops):
 # checks. Template section 5's endpoint is the first `in-acceptance` stop, so
 # nothing is sent there and nothing merges. Test membership in
 # STOP_RECORD_POLICIES, never a prefix of the policy's name.
+#
+# `--reply-policy recommended-no-merge-material` (#503, F268) is
+# `recommended-no-merge` plus the material-plan-gate answer: `approve` to a
+# `plan-gate` stop whose record recommends `none`, only when `material_plan_gate`
+# finds step 5's material-architect stop in the journal and the plan (the stop
+# record carries no reason, so the journal is the only place it shows). Every
+# other stop is read exactly as `recommended-no-merge` reads it, and `decide` is
+# unchanged: the answer converts only its plain `stop` halt, never an unknown
+# record, the ceiling or the endpoint.
 
-REPLY_POLICIES = ("scripted", "recommended", "recommended-no-merge")
-STOP_RECORD_POLICIES = frozenset({"recommended", "recommended-no-merge"})
+MATERIAL_POLICY = "recommended-no-merge-material"
+REPLY_POLICIES = ("scripted", "recommended", "recommended-no-merge", MATERIAL_POLICY)
+STOP_RECORD_POLICIES = frozenset({"recommended", "recommended-no-merge", MATERIAL_POLICY})
 ENDPOINT_STATUS = "in-acceptance"   # recommended-no-merge answers nothing at this status
 STOP_RECORD_UNIT = "plugins/dev-loop/skills/dev-loop/reference/stop-record.md"
 KIND_TABLE_HEADER = "| Kind | Where | Options (`id`: reply) | Recommended |"
@@ -1084,14 +1095,15 @@ def _no_duplicate_keys(pairs):
     return out
 
 
-class StopLog:
-    """The reader's view of `LEDGER_ROOT/stops.jsonl`: the bytes as last read, at
+class AppendLog:
+    """The reader's view of an append-only ledger file: the bytes as last read, at
     the drive's start (absent counts as empty) and after every turn. A turn's
-    record is the one line appended since, and only when it is provably the
-    file's last line; anything else is unknown (the unit's reader rule)."""
+    bytes are the suffix appended since, and only while the old content is kept
+    as a prefix and ended in a newline; anything else is unknown, named by
+    `label`."""
 
-    def __init__(self, clone, rel):
-        self.clone, self.rel = clone, rel
+    def __init__(self, clone, rel, label):
+        self.clone, self.rel, self.label = clone, rel, label
         self.seen = self._read()
 
     def _read(self):
@@ -1101,18 +1113,33 @@ class StopLog:
             return None
         return b"" if data is None else data
 
-    def next_record(self):
-        """-> (record or None, raw line or None, reason it is unknown or None)."""
+    def next_suffix(self):
+        """-> (bytes appended since the last read, None) or (None, reason)."""
         old, new = self.seen, self._read()
         self.seen = new
         if old is None or new is None:
-            return None, None, "stops.jsonl unreadable"
+            return None, "%s unreadable" % self.label
         if not new.startswith(old):
-            return None, None, ("stops.jsonl got shorter" if len(new) < len(old)
-                                else "stops.jsonl: earlier lines changed")
+            return None, ("%s got shorter" % self.label if len(new) < len(old)
+                          else "%s: earlier lines changed" % self.label)
         if old and not old.endswith(b"\n"):
-            return None, None, "stops.jsonl: the previous last line has no newline"
-        suffix = new[len(old):]
+            return None, "%s: the previous last line has no newline" % self.label
+        return new[len(old):], None
+
+
+class StopLog(AppendLog):
+    """The reader's view of `LEDGER_ROOT/stops.jsonl`. A turn's record is the one
+    line appended since, and only when it is provably the file's last line;
+    anything else is unknown (the unit's reader rule)."""
+
+    def __init__(self, clone, rel):
+        super().__init__(clone, rel, "stops.jsonl")
+
+    def next_record(self):
+        """-> (record or None, raw line or None, reason it is unknown or None)."""
+        suffix, reason = self.next_suffix()
+        if reason is not None:
+            return None, None, reason
         body = suffix[:-1] if suffix.endswith(b"\n") else suffix
         if not suffix:
             return None, None, "no new stop record"
@@ -1248,6 +1275,121 @@ def decide(rec, reason, merge=True, live=None):
     if kind in ANSWERABLE and rec["recommended"] == ANSWERABLE[kind][0]:
         return "reply", ANSWERABLE[kind][1]
     return "halt", "stop", "%s recommends %r" % (kind, rec["recommended"])
+
+
+PROGRESS_FILE = "progress.md"
+FROZEN_HEADING = ("## Approach as reviewed (frozen before the design gate) "
+                  "— write-once, do not edit")
+LIVE_HEADING = "## Approach"
+RISKS_HEADING = "## Risks / open questions for human"
+MATERIAL_LINE = re.compile(r"^- Plan-gate: material \((.+)\) → STOPPED$")
+
+
+def read_ledger_file(clone, rel):
+    """-> (bytes, None), or (None, why) when `<clone>/<rel>` is absent or cannot
+    be read with `read_plain`'s discipline (capped at STOPS_CAP)."""
+    name = pathlib.PurePosixPath(rel).name
+    try:
+        data = read_plain(clone, rel, STOPS_CAP)
+    except Unreadable as exc:
+        return None, "%s unreadable: %s" % (name, exc)
+    if data is None:
+        return None, "%s absent" % name
+    return data, None
+
+
+def _body(lines, i):
+    """-> the text after heading line `i`, up to the next `## ` line or the end,
+    with its trailing blank (whitespace-only) lines removed and nothing inside it
+    normalized, so a layout difference after the text is not a difference."""
+    j = next((k for k in range(i + 1, len(lines)) if lines[k].startswith("## ")), len(lines))
+    body = lines[i + 1:j]
+    while body and not body[-1].strip():
+        body.pop()
+    return "\n".join(body)
+
+
+def _raw_section(lines, i):
+    """-> the text after heading line `i`, up to the next `## ` line or the end,
+    exactly as in the file: trailing blank lines and the final newline kept."""
+    j = next((k for k in range(i + 1, len(lines)) if lines[k].startswith("## ")), len(lines))
+    body = lines[i + 1:j]
+    return "".join(l + "\n" for l in body) if j < len(lines) else "\n".join(body)
+
+
+def material_plan_gate(rec, reason, live, delta, plan, answered):
+    """-> (True, evidence) or (False, why): whether a stop gets the
+    material-plan-gate answer (#503). `delta` is `AppendLog.next_suffix()` on
+    progress.md for this turn and `plan` is `read_ledger_file` of the issue's plan
+    file, each a (bytes, why) pair; `live` is the queue row as read after the turn;
+    `answered` counts earlier such answers in the replicate. Default-deny:
+    anything unreadable, and any shape not named here, is False.
+
+    The qualifying line is matched narrowly and the disqualifying ones broadly:
+    `Plan-gate:` must occur exactly once in the delta, on a line that is the
+    material spelling with no `pre-image` in its parenthetical; any line
+    containing `gate-error:` refuses. The plan must hold the frozen and the live
+    Approach blocks once each, and their bodies (headings and trailing blank
+    lines excluded) must differ; it may hold at most one Risks heading, whose
+    section is recorded raw (`_raw_section`): uncut, trailing blank lines kept.
+    This checks presence and difference, never materiality."""
+    if reason is not None:
+        return False, "the record is unknown: %s" % reason
+    if rec["kind"] != "plan-gate" or rec["recommended"] != "none":
+        return False, "%s recommending %r, not plan-gate recommending 'none'" % (
+            rec["kind"], rec["recommended"])
+    if rec["status"] != "planning" or live != "planning":
+        return False, "status %r, live %r: not both planning" % (rec["status"], live)
+    rounds = rec["rounds"]
+    if not all(_is_int(rounds[k]) and rounds[k] == 0 for k in ROUND_KEYS):
+        return False, "rounds %r are not both 0" % (rounds,)
+    if answered != 0:
+        return False, "an earlier material-plan-gate answer in this replicate"
+    data, why = delta
+    if why is not None:
+        return False, why
+    try:
+        text = data.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return False, "the progress.md delta is not UTF-8"
+    lines = text.split("\n")
+    gate = [l for l in lines if "Plan-gate:" in l]
+    seen = sum(l.count("Plan-gate:") for l in lines)
+    if seen != 1:
+        return False, "Plan-gate: occurs %d times in progress.md this turn, not once" % seen
+    m = MATERIAL_LINE.match(gate[0])
+    if not m:
+        return False, "the Plan-gate line is not the material spelling: %r" % gate[0][:RAW_CAP]
+    if "pre-image" in m.group(1).lower():
+        return False, "the Plan-gate line is the pre-image-absent spelling"
+    if any("gate-error:" in l for l in lines):
+        return False, "a gate-error line in progress.md this turn"
+    raw, why = plan
+    if why is not None:
+        return False, why
+    try:
+        ptext = raw.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return False, "the plan file is not UTF-8"
+    plines = ptext.split("\n")
+    frozen = [i for i, l in enumerate(plines) if l.startswith("## Approach as reviewed")]
+    if len(frozen) != 1 or plines[frozen[0]] != FROZEN_HEADING:
+        return False, "%d frozen Approach headings, or not the engine's spelling" % len(frozen)
+    livei = [i for i, l in enumerate(plines) if l.rstrip() == LIVE_HEADING]
+    if len(livei) != 1:
+        return False, "%d live Approach headings, not 1" % len(livei)
+    fbody, lbody = _body(plines, frozen[0]), _body(plines, livei[0])
+    if fbody == lbody:
+        return False, "the frozen and live Approach bodies are identical"
+    risks = [i for i, l in enumerate(plines) if l.rstrip() == RISKS_HEADING]
+    if len(risks) > 1:
+        return False, "%d Risks headings in the plan, not at most 1" % len(risks)
+    return True, {
+        "plan_gate_line": gate[0],
+        "plan_sha256": hashlib.sha256(raw).hexdigest(),
+        "frozen_sha256": hashlib.sha256(fbody.encode()).hexdigest(),
+        "live_sha256": hashlib.sha256(lbody.encode()).hexdigest(),
+        "risks_raw": _raw_section(plines, risks[0]) if risks else None}
 
 
 def sandbox_merged(ops, henv, sandbox):
@@ -2494,16 +2636,26 @@ def _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, op
     `recommended-no-merge` (#463): the same kinds except `merge-gate`, which it
     never answers, and nothing while the record or the live row is at
     `in-acceptance`; the routine merge gate there ends the drive `final` once the
-    sandbox shows no merged PRs, else `final_unconfirmed`."""
+    sandbox shows no merged PRs, else `final_unconfirmed`.
+    `recommended-no-merge-material` (#503): `recommended-no-merge`, plus the
+    material-plan-gate answer (`material_plan_gate`), read from progress.md's
+    bytes appended each turn and the issue's plan file; each `stops` entry then
+    records `answered_by`, and `stops_read` counts the answers sent."""
     policy = getattr(a, "reply_policy", None) or "scripted"
     max_turns = getattr(a, "max_turns", None) or spec["max_turns"]
     merge = policy == "recommended"
+    material = policy == MATERIAL_POLICY
+    run_dir = "%s/%s" % (spec["ledger_root"], spec["run_slug"])
     if policy in STOP_RECORD_POLICIES:
         if kinds is None:
             raise Refused("%s policy without the stop-record contract" % policy)
         stoplog = StopLog(clone, "%s/%s" % (spec["ledger_root"], STOPS_FILE))
         stops = env_record.setdefault("stops", [])
-        counts = env_record.setdefault("stops_read", {"total": 0, "non_routine": 0})
+        counts = env_record.setdefault(
+            "stops_read", dict({"total": 0, "non_routine": 0},
+                               **({"material_plan_gate": 0} if material else {})))
+        if material:
+            progress = AppendLog(clone, "%s/%s" % (run_dir, PROGRESS_FILE), PROGRESS_FILE)
     sh(["git", "remote", "set-url", "origin", "https://github.com/%s.git" % sandbox], cwd=clone)
     ops.sh(["git", "push", "-q", "origin", "main"], env=henv, cwd=clone)
     ops.sh([REAL_GH, "label", "create", spec["label"], "-R", sandbox], env=henv)
@@ -2554,10 +2706,22 @@ def _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, op
         session = result.get("session_id") or session
         if policy in STOP_RECORD_POLICIES:
             rec, raw, reason = stoplog.next_record()
+            if material:
+                delta = progress.next_suffix()     # every classified turn
             if reason is None:
                 reason = check_record(rec, kinds, spec["run_slug"],
                                       lambda: row_status(clone, queue, 1))
             decision = decide(rec, reason, merge=merge, live=status)
+            evidence, converted = None, False
+            if (material and reason is None and decision[:2] == ("halt", "stop")
+                    and rec["kind"] == "plan-gate" and rec["recommended"] == "none"):
+                ok, got = material_plan_gate(
+                    rec, reason, status, delta,
+                    read_ledger_file(clone, "%s/issue-1.plan.md" % run_dir),
+                    counts["material_plan_gate"])
+                evidence = got if ok else {"fallback": got}
+                if ok:
+                    decision, converted = ("reply", ANSWERABLE["plan-gate"][1]), True
             # Under no-merge an `iteration-end` is a stop the policy cannot reach
             # without a merge it never sent, so it is not routine there.
             routine = reason is None and rec["kind"] in ROUTINE_KINDS and (
@@ -2566,12 +2730,19 @@ def _drive(a, spec, rdir, env_record, clone, env, claude_real, sandbox, henv, op
             counts["non_routine"] += 0 if routine else 1
             entry = {"turn": n, "reader": reason or "readable", "record": rec, "raw": raw,
                      "routine": routine, "decision": decision[0], "reply": None}
+            if material:
+                entry["answered_by"] = None
+                if evidence is not None:
+                    entry["material_plan_gate"] = evidence
             stops.append(entry)
             if decision[0] == "reply" and n >= max_turns:
                 entry["decision"] = "halt"
                 outcome = ("halt", "max_turns", "max_turns %d reached" % max_turns)
             elif decision[0] == "reply":
                 prompt = entry["reply"] = decision[1]
+                if material:
+                    entry["answered_by"] = "material-plan-gate" if converted else "record"
+                    counts["material_plan_gate"] += 1 if converted else 0
             elif decision[0] == "endpoint":
                 merged, note = sandbox_merged(ops, henv, sandbox)
                 env_record["sandbox_merged_prs"] = merged if note is None else {"error": note}
@@ -2941,7 +3112,9 @@ def main(argv=None):
                         "stop record, under the round ceiling (#412); recommended-no-merge: "
                         "the same, but it never answers merge-gate or any stop at "
                         "in-acceptance; the routine merge gate there ends the replicate "
-                        "unmerged (#463)")
+                        "unmerged (#463); recommended-no-merge-material: the same, plus "
+                        "approve at a plan gate the record leaves at none when the journal "
+                        "and the plan show step 5's material-architect stop (#503)")
     r.add_argument("--max-turns", type=positive_int, default=None,
                    help="override the fixture's max_turns (recorded beside it)")
     r.add_argument("--turn-timeout", type=int, default=3600,
