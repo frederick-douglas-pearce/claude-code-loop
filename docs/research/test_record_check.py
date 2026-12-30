@@ -1092,30 +1092,40 @@ class ReaderWording(unittest.TestCase):
     """#497: no reason string or docstring calls a record refuted or confirmed.
 
     "Refute" names an outcome's prediction failing ("Refuted if"); for a record the glossary's
-    Say instead row has "can show the record is wrong, never that it is right". The tests above
-    use the reason constants by name only, so this is what pins their wording. The one permitted
+    Say instead row has "can show the record is wrong, never that it is right". The one permitted
     use is the docstring's "the unit load confirmation", which is about the engine, not a record.
     """
     ALLOWED = "load confirmation"
 
-    def strings(self):
-        import tokenize
-        with tokenize.open(R.__file__) as f:
-            return [t.string for t in tokenize.generate_tokens(f.readline)
-                    if t.type == tokenize.STRING]
+    @staticmethod
+    def strings_of(source):
+        # Every str constant the parser sees: docstrings, plain and implicitly concatenated
+        # literals (one value each), and the literal parts of f-strings.
+        import ast
+        return [n.value for n in ast.walk(ast.parse(source))
+                if isinstance(n, ast.Constant) and isinstance(n.value, str)]
 
-    def test_no_string_literal_says_refute_or_confirm(self):
-        found = [s for s in self.strings()
-                 if "refut" in s.lower()
-                 or "confirm" in s.lower().replace(self.ALLOWED, "")]
-        self.assertEqual(found, [])
+    def says_refute_or_confirm(self, strings):
+        return [s for s in strings
+                if "refut" in s.lower() or "confirm" in s.lower().replace(self.ALLOWED, "")]
 
-    def test_the_scan_reads_the_reason_strings_and_the_docstring(self):
-        strings = self.strings()
-        self.assertTrue(any(self.ALLOWED in s for s in strings))
-        self.assertTrue(any("never that it is right" in s for s in strings))
-        self.assertIn("never that it is right", R.LOWER_BOUND_WHY)
-        self.assertIn("cannot show whether the record is right or wrong", R.ATTEMPTS_WHY)
+    def test_no_string_in_record_check_says_refute_or_confirm(self):
+        strings = self.strings_of(pathlib.Path(R.__file__).read_text(encoding="utf-8"))
+        self.assertEqual(self.says_refute_or_confirm(strings), [])
+
+    def test_the_scan_sees_the_reason_constants_and_the_docstring(self):
+        strings = self.strings_of(pathlib.Path(R.__file__).read_text(encoding="utf-8"))
+        self.assertIn(R.LOWER_BOUND_WHY, strings)
+        self.assertIn(R.ATTEMPTS_WHY, strings)
+        self.assertIn(R.__doc__, strings)
+
+    def test_the_scan_catches_inline_and_f_string_reasons(self):
+        source = ('def why(n):\n'
+                  '    a = "the count can refute a record"\n'
+                  '    b = f"{n} rounds, so it confirms the record"\n'
+                  '    c = "the unit load confirmation"\n')
+        self.assertEqual(self.says_refute_or_confirm(self.strings_of(source)),
+                         ["the count can refute a record", " rounds, so it confirms the record"])
 
 
 if __name__ == "__main__":
