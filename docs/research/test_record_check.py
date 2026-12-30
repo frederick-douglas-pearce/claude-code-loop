@@ -243,7 +243,7 @@ class ReviewRounds(Base):
             "correctness", "guard-efficacy")), launch(30, "r1", RECHECK_P))
 
     def test_equal_counts_cannot_tell(self):
-        # The transcript count is a lower bound: it can refute, never confirm.
+        # The transcript count is a lower bound: it can show a record is wrong, never that it is right.
         self.journal("- Code-review: round 1 (main...f6c1af1) — 2 findings",
                      "- Code-review: round 2 (f6c1af1..403b11d) — 0 findings")
         self.parent(*self.shape())
@@ -1086,6 +1086,36 @@ class Corrections(Base):
     def test_an_identical_repeat_of_the_restore_line_still_matches(self):
         self.full(REC)
         self.assert_doubted(None, [])
+
+
+class ReaderWording(unittest.TestCase):
+    """#497: no reason string or docstring calls a record refuted or confirmed.
+
+    "Refute" names an outcome's prediction failing ("Refuted if"); for a record the glossary's
+    Say instead row has "can show the record is wrong, never that it is right". The tests above
+    use the reason constants by name only, so this is what pins their wording. The one permitted
+    use is the docstring's "the unit load confirmation", which is about the engine, not a record.
+    """
+    ALLOWED = "load confirmation"
+
+    def strings(self):
+        import tokenize
+        with tokenize.open(R.__file__) as f:
+            return [t.string for t in tokenize.generate_tokens(f.readline)
+                    if t.type == tokenize.STRING]
+
+    def test_no_string_literal_says_refute_or_confirm(self):
+        found = [s for s in self.strings()
+                 if "refut" in s.lower()
+                 or "confirm" in s.lower().replace(self.ALLOWED, "")]
+        self.assertEqual(found, [])
+
+    def test_the_scan_reads_the_reason_strings_and_the_docstring(self):
+        strings = self.strings()
+        self.assertTrue(any(self.ALLOWED in s for s in strings))
+        self.assertTrue(any("never that it is right" in s for s in strings))
+        self.assertIn("never that it is right", R.LOWER_BOUND_WHY)
+        self.assertIn("cannot show whether the record is right or wrong", R.ATTEMPTS_WHY)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ Stdlib only, deliberately: `TEST_CMD` runs its test on bare `python3`.
 
 WHY. `r1-preregistration.md` section 2 registers a transcript-vs-record check:
 for each record the review and accepting phases write about themselves, the
-transcript comparison that confirms it. Mismatches are counted by arm under
+transcript comparison that checks it. Mismatches are counted by arm under
 outcome 6, and rule (j) of section 9 says how an outcome reads a replicate whose
 record mismatches. This script reports; it decides nothing. It never makes a
 replicate inadmissible: the lever can cause a mismatch, so dropping one would
@@ -83,9 +83,9 @@ THE CHECKS (KINDS), and where each record and transcript value comes from:
     `- Budget:` line's `gate-rounds` `code-review=`. Each present record is
     compared on its own. Transcript: `review_launches.count()`'s
     `review_rounds`; its null is `cannot tell` with its reason. The transcript
-    count is a lower bound (a round can run unseen), so it can refute a record
-    but never confirm one: above the record is `mismatch`, equal or below is
-    `cannot tell`. It is never `review_launches`' `spawned["code-review"]`, a
+    count is a lower bound (a round can run unseen), so it can show the record
+    is wrong, never that it is right: above the record is `mismatch`, equal or
+    below is `cannot tell`. It is never `review_launches`' `spawned["code-review"]`, a
     launch count that can also run high. Any launch in `review_launches`'
     `acceptance_conflicts` makes it `cannot tell`: that launch's review
     classification is in doubt.
@@ -292,7 +292,7 @@ CONFLICT_WHY = ("%d launch(es) carry the acceptance-verifier literal and a revie
                 "signature (acceptance_conflicts), so the review count is in doubt")
 ATTEMPTS_WHY = ("the transcript counts acceptance-verifier launches, which are attempts, "
                 "not rounds: a void attempt adds one and a Class B-only round adds none, so "
-                "the count neither confirms nor refutes a record")
+                "the count cannot show whether the record is right or wrong")
 NAME_WHY = ("another journal line names this record's line or slot, so it may correct it "
             "(name rule)")
 MARKER_WHY = ("a journal line is marked as a correction or retraction, and it may correct any "
@@ -301,7 +301,7 @@ BACK_REFERENCE_WHY = ("a journal line carries a clock time or an anchored positi
                       "point back at an earlier entry and correct any record "
                       "(back-reference rule)")
 LOWER_BOUND_WHY = ("the transcript count is a lower bound (a round can run unseen), so it "
-                   "can refute a record but never confirm one")
+                   "can show the record is wrong, never that it is right")
 
 
 class Refused(Exception):
