@@ -1313,7 +1313,8 @@ def _raw_section(lines, i):
     """-> the text after heading line `i`, up to the next `## ` line or the end,
     exactly as in the file: trailing blank lines and the final newline kept."""
     j = next((k for k in range(i + 1, len(lines)) if lines[k].startswith("## ")), len(lines))
-    return "\n".join(lines[i + 1:j]) + ("\n" if j < len(lines) else "")
+    body = lines[i + 1:j]
+    return "".join(l + "\n" for l in body) if j < len(lines) else "\n".join(body)
 
 
 def material_plan_gate(rec, reason, live, delta, plan, answered):
@@ -1330,8 +1331,8 @@ def material_plan_gate(rec, reason, live, delta, plan, answered):
     containing `gate-error:` refuses. The plan must hold the frozen and the live
     Approach blocks once each, and their bodies (headings and trailing blank
     lines excluded) must differ; it may hold at most one Risks heading, whose
-    section is recorded raw (`_raw_section`): uncut, trailing blank lines kept. This checks presence and difference, never
-    materiality."""
+    section is recorded raw (`_raw_section`): uncut, trailing blank lines kept.
+    This checks presence and difference, never materiality."""
     if reason is not None:
         return False, "the record is unknown: %s" % reason
     if rec["kind"] != "plan-gate" or rec["recommended"] != "none":

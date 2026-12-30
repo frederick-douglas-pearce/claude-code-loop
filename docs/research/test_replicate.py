@@ -5593,7 +5593,13 @@ class MaterialPlanGateTests(unittest.TestCase):
         self.assertTrue(ok, ev)
         self.assertEqual(ev["risks_raw"], "- Still worth doing as DRY cleanup?\n\n  \n")
 
-    def test_a_long_risks_body_is_recorded_whole(self):
+    def test_an_empty_risks_section_before_another_heading_is_empty(self):
+        plan = PLAN_OK.replace("- Still worth doing as DRY cleanup?\n", "") + "## Next\nx\n"
+        ok, ev = self.judge(plan=plan)
+        self.assertTrue(ok, ev)
+        self.assertEqual(ev["risks_raw"], "")
+
+    def test_a_long_risks_section_is_recorded_uncut(self):
         long = "- " + "q" * (R.RAW_CAP + 500)
         ok, ev = self.judge(plan=PLAN_OK.replace("- Still worth doing as DRY cleanup?", long))
         self.assertTrue(ok, ev)
