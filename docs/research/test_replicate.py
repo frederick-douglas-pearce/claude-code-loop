@@ -5712,6 +5712,9 @@ class MaterialPlanGateTests(unittest.TestCase):
             "same text, an extra blank line before the next heading": (
                 PLAN_OK.replace("1. frozen step\n", "1. live step\n2. another\n\n\n"),
                 "identical"),
+            "same text, a whitespace-only line before the next heading": (
+                PLAN_OK.replace("1. frozen step\n", "1. live step\n2. another\n  \n"),
+                "identical"),
             "same text, the frozen block last in the file": (
                 "# Plan\n\n## Approach\n1. a\n\n" + FROZEN_H + "\n1. a\n", "identical"),
         }
