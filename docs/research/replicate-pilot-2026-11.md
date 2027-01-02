@@ -21,7 +21,7 @@ shaped the harness.
 **`gh-token` permissions, as the human recorded them at the plan gate (2026-11-17):** a
 fine-grained token whose resource owner is the sandbox org `frederick-douglas-pearce-loop-sandbox`,
 with Contents, Pull requests and Issues read/write, Actions and Commit statuses read-only, and no
-administration. The harness's `harness-token` (Administration/Contents/Issues/Workflows) is used
+administration. The harness's `harness-token` (Administration/Contents/Issues/Workflows; Pull requests read-only added 2027-01-01, F269) is used
 only outside the sandbox, for setup and teardown. The A0 spike checked the boundary from the outside:
 `gh-token` was refused creating a personal repo, creating a ref on `claude-code-loop`, and deleting
 an org repo.
