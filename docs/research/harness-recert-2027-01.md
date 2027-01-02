@@ -145,7 +145,7 @@ every window. Detection only: no read shows a window was covered.
 | `v82-c5` | 2026-12-29T05:48:48Z | 2027-01-01T08:44:37Z | 0 | empty | false: halted |
 | **`v82-c6`** | 2027-01-01T09:49:02Z | 2027-01-02T01:33:03Z | 1 (esg #445, above) | empty | false: `final_unconfirmed` |
 | `v82-c7` | 2027-01-01T10:41:44Z | 2027-01-02T01:33:09Z | 0 | empty | false: halted |
-| `v82-c8` | 2027-01-02T02:12:56Z | **owed**, from 08:12:56Z | — | — | — |
+| `v82-c8` | 2027-01-02T02:12:56Z | 2027-01-02T09:35:02Z | 0 | empty | false: `api_error` |
 | `v82-c9` | 2027-01-02T05:40:06Z | **owed**, from 11:40:06Z | — | — | — |
 
 `v82-c4` and `v82-c5`'s delayed reads are #504's.
